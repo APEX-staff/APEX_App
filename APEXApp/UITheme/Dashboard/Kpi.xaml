@@ -1,0 +1,59 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:theme="clr-namespace:APEXApp.UITheme">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="../Control/ProgressBar.xaml" />
+    <ResourceDictionary
+      Source="Type.xaml" />
+    <ResourceDictionary
+      Source="Surface.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+  <DataTemplate
+    x:Key="DashKpiCard">
+    <Border
+      Style="{StaticResource DashPanel}"
+      Padding="8"
+      Margin="0,0,6,6">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition
+            Width="*" />
+          <ColumnDefinition
+            Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock
+            Style="{StaticResource DashEyebrow}"
+            Text="{Binding Code}" />
+          <DockPanel
+            LastChildFill="False"
+            Margin="0,6,0,2">
+            <TextBlock
+              Style="{StaticResource DashValue}"
+              Text="{Binding Value}" />
+            <TextBlock
+              Margin="6,8,0,0"
+              Style="{StaticResource DashMeta}"
+              Text="{Binding Unit}" />
+          </DockPanel>
+          <TextBlock
+            Style="{StaticResource DashLabel}"
+            Text="{Binding Label}" />
+        </StackPanel>
+        <ProgressBar
+          Grid.Column="1"
+          Width="36"
+          Height="36"
+          Maximum="100"
+          Value="{Binding Ring}"
+          Style="{StaticResource ProgressBarRing}"
+          Foreground="{Binding Accent}"
+          Background="{DynamicResource ControlBackgroundIsEnable}"
+          theme:ThemeProperties.SpinnerThickness="3"
+          VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+  </DataTemplate>
+</ResourceDictionary>

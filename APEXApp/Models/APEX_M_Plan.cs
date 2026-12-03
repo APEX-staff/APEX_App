@@ -1,0 +1,7 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace APEXApp.Models;
+
+public partial class APEX_M_Plan : ObservableObject
+{
+}

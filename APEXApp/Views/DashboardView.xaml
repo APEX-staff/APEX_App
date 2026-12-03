@@ -1,0 +1,300 @@
+<UserControl
+  x:Class="APEXApp.Views.DashboardView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
+  xmlns:views="clr-namespace:APEXApp.Views"
+  xmlns:vm="clr-namespace:APEXApp.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:DashboardViewModel}"
+  mc:Ignorable="d">
+  <i:Interaction.Triggers>
+    <i:EventTrigger
+      EventName="Loaded">
+      <i:InvokeCommandAction
+        Command="{Binding RebuildCommand}" />
+    </i:EventTrigger>
+  </i:Interaction.Triggers>
+  <Border
+    Style="{StaticResource DashShell}"
+    UseLayoutRounding="True">
+    <DockPanel
+      LastChildFill="True">
+      <views:TaskFilterBar
+        DockPanel.Dock="Top"
+        Margin="10,8,10,0"
+        ShowTools="False"
+        DataContext="{Binding Tasks}" />
+      <ScrollViewer
+        Padding="10,8,10,10"
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        VirtualizingPanel.ScrollUnit="Pixel">
+        <StackPanel>
+          <Grid
+            Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition
+                Width="*" />
+              <ColumnDefinition
+                Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock
+                Style="{StaticResource DashTitle}"
+                Text="{DynamicResource L.Dashboard}" />
+              <TextBlock
+                Style="{StaticResource DashMeta}"
+                Text="{Binding Model.SampleText}" />
+            </StackPanel>
+            <StackPanel
+              Grid.Column="1"
+              HorizontalAlignment="Right">
+              <TextBlock
+                Style="{StaticResource DashClock}"
+                HorizontalAlignment="Right"
+                Text="{Binding Model.Clock}" />
+              <TextBlock
+                Style="{StaticResource DashMeta}"
+                HorizontalAlignment="Right"
+                Text="{Binding Model.ConfidenceText}" />
+            </StackPanel>
+          </Grid>
+          <ItemsControl
+            ItemsSource="{Binding Model.Kpis}"
+            ItemTemplate="{StaticResource DashKpiCard}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid
+                  Columns="5" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+          <Grid
+            Margin="0,2,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition
+                Width="*" />
+              <ColumnDefinition
+                Width="8" />
+              <ColumnDefinition
+                Width="*" />
+              <ColumnDefinition
+                Width="8" />
+              <ColumnDefinition
+                Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition
+                Height="Auto" />
+              <RowDefinition
+                Height="8" />
+              <RowDefinition
+                Height="Auto" />
+              <RowDefinition
+                Height="8" />
+              <RowDefinition
+                Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="Status" />
+                <Grid
+                  Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition
+                      Width="120" />
+                    <ColumnDefinition
+                      Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Viewbox
+                    Width="112"
+                    Height="112">
+                    <Grid
+                      Width="148"
+                      Height="148">
+                    <ItemsControl
+                      ItemsSource="{Binding Model.StatusSlices}"
+                      ItemTemplate="{StaticResource DashPieSlice}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <Grid />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    </Grid>
+                  </Viewbox>
+                  <ItemsControl
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    ItemsSource="{Binding Model.StatusSlices}"
+                    ItemTemplate="{StaticResource DashSliceRow}" />
+                </Grid>
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Column="2"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.Types}" />
+                <ItemsControl
+                  Margin="0,8,0,0"
+                  ItemsSource="{Binding Model.FolderBars}"
+                  ItemTemplate="{StaticResource DashBarRow}" />
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Column="4"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.WeekLoad}" />
+                <ItemsControl
+                  Height="100"
+                  Margin="0,8,0,0"
+                  ItemsSource="{Binding Model.WeekDays}"
+                  ItemTemplate="{StaticResource DashColumn}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Row="2"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.Projects}" />
+                <ScrollViewer
+                  Margin="0,8,0,0"
+                  HorizontalScrollBarVisibility="Auto"
+                  VerticalScrollBarVisibility="Disabled">
+                  <ItemsControl
+                    Height="140"
+                    ItemsSource="{Binding Model.ProjectBars}"
+                    ItemTemplate="{StaticResource DashColumn}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel
+                          Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Row="2"
+              Grid.Column="2"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.Performance}" />
+                <ItemsControl
+                  Height="140"
+                  Margin="0,8,0,0"
+                  ItemsSource="{Binding Model.PerfBars}"
+                  ItemTemplate="{StaticResource DashColumn}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Row="2"
+              Grid.Column="4"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.Hours}" />
+                <ItemsControl
+                  Height="140"
+                  Margin="0,8,0,0"
+                  ItemsSource="{Binding Model.HoursMix}"
+                  ItemTemplate="{StaticResource DashColumn}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Row="4"
+              Grid.ColumnSpan="3"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.Activity}" />
+                <ItemsControl
+                  Margin="0,6,0,0"
+                  ItemsSource="{Binding Model.Feed}"
+                  ItemTemplate="{StaticResource DashFeedRow}" />
+              </DockPanel>
+            </Border>
+            <Border
+              Grid.Row="4"
+              Grid.Column="4"
+              Style="{StaticResource DashPanel}">
+              <DockPanel>
+                <TextBlock
+                  DockPanel.Dock="Top"
+                  Style="{StaticResource DashEyebrow}"
+                  Text="{DynamicResource L.Top10}" />
+                <ItemsControl
+                  DockPanel.Dock="Top"
+                  Height="120"
+                  Margin="0,6,0,4"
+                  ItemsSource="{Binding Model.Podium}"
+                  ItemTemplate="{StaticResource DashPodiumStep}"
+                  Visibility="{Binding Model.HasPeople, Converter={StaticResource BoolToVisible}}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <ItemsControl
+                  ItemsSource="{Binding Model.Ranking}"
+                  ItemTemplate="{StaticResource DashRankRow}" />
+              </DockPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Border>
+</UserControl>

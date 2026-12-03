@@ -1,0 +1,229 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:icons="clr-namespace:Material.Icons.WPF;assembly=Material.Icons.WPF"
+  xmlns:mi="clr-namespace:Material.Icons;assembly=Material.Icons"
+  xmlns:theme="clr-namespace:APEXApp.UITheme">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="../Converter.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+  <!--#region RadioButtonIconVertical-->
+  <Style
+    x:Key="RadioButtonIconVertical"
+    TargetType="RadioButton">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource ControlBackground}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource ControlForeground}" />
+    <Setter
+      Property="BorderBrush"
+      Value="{DynamicResource ControlBorder}" />
+    <Setter
+      Property="BorderThickness"
+      Value="0" />
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeBase}" />
+    <Setter
+      Property="Padding"
+      Value="0,10" />
+    <Setter
+      Property="Cursor"
+      Value="Hand" />
+    <Setter
+      Property="HorizontalContentAlignment"
+      Value="Center" />
+    <Setter
+      Property="VerticalContentAlignment"
+      Value="Center" />
+    <Setter
+      Property="theme:ThemeProperties.IconWidth"
+      Value="24" />
+    <Setter
+      Property="theme:ThemeProperties.IconHeight"
+      Value="24" />
+    <Setter
+      Property="Template">
+      <Setter.Value>
+        <ControlTemplate
+          TargetType="RadioButton">
+          <Border
+            x:Name="Root"
+            Background="{TemplateBinding Background}"
+            BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}"
+            Padding="{TemplateBinding Padding}"
+            SnapsToDevicePixels="True">
+            <Grid>
+              <StackPanel
+                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                <icons:MaterialIcon
+                  Kind="{Binding Path=(theme:ThemeProperties.IconKind), RelativeSource={RelativeSource TemplatedParent}, TargetNullValue={x:Static mi:MaterialIconKind.Abacus}}"
+                  Width="{Binding Path=(theme:ThemeProperties.IconWidth), RelativeSource={RelativeSource TemplatedParent}}"
+                  Height="{Binding Path=(theme:ThemeProperties.IconHeight), RelativeSource={RelativeSource TemplatedParent}}"
+                  Foreground="{TemplateBinding Foreground}"
+                  HorizontalAlignment="Center"
+                  Visibility="{Binding Path=(theme:ThemeProperties.IconKind), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource ObjectNullToVisible}}" />
+                <ContentPresenter
+                  Margin="0,6,0,0"
+                  HorizontalAlignment="Center"
+                  RecognizesAccessKey="True"
+                  Visibility="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource ObjectNullToVisible}}" />
+              </StackPanel>
+              <Border
+                MinWidth="22"
+                Height="22"
+                Margin="14,-4,0,0"
+                Padding="4,0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Background="{DynamicResource BadgeBackground}"
+                CornerRadius="11"
+                Visibility="{Binding Path=(theme:ThemeProperties.BadgeCount), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource CountToVisible}}">
+                <TextBlock
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  FontSize="11"
+                  FontWeight="SemiBold"
+                  Foreground="{DynamicResource BadgeForeground}"
+                  Text="{Binding Path=(theme:ThemeProperties.BadgeCount), RelativeSource={RelativeSource TemplatedParent}}" />
+              </Border>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger
+              Property="IsMouseOver"
+              Value="True">
+              <Setter
+                Property="Background"
+                Value="{DynamicResource ControlBackgroundHover}" />
+              <Setter
+                Property="Foreground"
+                Value="{DynamicResource ControlForegroundHover}" />
+              <Setter
+                Property="BorderBrush"
+                Value="{DynamicResource ControlBorderHover}" />
+            </Trigger>
+            <Trigger
+              Property="IsChecked"
+              Value="True">
+              <Setter
+                Property="Background"
+                Value="{DynamicResource ControlBackgroundIsCheck}" />
+              <Setter
+                Property="Foreground"
+                Value="{DynamicResource ControlForegroundIsCheck}" />
+              <Setter
+                Property="BorderBrush"
+                Value="{DynamicResource ControlBorderIsCheck}" />
+              <Setter
+                Property="FontWeight"
+                Value="SemiBold" />
+            </Trigger>
+            <Trigger
+              Property="IsEnabled"
+              Value="False">
+              <Setter
+                Property="Background"
+                Value="{DynamicResource ControlBackgroundIsEnable}" />
+              <Setter
+                Property="Foreground"
+                Value="{DynamicResource ControlForegroundIsEnable}" />
+              <Setter
+                Property="BorderBrush"
+                Value="{DynamicResource ControlBorderIsEnable}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!--#endregion-->
+
+  <!--#region RadioButtonSegment-->
+  <Style
+    x:Key="RadioButtonSegment"
+    TargetType="RadioButton">
+    <Setter
+      Property="Background"
+      Value="Transparent" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource BaseForeground}" />
+    <Setter
+      Property="BorderThickness"
+      Value="0" />
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeBase}" />
+    <Setter
+      Property="Padding"
+      Value="12,0" />
+    <Setter
+      Property="MinHeight"
+      Value="26" />
+    <Setter
+      Property="MinWidth"
+      Value="72" />
+    <Setter
+      Property="Cursor"
+      Value="Hand" />
+    <Setter
+      Property="HorizontalContentAlignment"
+      Value="Center" />
+    <Setter
+      Property="VerticalContentAlignment"
+      Value="Center" />
+    <Setter
+      Property="theme:ThemeProperties.CornerRadius"
+      Value="{DynamicResource BDCorner}" />
+    <Setter
+      Property="Template">
+      <Setter.Value>
+        <ControlTemplate
+          TargetType="RadioButton">
+          <Border
+            x:Name="Root"
+            Background="{TemplateBinding Background}"
+            Padding="{TemplateBinding Padding}"
+            CornerRadius="{Binding Path=(theme:ThemeProperties.CornerRadius), RelativeSource={RelativeSource TemplatedParent}}"
+            SnapsToDevicePixels="True">
+            <ContentPresenter
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              RecognizesAccessKey="True" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger
+              Property="IsMouseOver"
+              Value="True">
+              <Setter
+                TargetName="Root"
+                Property="Background"
+                Value="{DynamicResource ControlBackgroundHover}" />
+            </Trigger>
+            <Trigger
+              Property="IsChecked"
+              Value="True">
+              <Setter
+                TargetName="Root"
+                Property="Background"
+                Value="{DynamicResource ControlBackgroundHover}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!--#endregion-->
+</ResourceDictionary>

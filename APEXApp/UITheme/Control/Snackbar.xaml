@@ -1,0 +1,56 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Style
+    x:Key="SnackbarHost"
+    TargetType="ItemsControl">
+    <Setter
+      Property="HorizontalAlignment"
+      Value="Right" />
+    <Setter
+      Property="VerticalAlignment"
+      Value="Bottom" />
+    <Setter
+      Property="Margin"
+      Value="16" />
+    <Setter
+      Property="IsTabStop"
+      Value="False" />
+    <Setter
+      Property="ItemsPanel">
+      <Setter.Value>
+        <ItemsPanelTemplate>
+          <StackPanel
+            Orientation="Vertical" />
+        </ItemsPanelTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style
+    x:Key="SnackbarItem"
+    TargetType="Border">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource SnackbarBackground}" />
+    <Setter
+      Property="Padding"
+      Value="14,10" />
+    <Setter
+      Property="Margin"
+      Value="0,0,0,8" />
+    <Setter
+      Property="MinWidth"
+      Value="280" />
+    <Setter
+      Property="MaxWidth"
+      Value="420" />
+    <Setter
+      Property="CornerRadius"
+      Value="{DynamicResource BDCorner}" />
+    <Setter
+      Property="Focusable"
+      Value="True" />
+  </Style>
+</ResourceDictionary>

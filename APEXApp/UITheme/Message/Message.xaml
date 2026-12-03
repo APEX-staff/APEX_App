@@ -1,0 +1,12 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Aggregator kept for docs; BaseTheme and MessageView merge the files directly (WPF StaticResource does not see 3-level nested keys). -->
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Colors.xaml" />
+    <ResourceDictionary Source="Type.xaml" />
+    <ResourceDictionary Source="List.xaml" />
+    <ResourceDictionary Source="Bubble.xaml" />
+    <ResourceDictionary Source="Info.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>

@@ -1,0 +1,5 @@
+﻿-- Chay lan luot (SQL Editor), dung copy ca file APEX_Task_seed.sql cu (qua lon).
+-- 1) APEX_Task_seed_01.sql ... het cac file task (parent_id de null)
+-- 2) APEX_Task_parent_01.sql ... gan parent sau khi tat ca task da co
+-- 3) APEX_Task_Hold_seed.sql neu co
+-- 4) APEX_Task_File_seed_01.sql ...

@@ -1,0 +1,113 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style
+    x:Key="MsgShell"
+    TargetType="Border">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource BaseBackground}" />
+    <Setter
+      Property="SnapsToDevicePixels"
+      Value="True" />
+  </Style>
+  <Style
+    x:Key="MsgPane"
+    TargetType="Border">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource ControlBackground}" />
+    <Setter
+      Property="BorderBrush"
+      Value="{DynamicResource BaseBorder}" />
+    <Setter
+      Property="BorderThickness"
+      Value="0" />
+    <Setter
+      Property="CornerRadius"
+      Value="{DynamicResource MsgCorner}" />
+    <Setter
+      Property="SnapsToDevicePixels"
+      Value="True" />
+  </Style>
+  <Style
+    x:Key="MsgChatArea"
+    TargetType="Border">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource BaseBackground}" />
+    <Setter
+      Property="SnapsToDevicePixels"
+      Value="True" />
+  </Style>
+  <Style
+    x:Key="MsgTitle"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource Header}" />
+    <Setter
+      Property="FontWeight"
+      Value="SemiBold" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource BaseForeground}" />
+  </Style>
+  <Style
+    x:Key="MsgName"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeBase}" />
+    <Setter
+      Property="FontWeight"
+      Value="SemiBold" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource BaseForeground}" />
+    <Setter
+      Property="TextTrimming"
+      Value="CharacterEllipsis" />
+  </Style>
+  <Style
+    x:Key="MsgMeta"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeMinimum}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource MsgMuted}" />
+    <Setter
+      Property="TextTrimming"
+      Value="CharacterEllipsis" />
+  </Style>
+  <Style
+    x:Key="MsgBadgeText"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="9" />
+    <Setter
+      Property="Foreground"
+      Value="White" />
+    <Setter
+      Property="HorizontalAlignment"
+      Value="Center" />
+    <Setter
+      Property="VerticalAlignment"
+      Value="Center" />
+  </Style>
+</ResourceDictionary>

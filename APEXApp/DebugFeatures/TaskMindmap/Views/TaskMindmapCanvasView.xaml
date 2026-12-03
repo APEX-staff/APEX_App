@@ -1,0 +1,112 @@
+<UserControl
+  x:Class="APEXApp.DebugFeatures.TaskMindmap.Views.TaskMindmapCanvasView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:controls="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.Controls"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:models="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.Models"
+  xmlns:vm="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:TaskMindmapViewModel}"
+  mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <!-- Style for positioning MindmapTaskCard on Canvas -->
+    <Style x:Key="MindmapNodeContainerStyle" TargetType="ContentPresenter">
+      <Setter Property="Canvas.Left" Value="{Binding X}" />
+      <Setter Property="Canvas.Top" Value="{Binding Y}" />
+    </Style>
+  </UserControl.Resources>
+
+  <Grid Background="{DynamicResource BaseBackground}" ClipToBounds="True">
+    <ScrollViewer
+      x:Name="MapScrollViewer"
+      HorizontalScrollBarVisibility="Auto"
+      PreviewMouseWheel="OnMapMouseWheel"
+      VerticalScrollBarVisibility="Auto">
+
+      <!-- Interactive Canvas Board Container -->
+      <Grid
+        x:Name="MapBoard"
+        Width="{Binding CanvasWidth}"
+        Height="{Binding CanvasHeight}"
+        MouseDown="OnBoardMouseDown"
+        MouseMove="OnBoardMouseMove"
+        MouseUp="OnBoardMouseUp">
+
+        <!-- Grid pattern background for graph/mindmap aesthetic -->
+        <Grid.Background>
+          <DrawingBrush
+            TileMode="Tile"
+            Viewport="0,0,40,40"
+            ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+              <DrawingGroup>
+                <GeometryDrawing Brush="{DynamicResource BaseBackground}">
+                  <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="0,0,40,40" />
+                  </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 40,0 L 0,0 0,40">
+                  <GeometryDrawing.Pen>
+                    <Pen Brush="{DynamicResource BaseBorder}" Thickness="0.5" />
+                  </GeometryDrawing.Pen>
+                </GeometryDrawing>
+              </DrawingGroup>
+            </DrawingBrush.Drawing>
+          </DrawingBrush>
+        </Grid.Background>
+
+        <Grid.LayoutTransform>
+          <ScaleTransform
+            ScaleX="{Binding ZoomScale}"
+            ScaleY="{Binding ZoomScale}" />
+        </Grid.LayoutTransform>
+
+        <!-- Layer 1: Connection Arrows -->
+        <ItemsControl ItemsSource="{Binding MindmapConnections}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <Canvas />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type models:MindmapConnection}">
+              <Canvas>
+                <Path
+                  Data="{Binding CurveGeometry}"
+                  Fill="Transparent"
+                  Stroke="{Binding StrokeBrush}"
+                  StrokeThickness="{Binding StrokeThickness}" />
+                <Path
+                  Data="{Binding ArrowGeometry}"
+                  Fill="{Binding StrokeBrush}"
+                  Stroke="{Binding StrokeBrush}"
+                  StrokeThickness="1" />
+              </Canvas>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Layer 2: Task Node Cards -->
+        <ItemsControl
+          ItemContainerStyle="{StaticResource MindmapNodeContainerStyle}"
+          ItemsSource="{Binding MindmapNodes}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <Canvas />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type models:MindmapTaskItem}">
+              <!-- Tạm tắt MindmapTaskGridCard, dùng lại MindmapTaskCard ngày xưa để test hiệu năng -->
+              <controls:MindmapTaskCard
+                controls:MindmapTaskCard.CardSelected="OnCardSelected"
+                controls:MindmapTaskCard.ToggleExpandRequested="OnCardToggleExpand" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Grid>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

@@ -1,0 +1,59 @@
+{
+  "name": "apex-electron",
+  "version": "1.0.0",
+  "description": "APEX Collaboration & Task Management - Electron Desktop & Web Application",
+  "main": "dist-electron/main.js",
+  "type": "module",
+  "scripts": {
+    "start": "node node_modules/electron/cli.js .",
+    "dev": "vite",
+    "dev:electron": "node node_modules/electron/cli.js .",
+    "dev:web": "vite --mode web",
+    "build:web": "tsc && vite build --mode web",
+    "preview": "vite preview",
+    "build": "tsc && vite build",
+    "build:exe": "npm run build && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.8",
+    "@xyflow/react": "^12.4.4",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.1.0",
+    "lucide-react": "^1.16.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^3.0.2",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^34.3.0",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.1",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6"
+  },
+  "build": {
+    "appId": "com.rincovitch.apex",
+    "productName": "APEX",
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

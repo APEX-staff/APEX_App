@@ -1,0 +1,329 @@
+<UserControl
+  x:Class="APEXApp.Views.UserView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
+  xmlns:theme="clr-namespace:APEXApp.UITheme"
+  xmlns:conv="clr-namespace:APEXApp.UITheme.Converter"
+  xmlns:vm="clr-namespace:APEXApp.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:UserViewModel}"
+  mc:Ignorable="d">
+  <UserControl.Resources>
+    <conv:BindingProxy
+      x:Key="UserViewProxy"
+      Data="{Binding}" />
+  </UserControl.Resources>
+  <i:Interaction.Triggers>
+    <i:EventTrigger
+      EventName="Loaded">
+      <i:InvokeCommandAction
+        Command="{Binding LoadCommand}" />
+    </i:EventTrigger>
+  </i:Interaction.Triggers>
+  <Grid
+    Visibility="{Binding App.CanRead, Converter={StaticResource BoolToVisible}}">
+    <Grid.RowDefinitions>
+      <RowDefinition
+        Height="Auto" />
+      <RowDefinition
+        Height="*" />
+    </Grid.RowDefinitions>
+    <Grid
+      Grid.Row="0"
+      Margin="10,8,10,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition
+          Width="*" />
+        <ColumnDefinition
+          Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel
+        Orientation="Horizontal"
+        VerticalAlignment="Center">
+        <ToggleButton
+          Margin="0,0,10,0"
+          Style="{StaticResource ToogleButtonIcon}"
+          theme:ThemeProperties.IconKind="Refresh"
+          ClickMode="Press"
+          ToolTip="Refresh"
+          Command="{Binding RefreshCommand}" />
+        <TextBox
+          HorizontalAlignment="Left"
+          Height="30"
+          Width="260"
+          Style="{StaticResource TextboxSearch}"
+          theme:ThemeProperties.Hint="Search"
+          Text="{Binding Model.SearchText, UpdateSourceTrigger=PropertyChanged}" />
+      </StackPanel>
+      <StackPanel
+        Grid.Column="1"
+        Orientation="Horizontal">
+        <ToggleButton
+          Margin="10 0"
+          Height="30"
+          Width="100"
+          Content="Add User"
+          Style="{StaticResource ToogleButtonMain}"
+          ClickMode="Press"
+          Command="{Binding AddUserCommand}"
+          Visibility="{Binding App.CanAddUser, Converter={StaticResource BoolToVisible}}" />
+        <ToggleButton
+          Style="{StaticResource ToogleButtonTwoIcon}"
+          theme:ThemeProperties.IconKindFalse="Table"
+          theme:ThemeProperties.IconKindTrue="ViewGrid"
+          IsChecked="{Binding Model.IsGridView, Mode=TwoWay}"
+          ToolTip="Switch view" />
+      </StackPanel>
+    </Grid>
+    <Grid
+      Grid.Row="1">
+      <DataGrid
+        Style="{StaticResource DataGridDefault}"
+        ItemsSource="{Binding UsersView}"
+        EnableColumnVirtualization="False"
+        Visibility="{Binding Model.IsGridView, Converter={StaticResource BoolToVisibleReverse}}">
+        <DataGrid.GroupStyle>
+                    <GroupStyle
+            ContainerStyle="{StaticResource DataGridGroupItem}">
+                        <GroupStyle.Panel>
+                            <ItemsPanelTemplate>
+                                <DataGridRowsPresenter />
+                            </ItemsPanelTemplate>
+                        </GroupStyle.Panel>
+                    </GroupStyle>
+        </DataGrid.GroupStyle>
+        <DataGrid.Columns>
+          <DataGridTemplateColumn
+            Header="Name"
+            Width="*"
+            MinWidth="220">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <ContentPresenter
+                  Content="{Binding}"
+                  ContentTemplate="{StaticResource UserCard}" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn
+            Header="Email"
+            Width="*"
+            MinWidth="180">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <ContentPresenter
+                  Content="{Binding}"
+                  ContentTemplate="{StaticResource UserEmailStatus}" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn
+            Header="Team"
+            Width="150"
+            MinWidth="150"
+            CanUserResize="False">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock
+                  Text="{Binding Team, TargetNullValue=-, FallbackValue=-}"
+                  VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn
+            Header="{DynamicResource L.Projects}"
+            Width="90"
+            MinWidth="80">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock
+                  Text="{Binding ProjectCount}"
+                  VerticalAlignment="Center"
+                  ToolTipService.IsEnabled="{Binding HasProjects}">
+                  <TextBlock.ToolTip>
+                    <ToolTip
+                      DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                      <ScrollViewer
+                        MaxHeight="320"
+                        MaxWidth="320"
+                        CanContentScroll="False"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Projects}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <ContentPresenter
+                                Margin="0,2"
+                                Content="{Binding}"
+                                ContentTemplate="{StaticResource ProjectCard}" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </ToolTip>
+                  </TextBlock.ToolTip>
+                </TextBlock>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn
+            Header="Position"
+            Width="200"
+            MinWidth="200"
+            CanUserResize="False">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock
+                  Text="{Binding Position, TargetNullValue=-, FallbackValue=-}"
+                  VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn
+            Header="Created"
+            Width="100"
+            MinWidth="100"
+            CanUserResize="False">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock
+                  Text="{Binding CreatedAt, Mode=OneWay, StringFormat=yyyy-MM-dd, TargetNullValue=-, FallbackValue=-}"
+                  VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn
+            Header=""
+            Width="60"
+            MinWidth="60"
+            CanUserResize="False"
+            Visibility="{Binding Data.App.CanUserMenu, Source={StaticResource UserViewProxy}, Converter={StaticResource BoolToVisible}}">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <Grid
+                  Width="32"
+                  Height="32">
+                <ToggleButton
+                    Style="{DynamicResource ToogleButtonIconMenu}"
+                    theme:ThemeProperties.IconKind="DotsVertical"
+                    theme:ThemeProperties.IsSpinner="{Binding IsRowBusy}"
+                    Visibility="{Binding ShowMenuButton, Converter={StaticResource BoolToVisible}}" />
+                </Grid>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+      <ListBox
+        Style="{DynamicResource ListBoxCardUser}"
+        ItemContainerStyle="{DynamicResource ListBoxItemCardUser}"
+        ItemsSource="{Binding UsersGridView}"
+        VirtualizingPanel.IsVirtualizing="True"
+        VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+        VirtualizingPanel.VirtualizationMode="Recycling"
+        VirtualizingPanel.ScrollUnit="Pixel"
+        ScrollViewer.CanContentScroll="False"
+        ScrollViewer.VerticalScrollBarVisibility="Disabled"
+        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+        Visibility="{Binding Model.IsGridView, Converter={StaticResource BoolToVisible}}">
+        <ListBox.GroupStyle>
+          <GroupStyle>
+            <GroupStyle.Panel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel
+                  Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </GroupStyle.Panel>
+            <GroupStyle.ContainerStyle>
+              <Style
+                TargetType="GroupItem">
+                <Setter
+                  Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate
+                      TargetType="GroupItem">
+                      <Grid
+                        Width="390"
+                        Height="{Binding RelativeSource={RelativeSource AncestorType=ListBox}, Path=ActualHeight}">
+                        <Grid.RowDefinitions>
+                          <RowDefinition
+                            Height="Auto" />
+                          <RowDefinition
+                            Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock
+                          FontFamily="{DynamicResource FontBase}"
+                          FontSize="{DynamicResource Header}"
+                          FontWeight="SemiBold"
+                          Foreground="{DynamicResource BaseForeground}"
+                          Margin="8,12,8,8">
+                          <Run Text="{Binding Name, Mode=OneWay, TargetNullValue=-, FallbackValue=-}" />
+                          <Run Text=" [" />
+                          <Run Text="{Binding ItemCount, Mode=OneWay}" />
+                          <Run Text="]" />
+                        </TextBlock>
+                        <ListBox
+                          Grid.Row="1"
+                          Style="{DynamicResource ListBoxCardUser}"
+                          ItemContainerStyle="{DynamicResource ListBoxItemCardUser}"
+                          ItemsSource="{Binding Items}"
+                          ItemTemplate="{DynamicResource UserCardLarge}"
+                          Padding="2,0,2,2"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="False"
+                          ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                      </Grid>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </GroupStyle.ContainerStyle>
+          </GroupStyle>
+        </ListBox.GroupStyle>
+      </ListBox>
+      <ProgressBar
+        Style="{StaticResource ProgressBarSpinner}"
+        Width="48"
+        Height="48"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Center"
+        Panel.ZIndex="20"
+        Visibility="{Binding Model.IsBusy, Converter={StaticResource BoolToVisible}}" />
+    </Grid>
+    <Grid
+      Grid.Row="0"
+      Grid.RowSpan="2"
+      Panel.ZIndex="10"
+      Visibility="{Binding Model.Dialog.IsFormOpen, Converter={StaticResource BoolToVisible}}">
+      <ToggleButton
+        Style="{StaticResource DialogOverlay}"
+        IsChecked="{Binding Model.Dialog.IsFormOpen, Mode=TwoWay}" />
+      <Border
+        Style="{StaticResource DialogUser}">
+        <ContentPresenter
+          Content="{Binding}"
+          ContentTemplate="{StaticResource DialogUserForm}" />
+      </Border>
+    </Grid>
+    <Grid
+      Grid.Row="0"
+      Grid.RowSpan="2"
+      Panel.ZIndex="11"
+      Visibility="{Binding Model.Dialog.IsDeleteOpen, Converter={StaticResource BoolToVisible}}">
+      <ToggleButton
+        Style="{StaticResource DialogOverlay}"
+        IsChecked="{Binding Model.Dialog.IsDeleteOpen, Mode=TwoWay}" />
+      <Border
+        Style="{StaticResource DialogDelete}">
+        <ContentPresenter
+          Content="{Binding}"
+          ContentTemplate="{StaticResource DialogUserDelete}" />
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>
+

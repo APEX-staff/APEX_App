@@ -1,0 +1,170 @@
+﻿import React, { useState, useMemo } from 'react';
+import { RotateCw, Search, Table as TableIcon, LayoutGrid } from 'lucide-react';
+import { useAppStore } from '@/store/useAppStore';
+import { UserTable } from './UserTable';
+import { UserGrid } from './UserGrid';
+import { EditUserModal } from './EditUserModal';
+import { ApexTextBox } from '@/components/ui/ApexControls';
+import { User } from '@/types';
+
+export const UserView: React.FC = () => {
+  const { users, currentUser, initData, isLoadingData, can, isAdminApp, deleteUser, purgeUser, appSettings } = useAppStore();
+
+  const [isGridView, setIsGridView] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+
+  const canSeeDeleted = isAdminApp();
+  const canPurge = can('can_purge');
+
+  const filteredUsers = useMemo(() => {
+    const canSeeAll = can('see_all');
+    const query = userSearch.trim().toLowerCase();
+
+    return users
+      .filter((u) => {
+        if (!canSeeDeleted && (u.layout || '').toLowerCase() === 'delete') return false;
+        if ((u.location || '').toLowerCase().startsWith('aus')) return false;
+        if (!canSeeAll && currentUser.team && u.team !== currentUser.team) {
+          return false;
+        }
+        if (!query) return true;
+        return (
+          u.name.toLowerCase().includes(query) ||
+          u.email.toLowerCase().includes(query) ||
+          (u.team && u.team.toLowerCase().includes(query)) ||
+          (u.position && u.position.toLowerCase().includes(query)) ||
+          (u.location && u.location.toLowerCase().includes(query)) ||
+          (u.role && u.role.toLowerCase().includes(query))
+        );
+      })
+      .sort(
+        (a, b) =>
+          (a.team || '').localeCompare(b.team || '') ||
+          (a.position || '').localeCompare(b.position || '') ||
+          a.name.localeCompare(b.name)
+      );
+  }, [users, userSearch, can, canSeeDeleted, currentUser.team]);
+
+  const handleOpenEdit = (user: User) => {
+    setSelectedUser(user);
+    setIsEditModalOpen(true);
+  };
+
+  const handleAddUser = () => {
+    const domain = appSettings.email_domain || '@apexscengineering.com';
+    const newUserTemplate: User = {
+      id: '',
+      name: '',
+      email: domain.startsWith('@') ? domain : `@${domain}`,
+      role: 'User',
+      team: 'ENGINEER',
+      position: 'Engineer',
+      isOnline: true,
+      projectCount: 0,
+      projectIds: [],
+    };
+    setSelectedUser(newUserTemplate);
+    setIsEditModalOpen(true);
+  };
+
+  return (
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#F3F3F3] dark:bg-[#3A3A3A] select-none text-[#1F1F1F] dark:text-[#F3F3F3]">
+      <div className="flex items-center justify-between px-3 py-2 bg-[#F3F3F3] dark:bg-[#3A3A3A] border-b border-[#E5E5E5] dark:border-[#4E4E4E] text-[12px]">
+        <div className="flex items-center space-x-2.5">
+          <button
+            onClick={() => initData()}
+            className="apex-icon-btn"
+            title="Refresh"
+          >
+            <RotateCw size={17} className={isLoadingData ? 'animate-spin' : ''} />
+          </button>
+
+          <ApexTextBox
+            value={userSearch}
+            onChange={setUserSearch}
+            hint="Search"
+            isSearch
+            className="w-[260px]"
+          />
+        </div>
+
+        <div className="flex items-center space-x-2.5">
+          {can('user_add') && (
+            <button
+              onClick={handleAddUser}
+              className="w-[100px] h-[30px] bg-[#1A1A1A] dark:bg-white hover:bg-[#2A2A2A] dark:hover:bg-[#F5F5F5] text-white dark:text-[#1F1F1F] text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors"
+            >
+              Add User
+            </button>
+          )}
+
+          <button
+            onClick={() => setIsGridView(!isGridView)}
+            className="apex-icon-btn"
+            title="Switch View"
+          >
+            {isGridView ? <TableIcon size={18} /> : <LayoutGrid size={18} />}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-hidden relative flex flex-col">
+        {isGridView ? (
+          <UserGrid users={filteredUsers} onEditUser={handleOpenEdit} onDeleteUser={setDeleteTarget} />
+        ) : (
+          <UserTable users={filteredUsers} onEditUser={handleOpenEdit} onDeleteUser={setDeleteTarget} />
+        )}
+      </div>
+
+      <EditUserModal
+        user={selectedUser}
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+      />
+
+      {/* DialogUserDelete Confirmation */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] p-5 w-[380px] space-y-3">
+            <h3 className="font-semibold text-sm">
+              {(deleteTarget.layout || '').toLowerCase() === 'delete' ? 'Delete Permanently' : 'Delete User'}
+            </h3>
+            <p className="text-xs text-gray-600 dark:text-gray-300">
+              Choose how to remove <strong>{deleteTarget.name}</strong>:
+            </p>
+            <div className="flex justify-end space-x-2 pt-2">
+              <button onClick={() => setDeleteTarget(null)} className="px-3 py-1.5 border rounded text-xs">
+                Cancel
+              </button>
+              {(deleteTarget.layout || '').toLowerCase() !== 'delete' && (
+                <button
+                  onClick={async () => {
+                    await deleteUser(deleteTarget.id);
+                    setDeleteTarget(null);
+                  }}
+                  className="px-3 py-1.5 bg-amber-600 text-white rounded text-xs font-medium"
+                >
+                  Delete
+                </button>
+              )}
+              {(deleteTarget.layout || '').toLowerCase() === 'delete' && canPurge && (
+                <button
+                  onClick={async () => {
+                    await purgeUser(deleteTarget.id);
+                    setDeleteTarget(null);
+                  }}
+                  className="px-3 py-1.5 bg-red-600 text-white rounded text-xs font-medium"
+                >
+                  Delete Permanently
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

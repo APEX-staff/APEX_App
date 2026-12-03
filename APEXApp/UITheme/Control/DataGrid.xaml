@@ -1,0 +1,495 @@
+<ResourceDictionary
+	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	xmlns:theme="clr-namespace:APEXApp.UITheme">
+	<!--#region DataGridBase-->
+	<Style
+		x:Key="DataGridBase"
+		TargetType="DataGrid">
+		<Setter
+			Property="Background"
+			Value="Transparent" />
+		<Setter
+			Property="Foreground"
+			Value="{DynamicResource BaseForeground}" />
+		<Setter
+			Property="BorderBrush"
+			Value="{DynamicResource BaseBorder}" />
+		<Setter
+			Property="BorderThickness"
+			Value="1" />
+		<Setter
+			Property="RowBackground"
+			Value="{DynamicResource TableRowBackground}" />
+		<Setter
+			Property="AlternatingRowBackground"
+			Value="{DynamicResource TableRowBackground}" />
+		<Setter
+			Property="HorizontalGridLinesBrush"
+			Value="{DynamicResource BaseBorder}" />
+		<Setter
+			Property="VerticalGridLinesBrush"
+			Value="Transparent" />
+		<Setter
+			Property="GridLinesVisibility"
+			Value="Horizontal" />
+		<Setter
+			Property="HeadersVisibility"
+			Value="Column" />
+		<Setter
+			Property="CanUserAddRows"
+			Value="False" />
+		<Setter
+			Property="CanUserDeleteRows"
+			Value="False" />
+		<Setter
+			Property="CanUserResizeRows"
+			Value="False" />
+		<Setter
+			Property="CanUserSortColumns"
+			Value="False" />
+		<Setter
+			Property="AutoGenerateColumns"
+			Value="False" />
+		<Setter
+			Property="SelectionMode"
+			Value="Single" />
+		<Setter
+			Property="SelectionUnit"
+			Value="FullRow" />
+		<Setter
+			Property="RowHeight"
+			Value="40" />
+		<Setter
+			Property="FontFamily"
+			Value="{DynamicResource FontBase}" />
+		<Setter
+			Property="FontSize"
+			Value="{DynamicResource FontSizeBase}" />
+		<Setter
+			Property="SnapsToDevicePixels"
+			Value="True" />
+		<Setter
+			Property="EnableRowVirtualization"
+			Value="True" />
+		<Setter
+			Property="EnableColumnVirtualization"
+			Value="False" />
+		<Setter
+			Property="ScrollViewer.CanContentScroll"
+			Value="False" />
+		<Setter
+			Property="VirtualizingPanel.IsVirtualizing"
+			Value="True" />
+		<Setter
+			Property="VirtualizingPanel.IsVirtualizingWhenGrouping"
+			Value="True" />
+		<Setter
+			Property="VirtualizingPanel.VirtualizationMode"
+			Value="Recycling" />
+		<Setter
+			Property="VirtualizingPanel.ScrollUnit"
+			Value="Pixel" />
+		<Setter
+			Property="ColumnWidth"
+			Value="100" />
+		<Setter
+			Property="MinColumnWidth"
+			Value="80" />
+		<Setter
+			Property="FocusVisualStyle"
+			Value="{x:Null}" />
+		<Style.Resources>
+			<SolidColorBrush
+				x:Key="{x:Static SystemColors.HighlightBrushKey}"
+				Color="Transparent" />
+			<SolidColorBrush
+				x:Key="{x:Static SystemColors.HighlightTextBrushKey}"
+				Color="{DynamicResource BaseForegroundColor}" />
+			<SolidColorBrush
+				x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}"
+				Color="Transparent" />
+			<SolidColorBrush
+				x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}"
+				Color="{DynamicResource BaseForegroundColor}" />
+		</Style.Resources>
+	</Style>
+	<!--#endregion-->
+	<!--#region DataGridDefault-->
+	<Style
+		x:Key="DataGridDefault"
+		TargetType="DataGrid"
+		BasedOn="{StaticResource DataGridBase}" />
+	<Style
+		TargetType="DataGrid"
+		BasedOn="{StaticResource DataGridDefault}" />
+	<!--#endregion-->
+	<!--#region DataGridColumnHeaderDefault-->
+	<Style
+		TargetType="DataGridColumnHeader">
+		<Setter
+			Property="Background"
+			Value="{DynamicResource ControlBackground}" />
+		<Setter
+			Property="Foreground"
+			Value="{DynamicResource ControlForeground}" />
+		<Setter
+			Property="BorderBrush"
+			Value="{DynamicResource BaseBorder}" />
+		<Setter
+			Property="BorderThickness"
+			Value="0,0,0,1" />
+		<Setter
+			Property="Padding"
+			Value="8,6" />
+		<Setter
+			Property="FontFamily"
+			Value="{DynamicResource FontBase}" />
+		<Setter
+			Property="FontSize"
+			Value="{DynamicResource FontSizeBase}" />
+		<Setter
+			Property="FontWeight"
+			Value="SemiBold" />
+		<Setter
+			Property="Height"
+			Value="30" />
+	</Style>
+	<!--#endregion-->
+	<!--#region DataGridCellDefault-->
+	<Style
+		TargetType="DataGridCell">
+		<Setter
+			Property="Background"
+			Value="Transparent" />
+		<Setter
+			Property="BorderThickness"
+			Value="0" />
+		<Setter
+			Property="Padding"
+			Value="8,0" />
+		<Setter
+			Property="Template">
+			<Setter.Value>
+				<ControlTemplate
+					TargetType="DataGridCell">
+					<Border
+						Background="{TemplateBinding Background}"
+						Padding="{TemplateBinding Padding}">
+						<ContentPresenter
+							HorizontalAlignment="Stretch"
+							VerticalAlignment="Center" />
+					</Border>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+		<Style.Triggers>
+			<Trigger
+				Property="IsSelected"
+				Value="True">
+				<Setter
+					Property="Background"
+					Value="Transparent" />
+				<Setter
+					Property="Foreground"
+					Value="{DynamicResource BaseForeground}" />
+				<Setter
+					Property="BorderBrush"
+					Value="Transparent" />
+			</Trigger>
+		</Style.Triggers>
+	</Style>
+	<Style
+		TargetType="DataGridRow">
+		<Setter
+			Property="Background"
+			Value="{DynamicResource TableRowBackground}" />
+		<Setter
+			Property="BorderThickness"
+			Value="0" />
+		<Setter
+			Property="Height"
+			Value="40" />
+		<Setter
+			Property="MinHeight"
+			Value="40" />
+		<Setter
+			Property="MaxHeight"
+			Value="40" />
+		<Style.Triggers>
+			<Trigger
+				Property="IsSelected"
+				Value="True">
+				<Setter
+					Property="Background"
+					Value="{DynamicResource TableRowBackground}" />
+				<Setter
+					Property="Foreground"
+					Value="{DynamicResource BaseForeground}" />
+			</Trigger>
+			<Trigger
+				Property="IsMouseOver"
+				Value="True">
+				<Setter
+					Property="Background"
+					Value="{DynamicResource TableRowBackground}" />
+			</Trigger>
+		</Style.Triggers>
+	</Style>
+	<Style
+		x:Key="TaskDropRow"
+		TargetType="DataGridRow"
+		BasedOn="{StaticResource {x:Type DataGridRow}}">
+		<Setter
+			Property="theme:AttachedBehavior.ItemFileDropCommand"
+			Value="{Binding DataContext.QueueFilesCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+	</Style>
+	<!--#endregion-->
+	<!--#region DataGridGroupItem-->
+	<Style
+		x:Key="DataGridGroupItem"
+		TargetType="GroupItem">
+		<Setter
+			Property="HorizontalAlignment"
+			Value="Stretch" />
+		<Setter
+			Property="HorizontalContentAlignment"
+			Value="Stretch" />
+		<Setter
+			Property="Template">
+			<Setter.Value>
+				<ControlTemplate
+					TargetType="GroupItem">
+					<DockPanel
+						HorizontalAlignment="Left">
+						<TextBlock
+							Padding="8 6"
+							DockPanel.Dock="Top"
+							FontFamily="{DynamicResource FontBase}"
+							FontSize="{DynamicResource Header}"
+							FontWeight="SemiBold"
+							Foreground="{DynamicResource BaseForeground}"
+							Height="30">
+							<Run Text="{Binding Name, Mode=OneWay}" />
+							<Run Text=" [" />
+							<Run Text="{Binding ItemCount, Mode=OneWay}" />
+							<Run Text="]" />
+						</TextBlock>
+						<Separator
+							DockPanel.Dock="Top"
+							Margin="0,0,0,1"
+							Background="{DynamicResource BaseBorder}" />
+						<ItemsPresenter
+							HorizontalAlignment="Stretch" />
+					</DockPanel>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+	<Style
+		x:Key="TaskDataGridGroup"
+		TargetType="GroupItem"
+		BasedOn="{StaticResource DataGridGroupItem}">
+		<Setter
+			Property="Template">
+			<Setter.Value>
+				<ControlTemplate
+					TargetType="GroupItem">
+					<DockPanel
+						HorizontalAlignment="Left">
+						<TextBlock
+							Padding="8 6"
+							DockPanel.Dock="Top"
+							FontFamily="{DynamicResource FontBase}"
+							FontSize="{DynamicResource Header}"
+							FontWeight="SemiBold"
+							Foreground="{DynamicResource BaseForeground}"
+							Height="30"
+							Text="{Binding Name, Mode=OneWay}" />
+						<Separator
+							DockPanel.Dock="Top"
+							Margin="0,0,0,1"
+							Background="{DynamicResource BaseBorder}" />
+						<ItemsPresenter
+							HorizontalAlignment="Stretch" />
+					</DockPanel>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+	<!--#endregion-->
+	<!--#region ListBoxPlain-->
+	<Style
+		x:Key="ListBoxPlain"
+		TargetType="ListBox">
+		<Setter
+			Property="Background"
+			Value="Transparent" />
+		<Setter
+			Property="BorderBrush"
+			Value="{DynamicResource BaseBorder}" />
+		<Setter
+			Property="BorderThickness"
+			Value="1" />
+		<Setter
+			Property="Padding"
+			Value="2" />
+		<Setter
+			Property="theme:ThemeProperties.CornerRadius"
+			Value="{DynamicResource BDCorner}" />
+		<Setter
+			Property="Template">
+			<Setter.Value>
+				<ControlTemplate
+					TargetType="ListBox">
+					<Border
+						Background="{TemplateBinding Background}"
+						BorderBrush="{TemplateBinding BorderBrush}"
+						BorderThickness="{TemplateBinding BorderThickness}"
+						CornerRadius="{DynamicResource BDCorner}"
+						Padding="{TemplateBinding Padding}">
+						<ScrollViewer
+							Focusable="False"
+							CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+							HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+							VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+							<ItemsPresenter />
+						</ScrollViewer>
+					</Border>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+	<Style
+		x:Key="ListBoxItemPlain"
+		TargetType="ListBoxItem">
+		<Setter
+			Property="Background"
+			Value="Transparent" />
+		<Setter
+			Property="BorderBrush"
+			Value="{DynamicResource BaseBorder}" />
+		<Setter
+			Property="BorderThickness"
+			Value="0,0,0,0" />
+		<Setter
+			Property="Padding"
+			Value="8,0" />
+		<Setter
+			Property="HorizontalContentAlignment"
+			Value="Stretch" />
+		<Setter
+			Property="Template">
+			<Setter.Value>
+				<ControlTemplate
+					TargetType="ListBoxItem">
+					<Border
+						Background="Transparent"
+						BorderBrush="{TemplateBinding BorderBrush}"
+						BorderThickness="{TemplateBinding BorderThickness}"
+						CornerRadius="{DynamicResource BDCorner}"
+						Padding="{TemplateBinding Padding}">
+						<ContentPresenter />
+					</Border>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+	<Style
+		x:Key="ListBoxItemSetup"
+		TargetType="ListBoxItem">
+		<Setter
+			Property="Height"
+			Value="30" />
+		<Setter
+			Property="Padding"
+			Value="8,0" />
+		<Setter
+			Property="Foreground"
+			Value="{DynamicResource ControlForeground}" />
+		<Setter
+			Property="HorizontalContentAlignment"
+			Value="Stretch" />
+		<Setter
+			Property="VerticalContentAlignment"
+			Value="Center" />
+		<Setter
+			Property="Template">
+			<Setter.Value>
+				<ControlTemplate
+					TargetType="ListBoxItem">
+					<Border
+						x:Name="Row"
+						Height="30"
+						Padding="{TemplateBinding Padding}"
+						Background="Transparent"
+						BorderBrush="{DynamicResource BaseBorder}"
+						BorderThickness="0,0,0,0"
+						CornerRadius="{DynamicResource BDCorner}">
+						<ContentPresenter
+							VerticalAlignment="Center" />
+					</Border>
+					<ControlTemplate.Triggers>
+						<Trigger
+							Property="IsMouseOver"
+							Value="True">
+							<Setter
+								TargetName="Row"
+								Property="Background"
+								Value="{DynamicResource ControlBackgroundHover}" />
+						</Trigger>
+						<Trigger
+							Property="IsSelected"
+							Value="True">
+							<Setter
+								TargetName="Row"
+								Property="Background"
+								Value="{DynamicResource ControlBackgroundIsCheck}" />
+						</Trigger>
+					</ControlTemplate.Triggers>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+	<Style
+		x:Key="ListBoxChat"
+		TargetType="ListBox"
+		BasedOn="{StaticResource ListBoxPlain}">
+		<Setter
+			Property="BorderThickness"
+			Value="0" />
+		<Setter
+			Property="Padding"
+			Value="0" />
+		<Setter
+			Property="ScrollViewer.HorizontalScrollBarVisibility"
+			Value="Disabled" />
+		<Setter
+			Property="ScrollViewer.VerticalScrollBarVisibility"
+			Value="Auto" />
+		<Setter
+			Property="ScrollViewer.CanContentScroll"
+			Value="False" />
+		<Setter
+			Property="VirtualizingPanel.IsVirtualizing"
+			Value="True" />
+		<Setter
+			Property="VirtualizingPanel.ScrollUnit"
+			Value="Pixel" />
+	</Style>
+	<Style
+		x:Key="ListBoxItemChat"
+		TargetType="ListBoxItem"
+		BasedOn="{StaticResource ListBoxItemPlain}">
+		<Setter
+			Property="BorderThickness"
+			Value="0" />
+		<Setter
+			Property="Padding"
+			Value="0,4" />
+		<Setter
+			Property="Background"
+			Value="Transparent" />
+	</Style>
+	<!--#endregion-->
+</ResourceDictionary>

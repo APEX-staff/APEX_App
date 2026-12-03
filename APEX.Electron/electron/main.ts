@@ -1,0 +1,473 @@
+import { app, BrowserWindow, ipcMain, Notification, Tray, Menu, nativeImage, shell } from 'electron';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { exec } from 'node:child_process';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+
+// Determine preload script location
+function getPreloadPath(): string {
+  const candidates = [
+    path.join(__dirname, 'preload.cjs'),
+    path.join(__dirname, 'preload.mjs'),
+    path.join(__dirname, 'preload.js'),
+    path.join(__dirname, '../dist-electron/preload.cjs'),
+    path.join(__dirname, '../dist-electron/preload.mjs'),
+    path.join(__dirname, '../dist-electron/preload.js')
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  return path.join(__dirname, 'preload.mjs');
+}
+
+// Generate an RGBA PNG badge for taskbar overlay
+function createBadgeImage(count: number): Electron.NativeImage {
+  const width = 16;
+  const height = 16;
+  const rowSize = width * 4 + 1;
+  const raw = Buffer.alloc(rowSize * height);
+
+  for (let y = 0; y < height; y++) {
+    raw[y * rowSize] = 0; // Filter: none
+    for (let x = 0; x < width; x++) {
+      const idx = y * rowSize + 1 + x * 4;
+      const dx = x - 7.5;
+      const dy = y - 7.5;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq <= 49) {
+        if (distSq >= 36) {
+          // White border circle
+          raw[idx] = 255;
+          raw[idx + 1] = 255;
+          raw[idx + 2] = 255;
+          raw[idx + 3] = 255;
+        } else {
+          // Vivid Red badge (#EF4444)
+          raw[idx] = 239;
+          raw[idx + 1] = 68;
+          raw[idx + 2] = 68;
+          raw[idx + 3] = 255;
+        }
+      } else {
+        // Transparent
+        raw[idx] = 0;
+        raw[idx + 1] = 0;
+        raw[idx + 2] = 0;
+        raw[idx + 3] = 0;
+      }
+    }
+  }
+
+  const deflated = zlib.deflateSync(raw);
+
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[i] = c;
+  }
+
+  function crc32(buf: Buffer): number {
+    let crc = -1;
+    for (let i = 0; i < buf.length; i++) {
+      crc = (crc >>> 8) ^ crcTable[(crc ^ buf[i]) & 0xff];
+    }
+    return (crc ^ -1) >>> 0;
+  }
+
+  function chunk(type: string, data: Buffer): Buffer {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const t = Buffer.from(type, 'ascii');
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crcBuf]);
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const pngBuffer = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflated),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
+
+  return nativeImage.createFromBuffer(pngBuffer);
+}
+
+// Retrieve application icon with fallback
+function getAppIcon(): Electron.NativeImage {
+  const iconCandidates = [
+    path.join(__dirname, '../public/icon.png'),
+    path.join(__dirname, 'icon.png'),
+    path.join(process.cwd(), 'public/icon.png')
+  ];
+
+  for (const candidate of iconCandidates) {
+    if (fs.existsSync(candidate)) {
+      return nativeImage.createFromPath(candidate);
+    }
+  }
+
+  return createBadgeImage(0);
+}
+
+// Create and configure main application window
+function createMainWindow(): BrowserWindow {
+  console.log('Creating main window...');
+  const icon = getAppIcon();
+
+  mainWindow = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1400,
+    minHeight: 800,
+    title: 'APEXApp',
+    frame: true,
+    show: true,
+    center: true,
+    icon: icon,
+    backgroundColor: '#F3F3F3',
+    webPreferences: {
+      preload: getPreloadPath(),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: false
+    }
+  });
+
+  mainWindow.show();
+  mainWindow.focus();
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    console.log('APEX UI loaded successfully');
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.setAlwaysOnTop(true);
+      setTimeout(() => {
+        mainWindow?.setAlwaysOnTop(false);
+      }, 500);
+    }
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_, errorCode, errorDescription) => {
+    console.error('Failed to load APEX UI:', errorCode, errorDescription);
+  });
+
+  // Clear taskbar flashing on focus
+  mainWindow.on('focus', () => {
+    mainWindow?.flashFrame(false);
+  });
+
+  // In dev mode, load Vite dev URL. In production, load dist/index.html
+  const devUrl = process.env.VITE_DEV_SERVER_URL || (process.env.NODE_ENV === 'development' ? 'http://localhost:5173' : undefined);
+  if (devUrl) {
+    console.log('Loading dev URL:', devUrl);
+    mainWindow.loadURL(devUrl);
+  } else {
+    const indexPath = path.join(__dirname, '../dist/index.html');
+    console.log('Loading production file:', indexPath);
+    mainWindow.loadFile(indexPath);
+  }
+
+  // Initialize System Tray
+  try {
+    createSystemTray(mainWindow);
+  } catch (trayErr) {
+    console.error('Tray init error (non-fatal):', trayErr);
+  }
+
+  return mainWindow;
+}
+
+// Create System Tray with Show/Hide/Exit menu
+function createSystemTray(win: BrowserWindow) {
+  if (tray) return;
+
+  const icon = getAppIcon();
+  tray = new Tray(icon);
+  tray.setToolTip('APEX Collaboration Platform');
+
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: 'Show APEX',
+      click: () => {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+      }
+    },
+    {
+      label: 'Hide APEX',
+      click: () => {
+        win.hide();
+      }
+    },
+    { type: 'separator' },
+    {
+      label: 'Exit',
+      click: () => {
+        app.quit();
+      }
+    }
+  ]);
+
+  tray.setContextMenu(contextMenu);
+
+  tray.on('click', () => {
+    if (win.isVisible()) {
+      win.hide();
+    } else {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+  });
+}
+
+// Register IPC handlers
+function setupIpcHandlers() {
+  // 1. Desktop Notification
+  ipcMain.on('show-notification', (_event, { title, body, data }) => {
+    if (Notification.isSupported()) {
+      const notif = new Notification({
+        title: title || 'APEX Alert',
+        body: body || '',
+        icon: getAppIcon()
+      });
+
+      notif.on('click', () => {
+        if (mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          if (!mainWindow.isVisible()) mainWindow.show();
+          mainWindow.focus();
+        }
+      });
+
+      notif.show();
+
+      // Trigger taskbar flashing and attention if unfocused or minimized
+      if (mainWindow && (!mainWindow.isFocused() || mainWindow.isMinimized())) {
+        mainWindow.flashFrame(true);
+        (mainWindow as any).requestUserAttention?.('critical');
+      }
+    }
+  });
+
+  // 2. Window Flashing
+  ipcMain.on('flash-window', (_event, flag: boolean) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.flashFrame(flag);
+      if (flag) {
+        (mainWindow as any).requestUserAttention?.('critical');
+      }
+    }
+  });
+
+  // 3. Taskbar Overlay Badge
+  ipcMain.on('set-badge', (_event, count: number) => {
+    if (app.setBadgeCount) {
+      app.setBadgeCount(count || 0);
+    }
+
+    if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
+      if (!count || count <= 0) {
+        mainWindow.setOverlayIcon(null, '');
+      } else {
+        const badgeIcon = createBadgeImage(count);
+        mainWindow.setOverlayIcon(badgeIcon, `${count} unread notifications`);
+      }
+    }
+  });
+
+  // 4. Shell Operations (Open Explorer for NAS/folder or external links)
+  ipcMain.handle('open-path', async (_event, targetPath: string): Promise<string> => {
+    try {
+      if (!targetPath || typeof targetPath !== 'string') {
+        return 'Invalid path';
+      }
+
+      const trimmed = targetPath.trim();
+
+      // External HTTP/HTTPS/Mailto link
+      if (/^(https?|mailto):/i.test(trimmed)) {
+        await shell.openExternal(trimmed);
+        return '';
+      }
+
+      // Windows filesystem or NAS UNC path
+      if (fs.existsSync(trimmed)) {
+        const stat = fs.statSync(trimmed);
+        if (stat.isDirectory()) {
+          const err = await shell.openPath(trimmed);
+          return err;
+        } else {
+          shell.showItemInFolder(trimmed);
+          return '';
+        }
+      } else {
+        // Match F_Nas.FolderAsync: ensure target directory exists before opening Explorer
+        const hasExt = /\.[a-z0-9]{2,6}$/i.test(trimmed);
+        if (!hasExt) {
+          try {
+            fs.mkdirSync(trimmed, { recursive: true });
+          } catch {
+            // ignore if parent share is unreachable; shell.openPath will report error
+          }
+        }
+        const err = await shell.openPath(trimmed);
+        return err;
+      }
+    } catch (err: any) {
+      return err?.message || String(err);
+    }
+  });
+
+  // 5. System / Outlook User Detection (matching F_Machine.OutlookEmail)
+  ipcMain.handle('get-system-user', async (): Promise<string> => {
+    const isEmail = (v?: string | null) => Boolean(v && v.includes('@') && v.includes('.'));
+
+    // 1. whoami /upn
+    try {
+      const upn = await new Promise<string | null>((resolve) => {
+        exec('whoami /upn', { timeout: 2000 }, (err, stdout) => {
+          const val = !err && stdout ? stdout.trim() : '';
+          resolve(isEmail(val) ? val : null);
+        });
+      });
+      if (upn) return upn;
+    } catch {
+      // ignore
+    }
+
+    // 2. Office 16.0 Identity Registry + 3. Outlook COM Accounts (Windows)
+    if (process.platform === 'win32') {
+      try {
+        const psScript = [
+          '$regPath = "HKCU:\\Software\\Microsoft\\Office\\16.0\\Common\\Identity\\Identities";',
+          'if (Test-Path $regPath) {',
+          '  Get-ChildItem $regPath -ErrorAction SilentlyContinue | ForEach-Object {',
+          '    $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue;',
+          '    foreach ($v in @($p.EmailAddress, $p.Email, $p.UPN)) {',
+          '      if ($v -and $v -match "@.+\\.") { Write-Output $v.Trim(); exit 0 }',
+          '    }',
+          '  }',
+          '}',
+          'try {',
+          '  $ol = New-Object -ComObject Outlook.Application -ErrorAction Stop;',
+          '  foreach ($acc in $ol.Session.Accounts) {',
+          '    $smtp = $acc.SmtpAddress;',
+          '    if ($smtp -and $smtp -match "@.+\\.") { Write-Output $smtp.Trim(); exit 0 }',
+          '  }',
+          '} catch {}',
+        ].join(' ');
+        const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+        const outlookEmail = await new Promise<string | null>((resolve) => {
+          exec(`powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`, { timeout: 8000 }, (err, stdout) => {
+            const line = !err && stdout ? stdout.split(/\r?\n/).map((s) => s.trim()).find((s) => isEmail(s)) : undefined;
+            resolve(line || null);
+          });
+        });
+        if (outlookEmail) return outlookEmail;
+      } catch {
+        // ignore
+      }
+    }
+
+    const envUser = process.env.USERNAME || process.env.USER;
+    if (envUser && envUser.trim()) {
+      return envUser.trim();
+    }
+
+    try {
+      const userInfo = os.userInfo();
+      if (userInfo?.username && userInfo.username.trim()) {
+        return userInfo.username.trim();
+      }
+    } catch {
+      // ignore
+    }
+
+    return await new Promise<string>((resolve) => {
+      exec('whoami', (err2, stdout2) => {
+        if (!err2 && stdout2 && stdout2.trim()) {
+          const raw = stdout2.trim();
+          const parts = raw.split('\\');
+          return resolve(parts[parts.length - 1]);
+        }
+        resolve('UnknownUser');
+      });
+    });
+  });
+}
+
+// Single instance lock
+const isDev = process.env.NODE_ENV !== 'production' || !!process.env.VITE_DEV_SERVER_URL;
+const gotTheLock = isDev || app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  if (!isDev) {
+    app.on('second-instance', () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        if (!mainWindow.isVisible()) mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+  }
+
+  app.whenReady().then(() => {
+    console.log('Electron app is ready!');
+    if (process.platform === 'win32') {
+      try {
+        app.setAppUserModelId('com.rincovitch.apex');
+      } catch (e) {
+        console.error('setAppUserModelId error:', e);
+      }
+    }
+
+    try {
+      createMainWindow();
+      setupIpcHandlers();
+    } catch (err) {
+      console.error('Error creating window or IPC:', err);
+    }
+  });
+}
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createMainWindow();
+  }
+});

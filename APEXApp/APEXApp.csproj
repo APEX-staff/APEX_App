@@ -1,0 +1,73 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net8.0-windows</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<UseWPF>true</UseWPF>
+		<UseWindowsForms>true</UseWindowsForms>
+		<ApplicationIcon>Logo\png\favicon.ico</ApplicationIcon>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Using Remove="System.Windows.Forms" />
+		<Using Remove="System.Drawing" />
+		<Using Remove="System.Drawing.Drawing2D" />
+		<Using Remove="System.Drawing.Imaging" />
+		<Using Remove="System.Drawing.Printing" />
+		<Using Remove="System.Drawing.Text" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Content Include="Logo\png\favicon.ico">
+	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	  </Content>
+	  <Content Include="Logo\png\icon_48x48.png">
+	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	  </Content>
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+		<PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.1" />
+		<PackageReference Include="Material.Icons.WPF" Version="3.0.2" />
+		<PackageReference Include="Material.Icons" Version="3.0.2" />
+		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3485.44" />
+		<PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.135" />
+		<PackageReference Include="Unnoficial.Microsoft.Expression.Drawing" Version="1.0.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Folder Include="SupabaseData\" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Compile Update="Properties\Resources.Designer.cs">
+	    <DesignTime>True</DesignTime>
+	    <AutoGen>True</AutoGen>
+	    <DependentUpon>Resources.resx</DependentUpon>
+	  </Compile>
+	</ItemGroup>
+
+	<ItemGroup>
+	  <EmbeddedResource Update="Properties\Resources.resx">
+	    <Generator>PublicResXFileCodeGenerator</Generator>
+	    <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+	  </EmbeddedResource>
+	</ItemGroup>
+
+	<Target
+		Name="CopyApexShare"
+		AfterTargets="AfterBuild"
+		Condition="'$(DesignTimeBuild)' != 'true'">
+		<PropertyGroup>
+			<ApexShare>Z:\00. TOOLS\00.APEX App\net8.0-windows</ApexShare>
+			<ApexSource>$([System.String]::Copy('$(TargetDir)').TrimEnd('\'))</ApexSource>
+		</PropertyGroup>
+		<Exec
+			Command="powershell -NoProfile -Command &quot;if (-not (Test-Path -LiteralPath 'Z:\')) { Write-Host 'Z: missing, skip copy'; exit 0 }; New-Item -ItemType Directory -Force -LiteralPath '$(ApexShare)' | Out-Null; Copy-Item -LiteralPath '$(ApexSource)\*' -Destination '$(ApexShare)' -Recurse -Force; Write-Host 'Copied to $(ApexShare)'&quot;"
+			IgnoreExitCode="true" />
+	</Target>
+
+</Project>

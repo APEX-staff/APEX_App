@@ -1,0 +1,222 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:theme="clr-namespace:APEXApp.UITheme">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="../Converter.xaml" />
+    <ResourceDictionary
+      Source="../TemplateTheme.xaml" />
+    <ResourceDictionary
+      Source="ProgressBar.xaml" />
+    <ResourceDictionary
+      Source="TextBox.xaml" />
+    <ResourceDictionary
+      Source="ToogleButton.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <!--#region PopupPanel-->
+  <Style
+    x:Key="PopupPanel"
+    TargetType="Border">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource ControlBackground}" />
+    <Setter
+      Property="BorderBrush"
+      Value="{DynamicResource PopupBorder}" />
+    <Setter
+      Property="BorderThickness"
+      Value="1" />
+    <Setter
+      Property="CornerRadius"
+      Value="{DynamicResource BDCorner}" />
+    <Setter
+      Property="SnapsToDevicePixels"
+      Value="True" />
+  </Style>
+  <!--#endregion-->
+
+  <!--#region PopupSettings-->
+  <Style
+    x:Key="PopupSettings"
+    TargetType="Border"
+    BasedOn="{StaticResource PopupPanel}">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource BaseBackground}" />
+    <Setter
+      Property="Padding"
+      Value="16" />
+    <Setter
+      Property="MinWidth"
+      Value="260" />
+    <Setter
+      Property="MaxWidth"
+      Value="420" />
+    <Setter
+      Property="Margin"
+      Value="8,0,0,0" />
+    <Setter
+      Property="theme:ThemeProperties.CornerRadius"
+      Value="{DynamicResource BDCorner}" />
+  </Style>
+  <!--#endregion-->
+
+  <!--#region PopupMenu-->
+  <Style
+    x:Key="PopupMenu"
+    TargetType="Popup">
+    <Setter
+      Property="Placement"
+      Value="Bottom" />
+    <Setter
+      Property="StaysOpen"
+      Value="False" />
+    <Setter
+      Property="AllowsTransparency"
+      Value="True" />
+  </Style>
+  <!--#endregion-->
+
+  <!--#region PopupProgress-->
+  <ControlTemplate
+    x:Key="PopupProgress"
+    TargetType="ToggleButton">
+    <Grid>
+      <Border
+        x:Name="Root"
+        Background="Transparent">
+        <ProgressBar
+          HorizontalAlignment="Center"
+          IsHitTestVisible="False"
+          VerticalAlignment="Center"
+          Width="30"
+          Height="30"
+          Style="{StaticResource ProgressBarRing}"
+          theme:ThemeProperties.SpinnerThickness="3"
+          Foreground="{Binding ProgressForeground}"
+          Value="{Binding Progress}" />
+      </Border>
+      <Popup
+        Style="{StaticResource PopupMenu}"
+        StaysOpen="False"
+        IsOpen="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+        PlacementTarget="{Binding ElementName=Root}">
+        <Border
+          Style="{StaticResource PopupPanel}"
+          Width="280"
+          Padding="12">
+          <StackPanel>
+            <TextBlock
+              Text="{DynamicResource L.Progress}"
+              Style="{StaticResource FieldTitle}"
+              FontWeight="SemiBold" />
+            <DockPanel
+              LastChildFill="True"
+              Margin="0,8,0,12">
+              <TextBox
+                DockPanel.Dock="Right"
+                Width="56"
+                Margin="8,0,0,0"
+                Style="{StaticResource TextboxDefault}"
+                Text="{Binding DataContext.Model.Dialog.ProgressDraft, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}" />
+              <Slider
+                Minimum="0"
+                Maximum="100"
+                VerticalAlignment="Center"
+                Value="{Binding DataContext.Model.Dialog.ProgressDraft, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}" />
+            </DockPanel>
+            <DockPanel
+              LastChildFill="False">
+              <ToggleButton
+                DockPanel.Dock="Right"
+                Content="{DynamicResource L.Save}"
+                Style="{StaticResource ToogleButtonMain}"
+                ClickMode="Press"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.SaveProgressPopupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+              <ToggleButton
+                DockPanel.Dock="Right"
+                Margin="0,0,8,0"
+                Content="{DynamicResource L.Cancel}"
+                Style="{StaticResource ToogleButtonDefault}"
+                ClickMode="Press"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.CloseProgressCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Popup>
+    </Grid>
+  </ControlTemplate>
+  <!--#endregion-->
+
+  <!--#region PopupPerformance-->
+  <ControlTemplate
+    x:Key="PopupPerformance"
+    TargetType="ToggleButton">
+    <Grid>
+      <Border
+        x:Name="Root"
+        Background="Transparent">
+        <ProgressBar
+          IsHitTestVisible="False"
+          Style="{StaticResource ProgressBarRing}"
+          Width="30"
+          Height="30"
+          theme:ThemeProperties.SpinnerThickness="3"
+          Value="{Binding Performance}"
+          Foreground="{Binding PerformanceForeground}"
+          ToolTip="{Binding ReviewComment, Converter={StaticResource EmptyToDash}}" />
+      </Border>
+      <Popup
+        Style="{StaticResource PopupMenu}"
+        StaysOpen="False"
+        IsOpen="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+        PlacementTarget="{Binding ElementName=Root}">
+        <Border
+          Style="{StaticResource PopupPanel}"
+          Width="280"
+          Padding="12">
+          <StackPanel>
+            <TextBlock
+              Text="{DynamicResource L.Performance}"
+              Style="{StaticResource FieldTitle}"
+              FontWeight="SemiBold" />
+            <TextBox
+              Margin="0,8,0,8"
+              MinHeight="80"
+              Style="{StaticResource TextboxArea}"
+              IsEnabled="{Binding DataContext.Model.Dialog.PerformanceEdit, RelativeSource={RelativeSource AncestorType=UserControl}}"
+              Text="{Binding DataContext.Model.Dialog.PerformanceText, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}" />
+            <DockPanel
+              LastChildFill="False">
+              <CheckBox
+                DockPanel.Dock="Left"
+                VerticalAlignment="Center"
+                Content="{DynamicResource L.Edit}"
+                IsChecked="{Binding DataContext.Model.Dialog.PerformanceEdit, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+              <ToggleButton
+                DockPanel.Dock="Right"
+                Content="{DynamicResource L.Save}"
+                Style="{StaticResource ToogleButtonMain}"
+                ClickMode="Press"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.SavePerformanceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+              <ToggleButton
+                DockPanel.Dock="Right"
+                Margin="0,0,8,0"
+                Content="{DynamicResource L.Cancel}"
+                Style="{StaticResource ToogleButtonDefault}"
+                ClickMode="Press"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.ClosePerformanceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Popup>
+    </Grid>
+  </ControlTemplate>
+  <!--#endregion-->
+</ResourceDictionary>

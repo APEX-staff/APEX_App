@@ -1,0 +1,28 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:conv="clr-namespace:APEXApp.UITheme.Converter">
+    <!--#region BoolToVisible-->
+    <conv:BoolToVisible x:Key="BoolToVisible"/>
+    <conv:BoolToVisible x:Key="BoolToVisibleReverse" Reverse="True"/>
+    <!--#endregion-->
+
+    <!--#region ObjectNullToVisible-->
+    <conv:ObjectNullToVisible x:Key="ObjectNullToVisible"/>
+    <conv:ObjectNullToVisible x:Key="ObjectNullToVisibleReverse" Reverse="True"/>
+    <!--#endregion-->
+
+    <!--#region StringNullOrEmptyToVisible-->
+    <conv:StringNullOrEmptyToVisible x:Key="StringNullOrEmptyToVisible"/>
+    <conv:StringNullOrEmptyToVisible x:Key="StringNullOrEmptyToVisibleReverse" Reverse="True"/>
+    <!--#endregion-->
+
+    <!--#region EmptyToDash-->
+    <conv:EmptyToDash x:Key="EmptyToDash"/>
+    <conv:RingValueToDash x:Key="RingValueToDash"/>
+    <conv:EndAngleConverter x:Key="EndAngleConverter"/>
+    <conv:StringToImage x:Key="StringToImage"/>
+    <conv:CountToVisible x:Key="CountToVisible"/>
+    <conv:HintFloatVisible x:Key="HintFloatVisible"/>
+    <conv:HintSuffixVisible x:Key="HintSuffixVisible"/>
+    <conv:EqualsToBool x:Key="EqualsToBool"/>
+</ResourceDictionary>

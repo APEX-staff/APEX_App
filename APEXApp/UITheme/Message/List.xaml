@@ -1,0 +1,205 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:icons="clr-namespace:Material.Icons.WPF;assembly=Material.Icons.WPF"
+  xmlns:theme="clr-namespace:APEXApp.UITheme">
+  <Style
+    x:Key="MsgThreadList"
+    TargetType="ListBox">
+    <Setter
+      Property="Background"
+      Value="Transparent" />
+    <Setter
+      Property="BorderThickness"
+      Value="0" />
+    <Setter
+      Property="Padding"
+      Value="0" />
+    <Setter
+      Property="ScrollViewer.HorizontalScrollBarVisibility"
+      Value="Disabled" />
+    <Setter
+      Property="ScrollViewer.CanContentScroll"
+      Value="False" />
+    <Setter
+      Property="VirtualizingPanel.ScrollUnit"
+      Value="Pixel" />
+    <Setter
+      Property="ItemContainerStyle">
+      <Setter.Value>
+        <Style
+          TargetType="ListBoxItem">
+          <Setter
+            Property="HorizontalContentAlignment"
+            Value="Stretch" />
+          <Setter
+            Property="Height"
+            Value="40" />
+          <Setter
+            Property="MinHeight"
+            Value="40" />
+          <Setter
+            Property="MaxHeight"
+            Value="40" />
+          <Setter
+            Property="Padding"
+            Value="0" />
+          <Setter
+            Property="Margin"
+            Value="0,0,0,2" />
+          <Setter
+            Property="Template">
+            <Setter.Value>
+              <ControlTemplate
+                TargetType="ListBoxItem">
+                <Border
+                  x:Name="Bd"
+                  Padding="6,5"
+                  CornerRadius="{DynamicResource MsgCorner}"
+                  Background="Transparent"
+                  SnapsToDevicePixels="True">
+                  <ContentPresenter />
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger
+                    Property="IsMouseOver"
+                    Value="True">
+                    <Setter
+                      TargetName="Bd"
+                      Property="Background"
+                      Value="{DynamicResource MsgRowHover}" />
+                  </Trigger>
+                  <Trigger
+                    Property="IsSelected"
+                    Value="True">
+                    <Setter
+                      TargetName="Bd"
+                      Property="Background"
+                      Value="{DynamicResource MsgRowSelected}" />
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <DataTemplate
+    x:Key="MsgThreadRow">
+    <DockPanel
+      LastChildFill="True">
+      <ToggleButton
+        DockPanel.Dock="Right"
+        Width="24"
+        Height="24"
+        MinWidth="24"
+        MinHeight="24"
+        Style="{StaticResource ToogleButtonTwoIcon}"
+        theme:ThemeProperties.IconKindFalse="Pin"
+        theme:ThemeProperties.IconKindTrue="PinOff"
+        theme:ThemeProperties.IconWidth="12"
+        theme:ThemeProperties.IconHeight="12"
+        ClickMode="Press"
+        ToolTip="Pin"
+        IsChecked="{Binding Pinned, Mode=OneWay}"
+        Command="{Binding DataContext.TogglePinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+        CommandParameter="{Binding}"
+        theme:AttachedBehavior.PreviewCommand="{Binding DataContext.TogglePinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+        theme:AttachedBehavior.PreviewCommandParameter="{Binding}" />
+      <TextBlock
+        DockPanel.Dock="Right"
+        Margin="0,0,6,0"
+        VerticalAlignment="Center"
+        Style="{StaticResource MsgMeta}"
+        Text="{Binding TimeLabel}" />
+      <Border
+        DockPanel.Dock="Right"
+        MinWidth="16"
+        Height="16"
+        Margin="0,0,6,0"
+        CornerRadius="8"
+        Background="{DynamicResource MsgBadge}"
+        Visibility="{Binding Unread, Converter={StaticResource CountToVisible}}">
+        <TextBlock
+          Style="{StaticResource MsgBadgeText}"
+          Text="{Binding Unread}" />
+      </Border>
+			<Grid
+				DockPanel.Dock="Left"
+				Width="30"
+				Height="30"
+				Margin="0,0,8,0"
+				VerticalAlignment="Center">
+				<ContentControl
+					Content="{Binding AvatarUser}"
+					ContentTemplate="{StaticResource UserCardAvatarSmall}" />
+			</Grid>
+      <TextBlock
+        VerticalAlignment="Center"
+        FontFamily="{DynamicResource FontBase}"
+        FontSize="{DynamicResource FontSizeBase}"
+        Foreground="{DynamicResource BaseForeground}"
+        TextTrimming="CharacterEllipsis"
+        TextWrapping="NoWrap"
+        Text="{Binding Title}" />
+			<Ellipse
+				Width="8"
+				Height="8"
+				HorizontalAlignment="Right"
+				VerticalAlignment="Center"
+				Fill="{Binding AvatarUser.Status.Color}"
+				ToolTip="{Binding AvatarUser.Status.Tip}"
+				Visibility="{Binding IsGroup, Converter={StaticResource BoolToVisibleReverse}}" />
+		</DockPanel>
+  </DataTemplate>
+  <DataTemplate
+    x:Key="MsgPinRow">
+    <DockPanel
+      LastChildFill="True">
+      <ToggleButton
+        DockPanel.Dock="Right"
+        Width="24"
+        Height="24"
+        MinWidth="24"
+        MinHeight="24"
+        Style="{StaticResource ToogleButtonTwoIcon}"
+        theme:ThemeProperties.IconKindFalse="Pin"
+        theme:ThemeProperties.IconKindTrue="PinOff"
+        theme:ThemeProperties.IconWidth="12"
+        theme:ThemeProperties.IconHeight="12"
+        ClickMode="Press"
+        ToolTip="Unpin"
+        IsChecked="{Binding IsPinned, Mode=OneWay}"
+        Command="{Binding DataContext.TogglePinMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+        CommandParameter="{Binding}"
+        theme:AttachedBehavior.PreviewCommand="{Binding DataContext.TogglePinMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+        theme:AttachedBehavior.PreviewCommandParameter="{Binding}" />
+      <ToggleButton
+        HorizontalAlignment="Stretch"
+        HorizontalContentAlignment="Left"
+        Style="{StaticResource ToogleButtonMenu}"
+        ClickMode="Press"
+        ToolTip="Go to message"
+        Command="{Binding DataContext.JumpToLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+        CommandParameter="{Binding}">
+        <DockPanel
+          LastChildFill="True">
+          <icons:MaterialIcon
+            DockPanel.Dock="Left"
+            Width="14"
+            Height="14"
+            Kind="Pin"
+            Foreground="{DynamicResource BaseForeground}" />
+          <TextBlock
+            Margin="8,0,0,0"
+            TextTrimming="CharacterEllipsis"
+            FontFamily="{DynamicResource FontBase}"
+            FontSize="{DynamicResource FontSizeBase}"
+            Foreground="{DynamicResource BaseForeground}"
+            Text="{Binding Text}" />
+        </DockPanel>
+      </ToggleButton>
+    </DockPanel>
+  </DataTemplate>
+</ResourceDictionary>

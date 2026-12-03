@@ -1,0 +1,103 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style
+    x:Key="DashEyebrow"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeBase}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource DashAccent}" />
+    <Setter
+      Property="TextTrimming"
+      Value="CharacterEllipsis" />
+		<Setter
+		Property="FontWeight"
+		Value="Bold" />
+  </Style>
+  <Style
+    x:Key="DashTitle"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource Header}" />
+    <Setter
+      Property="Foreground"
+			Value="{DynamicResource DashAccent}" />
+		<Setter
+			Property="FontWeight"
+			Value="Bold" />
+	</Style>
+  <Style
+    x:Key="DashClock"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource Header}" />
+    <Setter
+      Property="Foreground"
+			Value="{DynamicResource DashAccent}" />
+		<Setter
+			Property="FontWeight"
+			Value="Bold" />
+	</Style>
+  <Style
+    x:Key="DashMeta"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeBase}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource DashSilver}" />
+    <Setter
+      Property="TextTrimming"
+      Value="CharacterEllipsis" />
+    <Setter
+      Property="TextWrapping"
+      Value="NoWrap" />
+  </Style>
+  <Style
+    x:Key="DashValue"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource Header}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource BaseForeground}" />
+  </Style>
+  <Style
+    x:Key="DashLabel"
+    TargetType="TextBlock">
+    <Setter
+      Property="FontFamily"
+      Value="{DynamicResource FontBase}" />
+    <Setter
+      Property="FontSize"
+      Value="{DynamicResource FontSizeBase}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource ControlForegroundIsEnable}" />
+    <Setter
+      Property="TextTrimming"
+      Value="CharacterEllipsis" />
+  </Style>
+</ResourceDictionary>

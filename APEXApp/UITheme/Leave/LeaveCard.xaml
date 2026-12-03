@@ -1,0 +1,250 @@
+<ResourceDictionary
+	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	xmlns:theme="clr-namespace:APEXApp.UITheme">
+	<ResourceDictionary.MergedDictionaries>
+		<ResourceDictionary
+			Source="../Control/Card.xaml" />
+		<ResourceDictionary
+			Source="Leave.xaml" />
+	</ResourceDictionary.MergedDictionaries>
+	<DataTemplate
+		x:Key="LeaveActions">
+		<StackPanel
+			Orientation="Horizontal">
+			<ToggleButton
+				Style="{DynamicResource ToogleButtonIcon}"
+				theme:ThemeProperties.IconKind="Pencil"
+				ClickMode="Press"
+				Foreground="{DynamicResource StatusCheckForeground}"
+				ToolTip="{DynamicResource L.Edit}"
+				Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisible}}"
+				Command="{Binding DataContext.OpenEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+				CommandParameter="{Binding}" />
+			<ToggleButton
+				Style="{DynamicResource ToogleButtonIcon}"
+				theme:ThemeProperties.IconKind="Send"
+				ClickMode="Press"
+				Foreground="{DynamicResource StatusRecheckForeground}"
+				ToolTip="{DynamicResource L.Send}"
+				Visibility="{Binding CanSend, Converter={StaticResource BoolToVisible}}"
+				Command="{Binding DataContext.SendItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+				CommandParameter="{Binding}" />
+			<ToggleButton
+				Style="{DynamicResource ToogleButtonIcon}"
+				theme:ThemeProperties.IconKind="Undo"
+				ClickMode="Press"
+				Foreground="{DynamicResource BaseForeground}"
+				ToolTip="{DynamicResource L.Withdraw}"
+				Visibility="{Binding CanWithdraw, Converter={StaticResource BoolToVisible}}"
+				Command="{Binding DataContext.WithdrawCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+				CommandParameter="{Binding}" />
+			<ToggleButton
+				Style="{DynamicResource ToogleButtonIcon}"
+				theme:ThemeProperties.IconKind="Check"
+				ClickMode="Press"
+				Foreground="{DynamicResource StatusCompleteForeground}"
+				ToolTip="{DynamicResource L.Approve}"
+				Visibility="{Binding CanDecide, Converter={StaticResource BoolToVisible}}"
+				Command="{Binding DataContext.ApproveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+				CommandParameter="{Binding}" />
+			<ToggleButton
+				Style="{DynamicResource ToogleButtonIcon}"
+				theme:ThemeProperties.IconKind="Close"
+				ClickMode="Press"
+				Foreground="{DynamicResource StatusHoldForeground}"
+				ToolTip="{DynamicResource L.Reject}"
+				Visibility="{Binding CanDecide, Converter={StaticResource BoolToVisible}}"
+				Command="{Binding DataContext.OpenRejectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+				CommandParameter="{Binding}" />
+			<ToggleButton
+				Style="{DynamicResource ToogleButtonIcon}"
+				theme:ThemeProperties.IconKind="Delete"
+				ClickMode="Press"
+				Foreground="{DynamicResource RedBackground}"
+				ToolTip="{DynamicResource L.Delete}"
+				Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisible}}"
+				Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+				CommandParameter="{Binding}" />
+		</StackPanel>
+	</DataTemplate>
+	<DataTemplate
+		x:Key="LeaveRowCard">
+		<Grid>
+			<Grid.ToolTip>
+				<ToolTip
+					MaxWidth="320">
+					<StackPanel>
+						<TextBlock
+							TextWrapping="Wrap"
+							Text="{Binding WhenText}" />
+						<TextBlock
+							Margin="0,4,0,0"
+							TextWrapping="Wrap"
+							Text="{Binding Reply}"
+							Visibility="{Binding Reply, Converter={StaticResource StringNullOrEmptyToVisible}}" />
+					</StackPanel>
+				</ToolTip>
+			</Grid.ToolTip>
+			<TextBlock
+				VerticalAlignment="Center"
+				Style="{StaticResource TextBlockEllipsis}"
+				Text="{Binding Reason, TargetNullValue=-}" />
+		</Grid>
+	</DataTemplate>
+	<DataTemplate
+		x:Key="LeaveLargeCard">
+		<Border
+			Style="{StaticResource LeaveCard}"
+			ToolTip="{Binding WhenText}">
+			<StackPanel>
+				<Grid
+					Margin="0,0,0,8">
+					<Grid.ColumnDefinitions>
+						<ColumnDefinition
+							Width="*" />
+						<ColumnDefinition
+							Width="Auto" />
+					</Grid.ColumnDefinitions>
+					<StackPanel>
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition
+									Width="Auto" />
+								<ColumnDefinition
+									Width="*" />
+							</Grid.ColumnDefinitions>
+							<Ellipse
+								Width="10"
+								Height="10"
+								Margin="0,0,8,0"
+								VerticalAlignment="Center"
+								Fill="{Binding StatusBrush}" />
+							<TextBlock
+								Grid.Column="1"
+								FontWeight="Bold"
+								Style="{StaticResource TextBlockEllipsis}"
+								Foreground="{DynamicResource BaseForeground}"
+								Text="{Binding Reason, TargetNullValue=-}" />
+						</Grid>
+						<TextBlock
+							Margin="0,4,0,0"
+							Style="{StaticResource TextBlockEllipsis}">
+							<Run
+								Text="{Binding KindLabel, Mode=OneWay}" />
+							<Run
+								Text=" · " />
+							<Run
+								Text="{Binding StatusText, Mode=OneWay}" />
+							<Run
+								Text=" · " />
+							<Run
+								Text="{Binding HoursText, Mode=OneWay}" /></TextBlock>
+					</StackPanel>
+					<ProgressBar
+						Grid.Column="1"
+						Width="36"
+						Height="36"
+						Margin="8,0,0,0"
+						VerticalAlignment="Center"
+						Style="{StaticResource ProgressBarRing}"
+						Foreground="{Binding TeamBrush}"
+						Maximum="100"
+						Value="{Binding TeamValue}"
+						ToolTip="{Binding TeamPercent}" />
+				</Grid>
+				<StackPanel
+					Orientation="Horizontal">
+					<StackPanel
+						Width="120"
+						Visibility="{Binding DataContext.ShowUser, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisible}}">
+						<TextBlock
+							Style="{StaticResource FieldTitle}"
+							Text="{DynamicResource L.User}" />
+						<ContentPresenter
+							Content="{Binding User}"
+							ContentTemplate="{StaticResource UserCard}" />
+					</StackPanel>
+					<StackPanel
+						Width="120"
+						Margin="8,0,0,0"
+						Visibility="{Binding DataContext.ShowApprover, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisible}}">
+						<TextBlock
+							Style="{StaticResource FieldTitle}"
+							Text="{DynamicResource L.Approver}" />
+						<ContentPresenter
+							Content="{Binding Approver}"
+							ContentTemplate="{StaticResource UserCard}" />
+					</StackPanel>
+					<StackPanel
+						Width="120"
+						Margin="8,0,0,0">
+						<TextBlock
+							Style="{StaticResource FieldTitle}"
+							Text="{DynamicResource L.Cc}" />
+						<DockPanel
+							LastChildFill="True"
+							ToolTip="{Binding CcSummaryTip}">
+							<Border
+								DockPanel.Dock="Right"
+								Margin="4,0,0,0"
+								Padding="5,1"
+								VerticalAlignment="Center"
+								Background="{DynamicResource BaseBorder}"
+								CornerRadius="8"
+								Visibility="{Binding HasMultipleCc, Converter={StaticResource BoolToVisible}}">
+								<TextBlock
+									FontSize="{DynamicResource FontSizeSmall}"
+									Foreground="{DynamicResource BaseForeground}"
+									Text="{Binding CcExtraText}" />
+							</Border>
+							<ContentPresenter
+								Content="{Binding Cc}"
+								ContentTemplate="{StaticResource UserCard}" />
+						</DockPanel>
+					</StackPanel>
+				</StackPanel>
+				<ContentPresenter
+					Margin="0,6,0,0"
+					HorizontalAlignment="Right"
+					Content="{Binding}"
+					ContentTemplate="{StaticResource LeaveActions}" />
+			</StackPanel>
+		</Border>
+	</DataTemplate>
+	<DataTemplate
+		x:Key="LeaveQuotaCard">
+		<DockPanel
+			Margin="0,0,0,8"
+			LastChildFill="True">
+			<Grid
+				DockPanel.Dock="Right"
+				Width="30"
+				Height="30"
+				Margin="8,0,0,0">
+				<ProgressBar
+					theme:ThemeProperties.SpinnerThickness="4"
+					Width="30"
+					Height="30"
+					Style="{StaticResource ProgressBarRing}"
+					Foreground="{Binding Brush}"
+					Maximum="15"
+					Value="{Binding Left}" />
+				<Ellipse
+					Width="26"
+					Height="26"
+					Fill="{DynamicResource ControlBackground}" />
+				<TextBlock
+					HorizontalAlignment="Center"
+					VerticalAlignment="Center"
+					FontSize="{DynamicResource FontSizeBase}"
+					Foreground="{DynamicResource BaseForeground}"
+					Text="{Binding LeftText}" />
+			</Grid>
+			<ContentPresenter
+				VerticalAlignment="Center"
+				Content="{Binding User}"
+				ContentTemplate="{StaticResource UserCard}" />
+		</DockPanel>
+	</DataTemplate>
+</ResourceDictionary>

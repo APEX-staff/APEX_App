@@ -1,0 +1,230 @@
+﻿import React, { useEffect } from 'react';
+import { X, Bell, CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { Sidebar } from '@/components/layout/Sidebar';
+import { TaskView } from '@/components/tasks/TaskView';
+import { UserView } from '@/components/users/UserView';
+import { DashboardView } from '@/components/dashboard/DashboardView';
+import { PlanView } from '@/components/plan/PlanView';
+import { MessageView } from '@/components/messages/MessageView';
+import { ProjectView } from '@/components/projects/ProjectView';
+import { NotifyView } from '@/components/notifications/NotifyView';
+import { LeaveView } from '@/components/leave/LeaveView';
+import { SetupView } from '@/components/setup/SetupView';
+import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
+import { useAppStore } from '@/store/useAppStore';
+import { taskService } from '@/services/taskService';
+import { notifyService } from '@/services/notifyService';
+
+export const App: React.FC = () => {
+  const {
+    activeTab,
+    initData,
+    isDarkMode,
+    themeName,
+    toasts,
+    dismissToast,
+    banners,
+    dismissBanner,
+    openNotification,
+    borrowReviewNotify,
+    setBorrowReviewNotify,
+    currentUser,
+    refreshNotifications,
+    pushToast,
+  } = useAppStore();
+
+  useEffect(() => {
+    initData();
+  }, [initData]);
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [isDarkMode]);
+
+  const renderActiveView = () => {
+    switch (activeTab) {
+      case 'Dashboard':
+      case 'dashboard':
+        return <DashboardView />;
+      case 'Task':
+      case 'tasks':
+      case 'mindmap':
+        return <TaskView />;
+      case 'Plan':
+        return <PlanView />;
+      case 'User':
+        return <UserView />;
+      case 'Message':
+      case 'messages':
+        return <MessageView />;
+      case 'Project':
+        return <ProjectView />;
+      case 'Notify':
+      case 'notifications':
+        return <NotifyView />;
+      case 'Leave':
+      case 'leave':
+        return <LeaveView />;
+      case 'Setup':
+      case 'settings':
+        return <SetupView />;
+      case 'TimeSheet':
+      case 'timesheet':
+        return <TimeSheetView />;
+      default:
+        return <TaskView />;
+    }
+  };
+
+  const themeShellClass =
+    themeName === 'Spring'
+      ? 'bg-[#F4F9F4] text-[#1F1F1F]'
+      : themeName === 'Summer'
+      ? 'bg-[#FFFDF5] text-[#1F1F1F]'
+      : themeName === 'Autumn'
+      ? 'bg-[#FAF5F0] text-[#1F1F1F]'
+      : themeName === 'Winter Dark'
+      ? 'dark bg-[#0F172A] text-[#F1F5F9]'
+      : isDarkMode
+      ? 'dark bg-[#3A3A3A] text-[#F3F3F3]'
+      : 'bg-[#F3F3F3] text-[#1F1F1F]';
+
+  const handleGlobalBorrowDecision = async (decision: 'approved' | 'rejected') => {
+    if (!borrowReviewNotify?.borrowId) return;
+    try {
+      await taskService.decideTaskBorrow(borrowReviewNotify.borrowId, decision);
+      await notifyService.markAsRead(borrowReviewNotify.id);
+      if (borrowReviewNotify.createById) {
+        await notifyService.insertNotify({
+          send_to_id: borrowReviewNotify.createById,
+          create_by_id: currentUser.id,
+          kind: decision === 'approved' ? 'borrow_yes' : 'borrow_no',
+          title: decision === 'approved' ? 'Borrow Approved' : 'Borrow Rejected',
+          body: borrowReviewNotify.body,
+          task_id: borrowReviewNotify.taskId || undefined,
+          borrow_id: borrowReviewNotify.borrowId,
+        });
+      }
+      await refreshNotifications();
+      setBorrowReviewNotify(null);
+      pushToast(
+        decision === 'approved' ? 'Approved' : 'Rejected',
+        `Borrow request ${decision}.`,
+        decision === 'approved' ? 'success' : 'info'
+      );
+    } catch (err) {
+      console.error('Borrow decision failed:', err);
+      pushToast('Error', 'Could not update borrow request.', 'error');
+    }
+  };
+
+  return (
+    <div className={`flex h-screen w-screen overflow-hidden ${themeShellClass}`}>
+      {/* 1:1 WPF 70px Sidebar */}
+      <Sidebar />
+
+      {/* Main Content Area */}
+      <main className="flex-1 flex flex-col h-full overflow-hidden relative">
+        {renderActiveView()}
+
+        {/* Global Borrow Request Review Overlay */}
+        {borrowReviewNotify && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+            <div className="bg-white dark:bg-[#1E1E1E] rounded-lg p-5 w-[400px] shadow-2xl space-y-3 border border-gray-200 dark:border-gray-700">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-sm text-gray-900 dark:text-white">Borrow Request Review</h3>
+                <button onClick={() => setBorrowReviewNotify(null)} className="text-gray-400 hover:text-gray-700 dark:hover:text-white">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="text-xs font-medium text-gray-800 dark:text-gray-200">{borrowReviewNotify.title}</div>
+              <p className="text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-[#262626] p-2.5 rounded border border-gray-200 dark:border-gray-700">
+                {borrowReviewNotify.body}
+              </p>
+              <div className="flex justify-end space-x-2 pt-1">
+                <button
+                  onClick={() => setBorrowReviewNotify(null)}
+                  className="px-3 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-xs"
+                >
+                  Close
+                </button>
+                <button
+                  onClick={() => handleGlobalBorrowDecision('rejected')}
+                  className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-medium"
+                >
+                  Reject
+                </button>
+                <button
+                  onClick={() => handleGlobalBorrowDecision('approved')}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-medium"
+                >
+                  Approve
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Global Floating Notification Banners (top-right) */}
+        {banners.length > 0 && (
+          <div className="fixed top-3 right-3 z-50 flex flex-col space-y-2 w-80 pointer-events-none">
+            {banners.map((b) => (
+              <div
+                key={b.id}
+                onClick={() => {
+                  openNotification(b);
+                  dismissBanner(b.id);
+                }}
+                className="pointer-events-auto bg-white dark:bg-[#252525] border border-blue-200 dark:border-blue-800 rounded-lg shadow-xl p-3 flex items-start space-x-2.5 cursor-pointer hover:bg-blue-50/40 dark:hover:bg-blue-950/30 transition-colors animate-in slide-in-from-right-4"
+              >
+                <Bell size={16} className="text-blue-600 shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-bold text-gray-900 dark:text-white truncate">{b.title}</div>
+                  <div className="text-[11px] text-gray-600 dark:text-gray-300 line-clamp-2 mt-0.5">{b.body}</div>
+                </div>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissBanner(b.id);
+                  }}
+                  className="text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Global Snackbar Stack (bottom-right, 1:1 Snackbar.xaml) */}
+        {toasts.length > 0 && (
+          <div className="fixed bottom-4 right-4 z-50 flex flex-col space-y-2 pointer-events-none">
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                className="pointer-events-auto min-w-[280px] max-w-[420px] bg-[#323232] dark:bg-[#111111] text-white dark:text-[#F5F5F5] rounded-[4px] px-[14px] py-[10px] flex items-center justify-between space-x-3 shadow-md"
+              >
+                <div className="flex-1 min-w-0 text-[12px]">
+                  <span className="font-semibold">{t.title || t.message}</span>
+                  {t.body && <span className="ml-1.5 opacity-90">{t.body}</span>}
+                </div>
+                <button
+                  onClick={() => dismissToast(t.id)}
+                  className="text-white/70 hover:text-white shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default App;

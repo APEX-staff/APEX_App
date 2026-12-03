@@ -1,0 +1,34 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+    <!--#region Font-->
+  <FontFamily
+    x:Key="FontBase">Arial</FontFamily>
+    <sys:Double x:Key="FontSizeMinimum">10</sys:Double>
+    <sys:Double x:Key="FontSizeBase">12</sys:Double>
+    <sys:Double x:Key="FontSizeCard">12</sys:Double>
+    <sys:Double x:Key="Header">16</sys:Double>
+    <sys:Double x:Key="Title">24</sys:Double>
+    <!--#endregion-->
+
+    <!--#region Border-->
+    <CornerRadius x:Key="BDCorner">4</CornerRadius>
+    <!--#endregion-->
+
+    <Style
+      x:Key="FieldTitle"
+      TargetType="TextBlock">
+      <Setter
+        Property="FontFamily"
+        Value="{DynamicResource FontBase}" />
+      <Setter
+        Property="FontSize"
+        Value="{DynamicResource FontSizeBase}" />
+      <Setter
+        Property="Foreground"
+        Value="{DynamicResource BaseForeground}" />
+      <Setter
+        Property="Margin"
+        Value="0,0,0,6" />
+    </Style>
+</ResourceDictionary>

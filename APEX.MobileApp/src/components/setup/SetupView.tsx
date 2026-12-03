@@ -1,0 +1,816 @@
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Trash2 } from 'lucide-react';
+import { setupService, SetupTeam } from '@/services/setupService';
+import { timesheetService, TimeSheetTypeOption } from '@/services/timesheetService';
+import { getSupabase } from '@/services/supabase';
+import { useAppStore } from '@/store/useAppStore';
+import { RoleGrant, PermissionFlag } from '@/utils/permissionUtils';
+import { ApexTextBox } from '@/components/ui/ApexControls';
+
+const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
+  { key: 'see_all', label: 'See all' },
+  { key: 'see_tasks', label: 'See tasks' },
+  { key: 'interact', label: 'Interact' },
+  { key: 'can_assign', label: 'Can assign' },
+  { key: 'can_write', label: 'Can write' },
+  { key: 'can_delete', label: 'Can delete' },
+  { key: 'can_setup', label: 'Can setup' },
+  { key: 'see_deleted', label: 'See deleted' },
+  { key: 'can_purge', label: 'Can purge' },
+  { key: 'can_manage_admins', label: 'Manage admins' },
+  { key: 'can_approve', label: 'Can approve' },
+  { key: 'can_cc', label: 'Can CC' },
+  { key: 'show_approved', label: 'Show approved' },
+  { key: 'show_quota', label: 'Show quota' },
+  { key: 'project_add', label: 'Project add' },
+  { key: 'project_edit', label: 'Project edit' },
+  { key: 'project_delete', label: 'Project delete' },
+  { key: 'user_add', label: 'User add' },
+  { key: 'user_edit', label: 'User edit' },
+  { key: 'user_delete', label: 'User delete' },
+];
+
+export const SetupView: React.FC = () => {
+  const {
+    appSettings,
+    roles: storeRoles,
+    statusColors: storeStatusColors,
+    projects,
+    users,
+    userRoles,
+    addProject,
+    updateProject,
+    purgeProject,
+    isAdminApp,
+    initData,
+    pushToast,
+  } = useAppStore();
+
+  const adminApp = isAdminApp();
+  const availableTabs: ('Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status')[] = adminApp
+    ? ['Default', 'Team', 'Role', 'TimeSheet', 'Status']
+    : ['Default', 'Team', 'Role'];
+
+  const [activeSetupTab, setActiveSetupTab] = useState<'Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status'>('Default');
+
+  // Default tab
+  const [mailChecked, setMailChecked] = useState(appSettings.mail);
+  const [nasChecked, setNasChecked] = useState(appSettings.nas);
+  const [emailDomain, setEmailDomain] = useState(appSettings.email_domain);
+
+  // Team tab
+  const [teams, setTeams] = useState<SetupTeam[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [teamName, setTeamName] = useState('');
+  const [nasPath, setNasPath] = useState('X:\\');
+  const [newTeamInput, setNewTeamInput] = useState('');
+  const [taskTypesText, setTaskTypesText] = useState('');
+  const [isDeleteTeamOpen, setIsDeleteTeamOpen] = useState(false);
+
+  // Role tab
+  const [rolesList, setRolesList] = useState<RoleGrant[]>(storeRoles);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>(storeRoles[0]?.id || '');
+  const [editRoleName, setEditRoleName] = useState<string>('');
+  const [newRoleName, setNewRoleName] = useState('');
+
+  // TimeSheet tab
+  const [tsTypes, setTsTypes] = useState<TimeSheetTypeOption[]>([]);
+  const [newTsTypeInput, setNewTsTypeInput] = useState('');
+  const [newTsProjectName, setNewTsProjectName] = useState('');
+  const [tsProjectDrafts, setTsProjectDrafts] = useState<Record<string, string>>({});
+
+  // Status tab
+  const [taskStatusColors, setTaskStatusColors] = useState([
+    { code: '0', name: 'Complete', color: '#15803D', order: 0 },
+    { code: '1', name: 'New', color: '#22C55E', order: 1 },
+    { code: '2', name: 'Start', color: '#7E22CE', order: 2 },
+    { code: '3', name: 'Checked', color: '#C2410C', order: 3 },
+    { code: '4', name: 'ReChecked', color: '#1D4ED8', order: 4 },
+    { code: '5', name: 'Hold', color: '#DC2626', order: 5 },
+  ]);
+  const [userStatusColors, setUserStatusColors] = useState([
+    { code: 'Free', name: 'Free', color: '#2E7D32', order: 0 },
+    { code: 'Busy', name: 'Busy', color: '#C62828', order: 1 },
+    { code: 'Leave', name: 'Leave', color: '#FB8C00', order: 2 },
+    { code: 'Offline', name: 'Offline', color: '#607D8B', order: 3 },
+    { code: 'Delete', name: 'Delete', color: '#616161', order: 4 },
+  ]);
+
+  const colorInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const timesheetProjects = useMemo(() => projects.filter((p) => p.layout === 'timesheet'), [projects]);
+
+  useEffect(() => {
+    const next: Record<string, string> = {};
+    timesheetProjects.forEach((p) => {
+      next[p.id] = p.name;
+    });
+    setTsProjectDrafts(next);
+  }, [timesheetProjects]);
+
+  useEffect(() => {
+    setMailChecked(appSettings.mail);
+    setNasChecked(appSettings.nas);
+    setEmailDomain(appSettings.email_domain);
+  }, [appSettings]);
+
+  useEffect(() => {
+    if (storeRoles.length > 0) {
+      setRolesList(storeRoles);
+      if (!selectedRoleId || !storeRoles.some((r) => r.id === selectedRoleId)) {
+        setSelectedRoleId(storeRoles[0].id);
+      }
+    }
+  }, [storeRoles, selectedRoleId]);
+
+  useEffect(() => {
+    if (storeStatusColors.length > 0) {
+      setTaskStatusColors((prev) =>
+        prev.map((item) => {
+          const found = storeStatusColors.find(
+            (c) => (c.category === 'task' && c.code === item.code) || c.status.toLowerCase() === item.name.toLowerCase()
+          );
+          return found ? { ...item, color: found.hex } : item;
+        })
+      );
+      setUserStatusColors((prev) =>
+        prev.map((item) => {
+          const found = storeStatusColors.find(
+            (c) => (c.category === 'user' && c.code === item.code) || c.status.toLowerCase() === item.name.toLowerCase()
+          );
+          return found ? { ...item, color: found.hex } : item;
+        })
+      );
+    }
+  }, [storeStatusColors]);
+
+  const loadTeams = async () => {
+    const data = await setupService.fetchTeams();
+    setTeams(data);
+    if (data.length > 0 && !selectedTeamId) {
+      setSelectedTeamId(data[0].id || '');
+      setTeamName(data[0].name);
+      setNasPath(data[0].nasPath || 'X:\\');
+      setTaskTypesText((data[0].taskTypes || []).join('\n'));
+    }
+  };
+
+  useEffect(() => {
+    loadTeams().catch(console.error);
+    timesheetService.fetchTimeSheetTypes().then(setTsTypes).catch(console.error);
+  }, []);
+
+  const handleToggleDefault = async (key: 'mail' | 'nas', val: boolean) => {
+    if (key === 'mail') setMailChecked(val);
+    else setNasChecked(val);
+    await setupService.saveAppSetting(key, val ? 'true' : 'false');
+    await initData();
+  };
+
+  const handleSaveDefault = async () => {
+    const oldDomain = (appSettings.email_domain || '').trim().replace(/^@/, '');
+    const newDomain = emailDomain.trim().replace(/^@/, '');
+    await Promise.all([
+      setupService.saveAppSetting('mail', mailChecked ? 'true' : 'false'),
+      setupService.saveAppSetting('nas', nasChecked ? 'true' : 'false'),
+      setupService.saveAppSetting('email_domain', emailDomain.trim()),
+    ]);
+    if (oldDomain && newDomain && oldDomain.toLowerCase() !== newDomain.toLowerCase()) {
+      const matchingUsers = users.filter((u) => (u.email || '').toLowerCase().endsWith(`@${oldDomain.toLowerCase()}`));
+      if (
+        matchingUsers.length > 0 &&
+        confirm(`Email domain changed from "@${oldDomain}" to "@${newDomain}". Update ${matchingUsers.length} matching user email(s)?`)
+      ) {
+        const supabase = getSupabase();
+        for (const u of matchingUsers) {
+          const localPart = u.email.split('@')[0];
+          const updatedEmail = `${localPart}@${newDomain}`;
+          await supabase.from('APEX_User').update({ email: updatedEmail }).eq('id', u.id);
+        }
+      }
+    }
+    await initData();
+    pushToast('Saved', 'Default settings saved.', 'success');
+  };
+
+  const handleAddTeam = async () => {
+    if (!newTeamInput.trim()) return;
+    await setupService.upsertTeam({ name: newTeamInput.trim().toUpperCase(), nasPath: 'X:\\', taskTypes: [] });
+    setNewTeamInput('');
+    await loadTeams();
+  };
+
+  const handleSaveTeam = async () => {
+    if (!teamName.trim()) return;
+    const types = taskTypesText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await setupService.upsertTeam({
+      id: selectedTeamId || undefined,
+      name: teamName.trim().toUpperCase(),
+      nasPath: nasPath.trim(),
+      taskTypes: types,
+    });
+    await loadTeams();
+    pushToast('Saved', `Team "${teamName.trim().toUpperCase()}" saved.`, 'success');
+  };
+
+  const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
+
+  const confirmDeleteTeam = async () => {
+    if (!selectedTeam?.id) {
+      setIsDeleteTeamOpen(false);
+      return;
+    }
+    await setupService.deleteTeam(selectedTeam.id);
+    setSelectedTeamId('');
+    setTeamName('');
+    setNasPath('X:\\');
+    setTaskTypesText('');
+    setIsDeleteTeamOpen(false);
+    await loadTeams();
+    pushToast('Deleted', `Team "${selectedTeam.name}" deleted.`, 'info');
+  };
+
+  const selectedRole = rolesList.find((r) => r.id === selectedRoleId);
+
+  useEffect(() => {
+    setEditRoleName(selectedRole?.name || '');
+  }, [selectedRole?.id, selectedRole?.name]);
+
+  const handleSaveRole = async () => {
+    if (!selectedRole || !editRoleName.trim()) return;
+    const isProtected = ['user', 'admin_app'].includes((selectedRole.code || selectedRole.name).toLowerCase());
+    const updated: RoleGrant = isProtected
+      ? selectedRole
+      : {
+          ...selectedRole,
+          name: editRoleName.trim(),
+          code: editRoleName.trim().toLowerCase().replace(/\s+/g, '_'),
+        };
+    setRolesList((prev) => prev.map((r) => (r.id === selectedRole.id ? updated : r)));
+    await setupService.upsertRole(updated);
+    await initData();
+    pushToast('Saved', `Role "${updated.name}" saved.`, 'success');
+  };
+
+  const handleToggleRoleFlag = async (flag: PermissionFlag) => {
+    if (!selectedRole) return;
+    const updated: RoleGrant = { ...selectedRole, [flag]: !selectedRole[flag] };
+    setRolesList((prev) => prev.map((r) => (r.id === selectedRole.id ? updated : r)));
+    await setupService.upsertRole(updated);
+    await initData();
+  };
+
+  const handleCreateRole = async () => {
+    if (!newRoleName.trim()) return;
+    const newId = crypto.randomUUID();
+    const nextOrder = rolesList.reduce((max, r) => Math.max(max, r.sort_order ?? 0), 0) + 1;
+    await setupService.upsertRole({
+      id: newId,
+      name: newRoleName.trim(),
+      code: newRoleName.trim().toLowerCase().replace(/\s+/g, '_'),
+      sort_order: nextOrder,
+      rank: 1,
+      interact: true,
+    });
+    setNewRoleName('');
+    await initData();
+    setSelectedRoleId(newId);
+  };
+
+  const handleDeleteRole = async (role: RoleGrant) => {
+    const roleCode = (role.code || role.name).toLowerCase();
+    const isUsedInUserRoles = userRoles.some((ur) => ur.role_id === role.id);
+    const isUsedInUserField = users.some(
+      (u) => (u.role || '').toLowerCase() === roleCode || (u.role || '').toLowerCase() === role.name.toLowerCase()
+    );
+    if (isUsedInUserRoles || isUsedInUserField) {
+      pushToast('Cannot Delete', `Role "${role.name}" is still assigned to users.`, 'error');
+      return;
+    }
+    await setupService.deleteRole(role.id);
+    await initData();
+    pushToast('Deleted', `Role "${role.name}" deleted.`, 'info');
+  };
+
+  const handleSaveSheet = async () => {
+    for (const p of timesheetProjects) {
+      const draft = (tsProjectDrafts[p.id] ?? p.name).trim();
+      if (draft && draft !== p.name) {
+        await updateProject(p.id, { name: draft }, p.memberIds || []);
+      }
+    }
+    await initData();
+    pushToast('Saved', 'TimeSheet setup saved.', 'success');
+  };
+
+  const handleSaveStatusColors = async () => {
+    await setupService.saveStatusColors([
+      ...taskStatusColors.map((item) => ({
+        category: 'task' as const,
+        code: item.code,
+        status: item.name,
+        hex: item.color,
+        order_num: item.order,
+      })),
+      ...userStatusColors.map((item) => ({
+        category: 'user' as const,
+        code: item.code,
+        status: item.name,
+        hex: item.color,
+        order_num: item.order,
+      })),
+    ]);
+    await initData();
+    pushToast('Saved', 'Status colors saved.', 'success');
+  };
+
+  const btnDefaultCls =
+    'h-[30px] px-3 rounded-[4px] border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] hover:bg-[var(--apex-control-hover-bg)] hover:border-[var(--apex-control-hover-border)] text-[12px] font-medium transition-colors';
+  const btnMainCls =
+    'h-[30px] px-4 rounded-[4px] border border-[var(--apex-theme-action-border)] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] hover:opacity-90 text-[12px] font-medium transition-opacity';
+  const btnRedCls =
+    'h-[30px] px-4 rounded-[4px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[12px] font-medium transition-colors disabled:opacity-40';
+
+  return (
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#2A2A2A] select-none text-[#1F1F1F] dark:text-[#F3F3F3] p-4">
+      {/* Top Tabs (ToogleButtonTab) */}
+      <div className="flex items-center space-x-2 mb-4 shrink-0">
+        {availableTabs.map((tab) => {
+          const isActive = activeSetupTab === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveSetupTab(tab)}
+              className={`h-[30px] px-3.5 rounded-[4px] border text-[12px] font-medium transition-colors ${
+                isActive
+                  ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border-[var(--apex-theme-action-border)]'
+                  : 'bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] border-[var(--apex-control-border)] hover:bg-[var(--apex-control-hover-bg)]'
+              }`}
+            >
+              {tab}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {activeSetupTab === 'Default' && (
+          <div className="max-w-[520px] flex flex-col">
+            <label className="flex items-center space-x-2 text-[12px] mb-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mailChecked}
+                onChange={(e) => handleToggleDefault('mail', e.target.checked)}
+                className="w-4 h-4"
+              />
+              <span>Mail</span>
+            </label>
+            <label className="flex items-center space-x-2 text-[12px] mb-4 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={nasChecked}
+                onChange={(e) => handleToggleDefault('nas', e.target.checked)}
+                className="w-4 h-4"
+              />
+              <span>NAS</span>
+            </label>
+            <label className="block text-[12px] mb-1.5">Email Domain</label>
+            <ApexTextBox value={emailDomain} onChange={setEmailDomain} className="w-full mb-4" />
+            <div>
+              <button type="button" onClick={handleSaveDefault} className={btnMainCls}>
+                Save
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeSetupTab === 'Team' && (
+          <div className="flex flex-col h-full min-h-0">
+            <div className="flex items-center space-x-2 mb-3 shrink-0">
+              <ApexTextBox
+                value={newTeamInput}
+                onChange={setNewTeamInput}
+                hint="New Team"
+                className="flex-1"
+              />
+              <button type="button" onClick={handleAddTeam} className={btnDefaultCls}>
+                Add Team
+              </button>
+            </div>
+
+            <div className="flex flex-1 min-h-0 space-x-4">
+              {/* Left 220px Team List */}
+              <div className="w-[220px] shrink-0 overflow-y-auto space-y-0.5">
+                {teams.map((t) => {
+                  const selected = selectedTeamId === t.id;
+                  return (
+                    <button
+                      key={t.id || t.name}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTeamId(t.id || '');
+                        setTeamName(t.name);
+                        setNasPath(t.nasPath || 'X:\\');
+                        setTaskTypesText((t.taskTypes || []).join('\n'));
+                      }}
+                      className={`w-full text-left px-3 h-[30px] rounded-[4px] text-[12px] truncate transition-colors ${
+                        selected
+                          ? 'bg-[var(--apex-control-hover-bg)] text-[var(--apex-control-hover-fg)] font-medium'
+                          : 'hover:bg-[var(--apex-control-hover-bg)]/60'
+                      }`}
+                    >
+                      {t.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right Team Editor */}
+              <div className="flex-1 flex flex-col min-w-0 min-h-0">
+                <label className="block text-[12px] mb-1.5">Team Name</label>
+                <ApexTextBox value={teamName} onChange={setTeamName} className="w-full mb-3" />
+
+                <label className="block text-[12px] mb-1.5">NAS Path</label>
+                <ApexTextBox value={nasPath} onChange={setNasPath} className="w-full mb-3" />
+
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[12px]">One per line</span>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      disabled={!selectedTeam?.id}
+                      onClick={() => setIsDeleteTeamOpen(true)}
+                      className={btnRedCls}
+                    >
+                      Delete Team
+                    </button>
+                    <button type="button" onClick={handleSaveTeam} className={btnMainCls}>
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  value={taskTypesText}
+                  onChange={(e) => setTaskTypesText(e.target.value)}
+                  className="flex-1 min-h-[360px] w-full p-2.5 border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] rounded-[4px] text-[12px] whitespace-pre overflow-auto focus:outline-none focus:border-[var(--apex-control-hover-border)]"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSetupTab === 'Role' && (
+          <div className="flex flex-col h-full min-h-0">
+            <div className="flex items-center space-x-2 mb-3 shrink-0">
+              <ApexTextBox
+                value={newRoleName}
+                onChange={setNewRoleName}
+                hint="Role Name"
+                className="flex-1"
+              />
+              <button type="button" onClick={handleCreateRole} className={btnDefaultCls}>
+                Add Role
+              </button>
+            </div>
+
+            <div className="flex flex-1 min-h-0 space-x-4">
+              {/* Left 220px Role List */}
+              <div className="w-[220px] shrink-0 overflow-y-auto space-y-0.5">
+                {rolesList.map((r) => {
+                  const selected = selectedRoleId === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedRoleId(r.id)}
+                      className={`w-full text-left px-3 h-[30px] rounded-[4px] text-[12px] truncate transition-colors ${
+                        selected
+                          ? 'bg-[var(--apex-control-hover-bg)] text-[var(--apex-control-hover-fg)] font-medium'
+                          : 'hover:bg-[var(--apex-control-hover-bg)]/60'
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right Role Editor */}
+              {selectedRole && (
+                <div className="flex-1 flex flex-col min-w-0 min-h-0">
+                  <ApexTextBox
+                    value={editRoleName}
+                    onChange={setEditRoleName}
+                    hint="Role Name"
+                    disabled={['user', 'admin_app'].includes((selectedRole.code || selectedRole.name).toLowerCase())}
+                    className="w-full mb-3"
+                  />
+
+                  <div className="flex items-center space-x-2 mb-3">
+                    <button type="button" onClick={handleSaveRole} className={btnMainCls}>
+                      Save
+                    </button>
+                    {!['user', 'admin_app'].includes((selectedRole.code || selectedRole.name).toLowerCase()) && (
+                      <button type="button" onClick={() => handleDeleteRole(selectedRole)} className={btnRedCls}>
+                        Delete
+                      </button>
+                    )}
+                  </div>
+
+                  {/* CommonGrants row */}
+                  <div className="flex flex-wrap mb-2">
+                    {(['interact'] as PermissionFlag[]).map((flagKey) => {
+                      const f = PERMISSION_FLAGS.find((p) => p.key === flagKey);
+                      if (!f) return null;
+                      return (
+                        <label key={f.key} className="flex items-center space-x-2 text-[12px] mr-4 mb-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={!!selectedRole[f.key]}
+                            onChange={() => handleToggleRoleFlag(f.key)}
+                            className="w-4 h-4"
+                          />
+                          <span>{f.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {/* GrantGroups WrapPanel */}
+                  <div className="flex-1 overflow-y-auto">
+                    <div className="flex flex-wrap">
+                      {[
+                        {
+                          group: 'Setup',
+                          keys: ['can_setup', 'see_all', 'see_deleted', 'can_purge', 'can_manage_admins'] as PermissionFlag[],
+                        },
+                        {
+                          group: 'Task',
+                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete'] as PermissionFlag[],
+                        },
+                        {
+                          group: 'Project',
+                          keys: ['project_add', 'project_edit', 'project_delete'] as PermissionFlag[],
+                        },
+                        {
+                          group: 'User',
+                          keys: ['user_add', 'user_edit', 'user_delete'] as PermissionFlag[],
+                        },
+                        {
+                          group: 'Leave',
+                          keys: ['can_approve', 'can_cc', 'show_approved', 'show_quota'] as PermissionFlag[],
+                        },
+                      ].map((grp) => (
+                        <div key={grp.group} className="w-[220px] mr-6 mb-4">
+                          <div className="text-[12px] font-semibold mb-2">{grp.group}</div>
+                          <div className="space-y-1.5">
+                            {grp.keys.map((flagKey) => {
+                              const f = PERMISSION_FLAGS.find((p) => p.key === flagKey);
+                              if (!f) return null;
+                              return (
+                                <label key={f.key} className="flex items-center space-x-2 text-[12px] cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={!!selectedRole[f.key]}
+                                    onChange={() => handleToggleRoleFlag(f.key)}
+                                    className="w-4 h-4"
+                                  />
+                                  <span>{f.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeSetupTab === 'TimeSheet' && adminApp && (
+          <div className="max-w-[900px] flex flex-col">
+            <div className="grid grid-cols-[400px,400px] gap-8 mb-4">
+              {/* Left Column: Types */}
+              <div className="flex flex-col">
+                <div className="font-semibold text-[12px] mb-2">Types</div>
+                <div className="flex items-center space-x-2 mb-2">
+                  <ApexTextBox value={newTsTypeInput} onChange={setNewTsTypeInput} className="flex-1" />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!newTsTypeInput.trim()) return;
+                      await setupService.addTimeSheetType(newTsTypeInput.trim().toUpperCase());
+                      setNewTsTypeInput('');
+                      setTsTypes(await timesheetService.fetchTimeSheetTypes());
+                    }}
+                    className={btnDefaultCls}
+                  >
+                    Add
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {tsTypes.map((t) => (
+                    <div key={t.id} className="flex items-center space-x-2">
+                      <ApexTextBox value={t.type} onChange={() => {}} readOnly className="flex-1" />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await setupService.deleteTimeSheetType(t.type);
+                          setTsTypes(await timesheetService.fetchTimeSheetTypes());
+                        }}
+                        className="w-[30px] h-[30px] rounded-[4px] flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 hover:text-red-600"
+                        title="Delete"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Right Column: Sheet Projects */}
+              <div className="flex flex-col">
+                <div className="font-semibold text-[12px] mb-2">Sheet Projects</div>
+                <div className="flex items-center space-x-2 mb-2">
+                  <ApexTextBox value={newTsProjectName} onChange={setNewTsProjectName} className="flex-1" />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!newTsProjectName.trim()) return;
+                      await addProject(
+                        { name: newTsProjectName.trim(), key: newTsProjectName.trim().slice(0, 6).toUpperCase(), layout: 'timesheet' },
+                        []
+                      );
+                      setNewTsProjectName('');
+                    }}
+                    className={btnDefaultCls}
+                  >
+                    Add
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {timesheetProjects.map((p) => (
+                    <div key={p.id} className="flex items-center space-x-2">
+                      <ApexTextBox
+                        value={tsProjectDrafts[p.id] ?? p.name}
+                        onChange={(val) => setTsProjectDrafts((prev) => ({ ...prev, [p.id]: val }))}
+                        className="flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => purgeProject(p.id)}
+                        className="w-[30px] h-[30px] rounded-[4px] flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 hover:text-red-600"
+                        title="Delete"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <button type="button" onClick={handleSaveSheet} className={btnMainCls}>
+                Save
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeSetupTab === 'Status' && adminApp && (
+          <div className="max-w-[900px] pb-6">
+            <div className="grid grid-cols-[400px,400px] gap-8 mb-4">
+              {/* Task Status Colors */}
+              <div>
+                <div className="font-semibold text-[12px] mb-2">Task Status Colors</div>
+                <div className="space-y-2">
+                  {taskStatusColors.map((s) => {
+                    const key = `task-${s.code}`;
+                    return (
+                      <div key={key} className="flex items-center">
+                        <div
+                          className="w-6 h-6 rounded-[4px] border border-[var(--apex-base-border)] mr-2.5 shrink-0 cursor-pointer"
+                          style={{ backgroundColor: s.color }}
+                          onClick={() => colorInputRefs.current[key]?.click()}
+                        />
+                        <span className="w-[110px] text-[12px] font-medium shrink-0">{s.name}</span>
+                        <ApexTextBox
+                          value={s.color}
+                          onChange={(val) =>
+                            setTaskStatusColors((prev) => prev.map((x) => (x.code === s.code ? { ...x, color: val } : x)))
+                          }
+                          className="flex-1 mr-2"
+                        />
+                        <input
+                          ref={(el) => {
+                            colorInputRefs.current[key] = el;
+                          }}
+                          type="color"
+                          value={s.color}
+                          onChange={(e) =>
+                            setTaskStatusColors((prev) =>
+                              prev.map((x) => (x.code === s.code ? { ...x, color: e.target.value.toUpperCase() } : x))
+                            )
+                          }
+                          className="sr-only"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => colorInputRefs.current[key]?.click()}
+                          className={btnDefaultCls}
+                        >
+                          Pick Color
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* User Status Colors */}
+              <div>
+                <div className="font-semibold text-[12px] mb-2">User Status Colors</div>
+                <div className="space-y-2">
+                  {userStatusColors.map((s) => {
+                    const key = `user-${s.code}`;
+                    return (
+                      <div key={key} className="flex items-center">
+                        <div
+                          className="w-6 h-6 rounded-full border border-[var(--apex-base-border)] mr-2.5 shrink-0 cursor-pointer"
+                          style={{ backgroundColor: s.color }}
+                          onClick={() => colorInputRefs.current[key]?.click()}
+                        />
+                        <span className="w-[110px] text-[12px] font-medium shrink-0">{s.name}</span>
+                        <ApexTextBox
+                          value={s.color}
+                          onChange={(val) =>
+                            setUserStatusColors((prev) => prev.map((x) => (x.code === s.code ? { ...x, color: val } : x)))
+                          }
+                          className="flex-1 mr-2"
+                        />
+                        <input
+                          ref={(el) => {
+                            colorInputRefs.current[key] = el;
+                          }}
+                          type="color"
+                          value={s.color}
+                          onChange={(e) =>
+                            setUserStatusColors((prev) =>
+                              prev.map((x) => (x.code === s.code ? { ...x, color: e.target.value.toUpperCase() } : x))
+                            )
+                          }
+                          className="sr-only"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => colorInputRefs.current[key]?.click()}
+                          className={btnDefaultCls}
+                        >
+                          Pick Color
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <button type="button" onClick={handleSaveStatusColors} className={btnMainCls}>
+              Save
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Delete Team Confirm Dialog (SetupView.xaml:467-507) */}
+      {isDeleteTeamOpen && selectedTeam && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-[360px] bg-white dark:bg-[#2A2A2A] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-4">
+            <div className="font-semibold text-[13px] mb-2">Delete this team?</div>
+            <div className="text-[12px] text-[#666666] dark:text-[#CCCCCC] mb-4">
+              Remove team "{selectedTeam.name}" and its task types?
+            </div>
+            <div className="flex justify-end space-x-2">
+              <button type="button" onClick={() => setIsDeleteTeamOpen(false)} className={btnDefaultCls}>
+                Cancel
+              </button>
+              <button type="button" onClick={confirmDeleteTeam} className={btnRedCls}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

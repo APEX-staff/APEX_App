@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="APEX.Mobile.Views.LoginPage"
+  BackgroundColor="{DynamicResource BaseBackground}"
+  Title="APEX">
+  <VerticalStackLayout
+    Padding="24"
+    Spacing="12"
+    VerticalOptions="Center">
+    <Label
+      Text="APEX"
+      FontSize="28"
+      FontAttributes="Bold"
+      TextColor="{DynamicResource BaseForeground}"
+      HorizontalOptions="Center" />
+    <Label
+      Text="Enter email or name (no password)"
+      TextColor="{DynamicResource Muted}"
+      HorizontalOptions="Center" />
+    <Entry
+      Placeholder="Email or name"
+      Text="{Binding Login}"
+      Keyboard="Email"
+      ReturnCommand="{Binding SignInCommand}" />
+    <Button
+      Text="Sign in"
+      Command="{Binding SignInCommand}"
+      BackgroundColor="{DynamicResource ThemeAction}"
+      TextColor="{DynamicResource ThemeActionForeground}"
+      IsEnabled="{Binding IsBusy, Converter={StaticResource InvertBool}}" />
+    <ActivityIndicator
+      IsRunning="{Binding IsBusy}"
+      IsVisible="{Binding IsBusy}" />
+    <Label
+      Text="{Binding Error}"
+      TextColor="{DynamicResource Red}"
+      HorizontalOptions="Center" />
+  </VerticalStackLayout>
+</ContentPage>

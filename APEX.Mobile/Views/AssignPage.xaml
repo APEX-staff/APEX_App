@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:models="clr-namespace:APEX.Core.Models;assembly=APEX.Core"
+  x:Class="APEX.Mobile.Views.AssignPage"
+  x:Name="PageRoot"
+  Title="Assign task"
+  BackgroundColor="{DynamicResource BaseBackground}">
+  <ScrollView>
+    <VerticalStackLayout Padding="16" Spacing="0">
+      <Label Style="{StaticResource FieldTitle}" Text="Name" />
+      <Entry Placeholder="Task name" Text="{Binding Name}" />
+
+      <Label Style="{StaticResource FieldTitle}" Text="Project" />
+      <Entry Placeholder="Search project key or name" Text="{Binding ProjectQuery}" />
+      <CollectionView
+        ItemsSource="{Binding Projects}"
+        IsVisible="{Binding ShowProjects}"
+        HeightRequest="168"
+        Margin="0,4,0,0">
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="models:ProjectDto">
+            <Grid Padding="8,8" BackgroundColor="{DynamicResource ControlBackground}">
+              <Grid.GestureRecognizers>
+                <TapGestureRecognizer
+                  Command="{Binding BindingContext.PickProjectCommand, Source={x:Reference PageRoot}}"
+                  CommandParameter="{Binding .}" />
+              </Grid.GestureRecognizers>
+              <Label Text="{Binding Display}" TextColor="{DynamicResource BaseForeground}" />
+            </Grid>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+
+      <Label Style="{StaticResource FieldTitle}" Text="Assigned to" />
+      <Entry Placeholder="Search name or email" Text="{Binding PeopleQuery}" />
+      <CollectionView
+        ItemsSource="{Binding People}"
+        IsVisible="{Binding ShowPeople}"
+        HeightRequest="168"
+        Margin="0,4,0,0">
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="models:PersonPick">
+            <Grid Padding="8,8" ColumnDefinitions="36,*" ColumnSpacing="8" BackgroundColor="{DynamicResource ControlBackground}">
+              <Grid.GestureRecognizers>
+                <TapGestureRecognizer
+                  Command="{Binding BindingContext.PickPersonCommand, Source={x:Reference PageRoot}}"
+                  CommandParameter="{Binding .}" />
+              </Grid.GestureRecognizers>
+              <Border
+                WidthRequest="36"
+                HeightRequest="36"
+                StrokeThickness="0"
+                BackgroundColor="{DynamicResource ThemeAction}">
+                <Border.StrokeShape>
+                  <RoundRectangle CornerRadius="18" />
+                </Border.StrokeShape>
+                <Label
+                  Text="{Binding Initials}"
+                  TextColor="{DynamicResource ThemeActionForeground}"
+                  HorizontalOptions="Center"
+                  VerticalOptions="Center" />
+              </Border>
+              <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                <Label Text="{Binding Name}" TextColor="{DynamicResource BaseForeground}" />
+                <Label Text="{Binding Email}" FontSize="11" TextColor="{DynamicResource Muted}" />
+              </VerticalStackLayout>
+            </Grid>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+
+      <Label Style="{StaticResource FieldTitle}" Text="Task type" />
+      <Picker ItemsSource="{Binding Folders}" SelectedItem="{Binding Folder}" />
+
+      <Grid ColumnDefinitions="*,70" ColumnSpacing="8">
+        <VerticalStackLayout>
+          <Label Style="{StaticResource FieldTitle}" Text="Note" />
+          <Editor
+            Placeholder="Note"
+            Text="{Binding Detail}"
+            AutoSize="TextChanges"
+            HeightRequest="72" />
+        </VerticalStackLayout>
+        <VerticalStackLayout Grid.Column="1">
+          <Label Style="{StaticResource FieldTitle}" Text="Area (m2)" />
+          <Entry Placeholder="0" Text="{Binding Area}" Keyboard="Numeric" />
+        </VerticalStackLayout>
+      </Grid>
+
+      <Label Style="{StaticResource FieldTitle}" Text="Plan" />
+      <Grid ColumnDefinitions="*,70,*" ColumnSpacing="8">
+        <DatePicker Date="{Binding Start}" />
+        <Entry
+          Grid.Column="1"
+          Placeholder="Day"
+          Text="{Binding DayText}"
+          Keyboard="Numeric" />
+        <DatePicker Grid.Column="2" Date="{Binding End}" IsEnabled="False" />
+      </Grid>
+      <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6" Margin="0,8,0,0">
+        <Entry Placeholder="HH" Text="{Binding HourStartText}" Keyboard="Numeric" />
+        <Entry Grid.Column="1" Placeholder="MM" Text="{Binding MinutesStartText}" Keyboard="Numeric" />
+        <Entry Grid.Column="2" Placeholder="HH" Text="{Binding HourEndText}" Keyboard="Numeric" />
+        <Entry Grid.Column="3" Placeholder="MM" Text="{Binding MinutesEndText}" Keyboard="Numeric" />
+      </Grid>
+      <Label
+        Margin="0,8,0,12"
+        Text="{Binding HoursPlannedText, StringFormat='Hours planned: {0}'}"
+        TextColor="{DynamicResource Muted}" />
+
+      <Button Text="Save" Command="{Binding SaveCommand}" Style="{StaticResource ButtonMain}" />
+      <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Margin="0,8,0,0" />
+      <Label Text="{Binding Error}" TextColor="{DynamicResource Red}" />
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

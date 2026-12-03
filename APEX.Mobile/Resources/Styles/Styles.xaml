@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:APEX.Mobile">
+  <local:InvertBoolConverter x:Key="InvertBool" />
+  <local:MineAlignConverter x:Key="MineAlign" />
+  <local:MineColorConverter x:Key="MineColor" />
+  <local:HexColorConverter x:Key="HexColor" />
+  <local:SegmentBgConverter x:Key="SegmentBg" />
+  <local:SegmentFgConverter x:Key="SegmentFg" />
+  <Style TargetType="Entry">
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBackground}" />
+    <Setter Property="TextColor" Value="{DynamicResource ControlForeground}" />
+    <Setter Property="PlaceholderColor" Value="{DynamicResource Muted}" />
+    <Setter Property="HeightRequest" Value="44" />
+  </Style>
+  <Style TargetType="Editor">
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBackground}" />
+    <Setter Property="TextColor" Value="{DynamicResource ControlForeground}" />
+    <Setter Property="PlaceholderColor" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style TargetType="Picker">
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBackground}" />
+    <Setter Property="TextColor" Value="{DynamicResource ControlForeground}" />
+    <Setter Property="TitleColor" Value="{DynamicResource Muted}" />
+    <Setter Property="HeightRequest" Value="44" />
+  </Style>
+  <Style TargetType="DatePicker">
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBackground}" />
+    <Setter Property="TextColor" Value="{DynamicResource ControlForeground}" />
+  </Style>
+  <Style TargetType="Button">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="HeightRequest" Value="44" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBackground}" />
+    <Setter Property="TextColor" Value="{DynamicResource ControlForeground}" />
+  </Style>
+  <Style x:Key="ButtonMain" TargetType="Button">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="HeightRequest" Value="44" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAction}" />
+    <Setter Property="TextColor" Value="{DynamicResource ThemeActionForeground}" />
+  </Style>
+  <Style x:Key="FieldTitle" TargetType="Label">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="TextColor" Value="{DynamicResource Muted}" />
+    <Setter Property="Margin" Value="0,8,0,4" />
+  </Style>
+  <Style x:Key="PageBg" TargetType="ContentPage">
+    <Setter Property="BackgroundColor" Value="{DynamicResource BaseBackground}" />
+  </Style>
+</ResourceDictionary>

@@ -1,0 +1,234 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:ed="http://schemas.microsoft.com/expression/2010/drawing"
+  xmlns:theme="clr-namespace:APEXApp.UITheme">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="../Converter.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <!--#region ProgressBarNormalRound-->
+  <Style
+    x:Key="ProgressBarNormalRound"
+    TargetType="ProgressBar">
+    <Setter
+      Property="Template">
+      <Setter.Value>
+        <ControlTemplate
+          TargetType="ProgressBar">
+          <Grid>
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup
+                x:Name="CommonStates">
+                <VisualState
+                  x:Name="Determinate" />
+                <VisualState
+                  x:Name="Indeterminate">
+                  <Storyboard>
+                    <DoubleAnimation
+                      Storyboard.TargetName="a"
+                      Storyboard.TargetProperty="StartAngle"
+                      From="0"
+                      To="360"
+                      Duration="0:0:1"
+                      RepeatBehavior="Forever" />
+                    <DoubleAnimation
+                      Storyboard.TargetName="a"
+                      Storyboard.TargetProperty="EndAngle"
+                      From="90"
+                      To="450"
+                      Duration="0:0:1"
+                      RepeatBehavior="Forever" />
+                  </Storyboard>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <Ellipse
+              Visibility="{Binding Path=(theme:ThemeProperties.IsPixel), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVisibleReverse}}"
+              Fill="{TemplateBinding Background}"
+              Width="{TemplateBinding Width}"
+              Height="{TemplateBinding Height}" />
+            <Ellipse
+              Visibility="{Binding Path=(theme:ThemeProperties.IsPixel), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVisible}}"
+              StrokeThickness="{Binding Path=(theme:ThemeProperties.SpinnerThickness), RelativeSource={RelativeSource TemplatedParent}}"
+              Stroke="{TemplateBinding Background}"
+              Width="{TemplateBinding Width}"
+              Height="{TemplateBinding Height}" />
+            <ed:Arc
+              x:Name="a"
+              Stretch="None"
+              ArcThicknessUnit="{Binding Path=(theme:ThemeProperties.SpinnerUnit), RelativeSource={RelativeSource TemplatedParent}}"
+              ArcThickness="{Binding Path=(theme:ThemeProperties.SpinnerThickness), RelativeSource={RelativeSource TemplatedParent}}"
+              Fill="{TemplateBinding Foreground}"
+              Width="{TemplateBinding Width}"
+              Height="{TemplateBinding Height}">
+              <ed:Arc.EndAngle>
+                <MultiBinding
+                  Converter="{StaticResource EndAngleConverter}"
+                  UpdateSourceTrigger="PropertyChanged">
+                  <Binding
+                    Path="Value"
+                    RelativeSource="{RelativeSource TemplatedParent}" />
+                  <Binding
+                    Path="Maximum"
+                    RelativeSource="{RelativeSource TemplatedParent}" />
+                </MultiBinding>
+              </ed:Arc.EndAngle>
+            </ed:Arc>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!--#endregion-->
+
+  <!--#region ProgressBarSpinner-->
+  <Style
+    x:Key="ProgressBarSpinner"
+    TargetType="ProgressBar"
+    BasedOn="{StaticResource ProgressBarNormalRound}">
+    <Setter
+      Property="theme:ThemeProperties.SpinnerThickness"
+      Value="2" />
+    <Setter
+      Property="theme:ThemeProperties.IsPixel"
+      Value="True" />
+    <Setter
+      Property="theme:ThemeProperties.SpinnerUnit"
+      Value="Pixel" />
+    <Setter
+      Property="Height"
+      Value="28" />
+    <Setter
+      Property="Width"
+      Value="28" />
+    <Setter
+      Property="Background"
+      Value="{DynamicResource SpinnerTrack}" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource SpinnerAccent}" />
+    <Setter
+      Property="VerticalAlignment"
+      Value="Center" />
+    <Setter
+      Property="HorizontalAlignment"
+      Value="Center" />
+    <Setter
+      Property="IsIndeterminate"
+      Value="True" />
+  </Style>
+  <!--#endregion-->
+
+  <!--#region ProgressBarSpinnerBackground-->
+  <Style
+    x:Key="ProgressBarSpinnerBackground"
+    TargetType="ProgressBar">
+    <Setter
+      Property="Background"
+      Value="{DynamicResource BaseBackground}" />
+    <Setter
+      Property="Template">
+      <Setter.Value>
+        <ControlTemplate
+          TargetType="ProgressBar">
+          <Grid
+            Background="{TemplateBinding Background}">
+            <ProgressBar
+              Style="{StaticResource ProgressBarSpinner}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!--#endregion-->
+
+  <!--#region ProgressBarRing-->
+  <Style
+    x:Key="ProgressBarRing"
+    TargetType="ProgressBar"
+    BasedOn="{StaticResource ProgressBarNormalRound}">
+    <Setter
+      Property="theme:ThemeProperties.SpinnerThickness"
+      Value="2" />
+    <Setter
+      Property="theme:ThemeProperties.IsPixel"
+      Value="True" />
+    <Setter
+      Property="theme:ThemeProperties.SpinnerUnit"
+      Value="Pixel" />
+    <Setter
+      Property="Width"
+      Value="38" />
+    <Setter
+      Property="Height"
+      Value="38" />
+    <Setter
+      Property="Minimum"
+      Value="0" />
+    <Setter
+      Property="Maximum"
+      Value="100" />
+    <Setter
+      Property="IsIndeterminate"
+      Value="False" />
+    <Setter
+      Property="Foreground"
+      Value="{DynamicResource ThemeActionForeground}" />
+    <Setter
+      Property="Background"
+      Value="{DynamicResource ControlBorder}" />
+    <Setter
+      Property="VerticalAlignment"
+      Value="Center" />
+    <Setter
+      Property="HorizontalAlignment"
+      Value="Center" />
+    <Setter
+      Property="Template">
+      <Setter.Value>
+        <ControlTemplate
+          TargetType="ProgressBar">
+          <Grid
+            Width="{TemplateBinding Width}"
+            Height="{TemplateBinding Height}">
+            <Ellipse
+              Visibility="{Binding Path=(theme:ThemeProperties.IsPixel), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVisibleReverse}}"
+              Fill="{TemplateBinding Background}" />
+            <Ellipse
+              Visibility="{Binding Path=(theme:ThemeProperties.IsPixel), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVisible}}"
+              StrokeThickness="{Binding Path=(theme:ThemeProperties.SpinnerThickness), RelativeSource={RelativeSource TemplatedParent}}"
+              Stroke="{TemplateBinding Background}" />
+            <ed:Arc
+              Stretch="None"
+              ArcThicknessUnit="{Binding Path=(theme:ThemeProperties.SpinnerUnit), RelativeSource={RelativeSource TemplatedParent}}"
+              ArcThickness="{Binding Path=(theme:ThemeProperties.SpinnerThickness), RelativeSource={RelativeSource TemplatedParent}}"
+              Fill="{TemplateBinding Foreground}">
+              <ed:Arc.EndAngle>
+                <MultiBinding
+                  Converter="{StaticResource EndAngleConverter}"
+                  UpdateSourceTrigger="PropertyChanged">
+                  <Binding
+                    Path="Value"
+                    RelativeSource="{RelativeSource TemplatedParent}" />
+                  <Binding
+                    Path="Maximum"
+                    RelativeSource="{RelativeSource TemplatedParent}" />
+                </MultiBinding>
+              </ed:Arc.EndAngle>
+            </ed:Arc>
+            <TextBlock
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource FontSizeBase}"
+              Foreground="{DynamicResource BaseForeground}"
+              Text="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, StringFormat=0}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!--#endregion-->
+</ResourceDictionary>

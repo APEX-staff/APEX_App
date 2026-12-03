@@ -1,0 +1,486 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="6c4b1e2a-9f0d-4c3a-8b71-2e5aad0ccf18" Name="APEXTest" Language="1033" Codepage="Windows-1252" Version="1.0.7" UpgradeCode="6c4b1e2a-9f0d-4c3a-8b71-2e5a9d0c4f18" Manufacturer="APEX">
+    <Package InstallerVersion="200" Compressed="yes" Description="Install APEXTest beside APEXApp and start with Windows." Platform="x64" SummaryCodepage="Windows-1252" InstallScope="perUser" Languages="1033" />
+    <Media Id="1" Cabinet="APEXTest.cab" EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder" Name="LocalAppDataFolder">
+        <Directory Id="INSTALLDIR" Name="APEXTest">
+
+          <Component Id="Component.APEXTest.exe_3252861839" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a8a591fbe" Win64="yes">
+            <File Id="APEXTest.exe_3252861839" Source="Releases\APEXTest\APEXTest.exe">
+              <Shortcut Id="Shortcut.APEXTest.exe_3252861839.APEXTest__" WorkingDirectory="INSTALLDIR" Directory="DesktopFolder" Name="APEXTest.lnk" Description="APEXTest" />
+              <Shortcut Id="Shortcut.APEXTest.exe_3252861839.APEXTest.1" WorkingDirectory="INSTALLDIR" Arguments="--background" Directory="StartupFolder" Name="APEXTest.lnk" Description="APEXTest" Show="minimized" />
+            </File>
+            <RemoveFolder Id="INSTALLDIR" On="uninstall" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.APEXTest.deps.json_4262952041" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a8341608c" Win64="yes">
+            <File Id="APEXTest.deps.json_4262952041" Source="Releases\APEXTest\APEXTest.deps.json" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.APEXTest.dll_1212822227" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5ad1506b46" Win64="yes">
+            <File Id="APEXTest.dll_1212822227" Source="Releases\APEXTest\APEXTest.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.APEXTest.dll.config_2491051924" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a543b7e45" Win64="yes">
+            <File Id="APEXTest.dll.config_2491051924" Source="Releases\APEXTest\APEXTest.dll.config" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.APEXTest.pdb_3953121195" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5ad4972973" Win64="yes">
+            <File Id="APEXTest.pdb_3953121195" Source="Releases\APEXTest\APEXTest.pdb" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.APEXTest.runtimeconfig.json_3718602178" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a9d303fe3" Win64="yes">
+            <File Id="APEXTest.runtimeconfig.json_3718602178" Source="Releases\APEXTest\APEXTest.runtimeconfig.json" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.CommunityToolkit.Mvvm.dll_2450663173" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a26bb0efc" Win64="yes">
+            <File Id="CommunityToolkit.Mvvm.dll_2450663173" Source="Releases\APEXTest\CommunityToolkit.Mvvm.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Material.Icons.dll_3872296310" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a19781d25" Win64="yes">
+            <File Id="Material.Icons.dll_3872296310" Source="Releases\APEXTest\Material.Icons.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Material.Icons.WPF.dll_2674940688" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a29fd1a6f" Win64="yes">
+            <File Id="Material.Icons.WPF.dll_2674940688" Source="Releases\APEXTest\Material.Icons.WPF.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Expression.Drawing.dll_3675726630" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a9f312c60" Win64="yes">
+            <File Id="Microsoft.Expression.Drawing.dll_3675726630" Source="Releases\APEXTest\Microsoft.Expression.Drawing.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Web.WebView2.Core.dll_2883508842" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5ae8db918e" Win64="yes">
+            <File Id="Microsoft.Web.WebView2.Core.dll_2883508842" Source="Releases\APEXTest\Microsoft.Web.WebView2.Core.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Web.WebView2.Core.xml_2883443318" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5aad2bd183" Win64="yes">
+            <File Id="Microsoft.Web.WebView2.Core.xml_2883443318" Source="Releases\APEXTest\Microsoft.Web.WebView2.Core.xml" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Web.WebView2.WinForms.dll_2665763525" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5aa52d521a" Win64="yes">
+            <File Id="Microsoft.Web.WebView2.WinForms.dll_2665763525" Source="Releases\APEXTest\Microsoft.Web.WebView2.WinForms.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Web.WebView2.WinForms.xml_2665829041" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a22b47a2e" Win64="yes">
+            <File Id="Microsoft.Web.WebView2.WinForms.xml_2665829041" Source="Releases\APEXTest\Microsoft.Web.WebView2.WinForms.xml" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Web.WebView2.Wpf.dll_2482584164" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a355fe797" Win64="yes">
+            <File Id="Microsoft.Web.WebView2.Wpf.dll_2482584164" Source="Releases\APEXTest\Microsoft.Web.WebView2.Wpf.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Web.WebView2.Wpf.xml_188562019" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5aab568775" Win64="yes">
+            <File Id="Microsoft.Web.WebView2.Wpf.xml_188562019" Source="Releases\APEXTest\Microsoft.Web.WebView2.Wpf.xml" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.Microsoft.Xaml.Behaviors.dll_850592336" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5adfa4ee64" Win64="yes">
+            <File Id="Microsoft.Xaml.Behaviors.dll_850592336" Source="Releases\APEXTest\Microsoft.Xaml.Behaviors.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.System.Configuration.ConfigurationManager.dll_2838682003" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a897b1e8f" Win64="yes">
+            <File Id="System.Configuration.ConfigurationManager.dll_2838682003" Source="Releases\APEXTest\System.Configuration.ConfigurationManager.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Component Id="Component.System.Diagnostics.EventLog.dll_3584968534" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a48fee750" Win64="yes">
+            <File Id="System.Diagnostics.EventLog.dll_3584968534" Source="Releases\APEXTest\System.Diagnostics.EventLog.dll" />
+
+            <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+              <RegistryValue Value="0" Type="string" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+
+          <Directory Id="Logo" Name="Logo">
+            <Directory Id="png" Name="png">
+
+              <Component Id="Component.favicon.ico_3903614984" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5ab54cebed" Win64="yes">
+                <File Id="favicon.ico_3903614984" Source="Releases\APEXTest\Logo\png\favicon.ico" />
+                <RemoveFolder Id="png" On="uninstall" />
+
+                <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                  <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                </RegistryKey>
+              </Component>
+
+              <Component Id="Component.icon_48x48.png_2003023611" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a4baf531a" Win64="yes">
+                <File Id="icon_48x48.png_2003023611" Source="Releases\APEXTest\Logo\png\icon_48x48.png" />
+
+                <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                  <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                </RegistryKey>
+              </Component>
+
+            </Directory>
+
+            <Component Id="Logo" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a3fb3f9c3" Win64="yes">
+              <RemoveFolder Id="Logo" On="uninstall" />
+
+              <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                <RegistryValue Value="0" Type="string" KeyPath="yes" />
+              </RegistryKey>
+            </Component>
+
+          </Directory>
+
+          <Directory Id="runtimes" Name="runtimes">
+            <Directory Id="win" Name="win">
+              <Directory Id="lib" Name="lib">
+                <Directory Id="net8.0_" Name="net8.0">
+
+                  <Component Id="Component.System.Diagnostics.EventLog.dll_3889615690" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a616e6390" Win64="yes">
+                    <File Id="System.Diagnostics.EventLog.dll_3889615690" Source="Releases\APEXTest\runtimes\win\lib\net8.0\System.Diagnostics.EventLog.dll" />
+                    <RemoveFolder Id="net8.0_" On="uninstall" />
+
+                    <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                      <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                    </RegistryKey>
+                  </Component>
+
+                </Directory>
+
+                <Component Id="lib" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a1a6fb29c" Win64="yes">
+                  <RemoveFolder Id="lib" On="uninstall" />
+
+                  <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                    <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                  </RegistryKey>
+                </Component>
+
+              </Directory>
+
+              <Component Id="win" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a8fd1e035" Win64="yes">
+                <RemoveFolder Id="win" On="uninstall" />
+
+                <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                  <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                </RegistryKey>
+              </Component>
+
+            </Directory>
+
+            <Directory Id="win2darm64_" Name="win-arm64">
+              <Directory Id="native" Name="native">
+
+                <Component Id="Component.WebView2Loader.dll_3511733791" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a55eb8f5b" Win64="yes">
+                  <File Id="WebView2Loader.dll_3511733791" Source="Releases\APEXTest\runtimes\win-arm64\native\WebView2Loader.dll" />
+                  <RemoveFolder Id="native" On="uninstall" />
+
+                  <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                    <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                  </RegistryKey>
+                </Component>
+
+              </Directory>
+
+              <Component Id="win2darm64_" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5afd5e3fea" Win64="yes">
+                <RemoveFolder Id="win2darm64_" On="uninstall" />
+
+                <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                  <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                </RegistryKey>
+              </Component>
+
+            </Directory>
+
+            <Directory Id="win2dx64_" Name="win-x64">
+              <Directory Id="native.1" Name="native">
+
+                <Component Id="Component.WebView2Loader.dll_333447046" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a58ee51c2" Win64="yes">
+                  <File Id="WebView2Loader.dll_333447046" Source="Releases\APEXTest\runtimes\win-x64\native\WebView2Loader.dll" />
+                  <RemoveFolder Id="native.1" On="uninstall" />
+
+                  <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                    <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                  </RegistryKey>
+                </Component>
+
+              </Directory>
+
+              <Component Id="win2dx64_" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a696bf7b5" Win64="yes">
+                <RemoveFolder Id="win2dx64_" On="uninstall" />
+
+                <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                  <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                </RegistryKey>
+              </Component>
+
+            </Directory>
+
+            <Directory Id="win2dx86_" Name="win-x86">
+              <Directory Id="native.2" Name="native">
+
+                <Component Id="Component.WebView2Loader.dll_3950721754" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5ac785b03a" Win64="yes">
+                  <File Id="WebView2Loader.dll_3950721754" Source="Releases\APEXTest\runtimes\win-x86\native\WebView2Loader.dll" />
+                  <RemoveFolder Id="native.2" On="uninstall" />
+
+                  <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                    <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                  </RegistryKey>
+                </Component>
+
+              </Directory>
+
+              <Component Id="win2dx86_" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5ac584e0eb" Win64="yes">
+                <RemoveFolder Id="win2dx86_" On="uninstall" />
+
+                <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                  <RegistryValue Value="0" Type="string" KeyPath="yes" />
+                </RegistryKey>
+              </Component>
+
+            </Directory>
+
+            <Component Id="runtimes" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a24086c7c" Win64="yes">
+              <RemoveFolder Id="runtimes" On="uninstall" />
+
+              <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+                <RegistryValue Value="0" Type="string" KeyPath="yes" />
+              </RegistryKey>
+            </Component>
+
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="DesktopFolder" Name="DesktopFolder">
+
+        <Component Id="Component.DesktopFolder.EmptyDirectory" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5adc26f01e" Win64="yes">
+          <CreateFolder />
+
+          <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+            <RegistryValue Value="0" Type="string" KeyPath="yes" />
+          </RegistryKey>
+        </Component>
+
+      </Directory>
+
+      <Directory Id="StartupFolder" Name="StartupFolder">
+
+        <Component Id="Component.StartupFolder.EmptyDirectory" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a56f32eb5" Win64="yes">
+          <CreateFolder />
+
+          <RegistryKey Root="HKCU" Key="Software\WixSharp\Used">
+            <RegistryValue Value="0" Type="string" KeyPath="yes" />
+          </RegistryKey>
+        </Component>
+
+      </Directory>
+
+      <Component Id="TARGETDIR" Guid="6c4b1e2a-9f0d-4c3a-8b71-2e5a10dcbf8b" KeyPath="yes" Win64="yes">
+        <CreateFolder />
+        <RemoveFolder Id="TARGETDIR" On="uninstall" />
+      </Component>
+
+    </Directory>
+
+    <UI />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version has already been installed." Schedule="afterInstallInitialize" />
+
+    <CustomAction Id="StopAPEXTest" Script="vbscript" Return="ignore" Execute="immediate"><![CDATA[Function StopAPEXTest()
+  On Error Resume Next
+
+  Dim sh
+
+  Set sh = CreateObject("WScript.Shell")
+
+  sh.Run "taskkill /F /IM APEXTest.exe", 0, True
+
+  StopAPEXTest = 1
+End Function
+
+]]></CustomAction>
+    <CustomAction Id="StartAPEXTest" Script="vbscript" Return="ignore" Execute="immediate"><![CDATA[Function StartAPEXTest()
+  On Error Resume Next
+
+  Dim sh, exe, q
+
+  Set sh = CreateObject("WScript.Shell")
+
+  q = Chr(34)
+
+  exe = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\APEXTest\APEXTest.exe"
+
+  sh.Run q & exe & q & " --background", 1, False
+
+  StartAPEXTest = 1
+End Function
+
+]]></CustomAction>
+    <CustomAction Id="RemoveAPEX" Script="vbscript" Return="ignore" Execute="immediate"><![CDATA[Function RemoveAPEX()
+  RemoveAPEX = DoRemove()
+End Function
+
+
+Function RemoveAPEXExec()
+  RemoveAPEXExec = DoRemove()
+End Function
+
+
+Function DoRemove()
+  On Error Resume Next
+
+  Dim sh
+
+  Set sh = CreateObject("WScript.Shell")
+
+  sh.Run "taskkill /F /IM APEXTest.exe", 0, True
+
+  DoRemove = 1
+End Function
+
+]]></CustomAction>
+    <CustomAction Id="RemoveAPEXExec" Script="vbscript" Return="ignore" Execute="immediate"><![CDATA[Function RemoveAPEX()
+  RemoveAPEX = DoRemove()
+End Function
+
+
+Function RemoveAPEXExec()
+  RemoveAPEXExec = DoRemove()
+End Function
+
+
+Function DoRemove()
+  On Error Resume Next
+
+  Dim sh
+
+  Set sh = CreateObject("WScript.Shell")
+
+  sh.Run "taskkill /F /IM APEXTest.exe", 0, True
+
+  DoRemove = 1
+End Function
+
+]]></CustomAction>
+    <UIRef Id="WixUI_Minimal" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+
+    <Property Id="ARPCOMMENTS" Value="APEXTest desktop app" />
+    <Property Id="REINSTALLMODE" Value="omus" />
+
+    <Feature Id="Complete" Title="Complete" Absent="allow" Level="1">
+      <ComponentRef Id="Component.APEXTest.exe_3252861839" />
+      <ComponentRef Id="Component.APEXTest.deps.json_4262952041" />
+      <ComponentRef Id="Component.APEXTest.dll_1212822227" />
+      <ComponentRef Id="Component.APEXTest.dll.config_2491051924" />
+      <ComponentRef Id="Component.APEXTest.pdb_3953121195" />
+      <ComponentRef Id="Component.APEXTest.runtimeconfig.json_3718602178" />
+      <ComponentRef Id="Component.CommunityToolkit.Mvvm.dll_2450663173" />
+      <ComponentRef Id="Component.Material.Icons.dll_3872296310" />
+      <ComponentRef Id="Component.Material.Icons.WPF.dll_2674940688" />
+      <ComponentRef Id="Component.Microsoft.Expression.Drawing.dll_3675726630" />
+      <ComponentRef Id="Component.Microsoft.Web.WebView2.Core.dll_2883508842" />
+      <ComponentRef Id="Component.Microsoft.Web.WebView2.Core.xml_2883443318" />
+      <ComponentRef Id="Component.Microsoft.Web.WebView2.WinForms.dll_2665763525" />
+      <ComponentRef Id="Component.Microsoft.Web.WebView2.WinForms.xml_2665829041" />
+      <ComponentRef Id="Component.Microsoft.Web.WebView2.Wpf.dll_2482584164" />
+      <ComponentRef Id="Component.Microsoft.Web.WebView2.Wpf.xml_188562019" />
+      <ComponentRef Id="Component.Microsoft.Xaml.Behaviors.dll_850592336" />
+      <ComponentRef Id="Component.System.Configuration.ConfigurationManager.dll_2838682003" />
+      <ComponentRef Id="Component.System.Diagnostics.EventLog.dll_3584968534" />
+      <ComponentRef Id="Component.favicon.ico_3903614984" />
+      <ComponentRef Id="Component.icon_48x48.png_2003023611" />
+      <ComponentRef Id="Component.System.Diagnostics.EventLog.dll_3889615690" />
+      <ComponentRef Id="Component.WebView2Loader.dll_3511733791" />
+      <ComponentRef Id="Component.WebView2Loader.dll_333447046" />
+      <ComponentRef Id="Component.WebView2Loader.dll_3950721754" />
+      <ComponentRef Id="Component.DesktopFolder.EmptyDirectory" />
+      <ComponentRef Id="Component.StartupFolder.EmptyDirectory" />
+      <ComponentRef Id="TARGETDIR" />
+      <ComponentRef Id="Logo" />
+      <ComponentRef Id="runtimes" />
+      <ComponentRef Id="win" />
+      <ComponentRef Id="lib" />
+      <ComponentRef Id="win2darm64_" />
+      <ComponentRef Id="win2dx64_" />
+      <ComponentRef Id="win2dx86_" />
+    </Feature>
+
+    <InstallExecuteSequence>
+      <Custom Action="StopAPEXTest" Before="InstallFiles">NOT REMOVE</Custom>
+      <Custom Action="StartAPEXTest" After="InstallFinalize">NOT REMOVE</Custom>
+      <Custom Action="RemoveAPEXExec" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+
+    <InstallUISequence>
+      <Custom Action="RemoveAPEX" Before="ExecuteAction">REMOVE="ALL"</Custom>
+    </InstallUISequence>
+
+  </Product>
+</Wix>
+

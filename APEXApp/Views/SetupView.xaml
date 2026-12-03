@@ -1,0 +1,509 @@
+<UserControl
+	x:Class="APEXApp.Views.SetupView"
+	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+	xmlns:theme="clr-namespace:APEXApp.UITheme"
+	xmlns:vm="clr-namespace:APEXApp.ViewModels"
+	d:DataContext="{d:DesignInstance Type=vm:SetupViewModel}"
+	mc:Ignorable="d">
+	<Grid>
+		<DockPanel
+			Margin="16"
+			LastChildFill="True">
+			<StackPanel
+				DockPanel.Dock="Top"
+				Margin="0,0,0,16"
+				Orientation="Horizontal">
+				<ToggleButton
+					Content="{DynamicResource L.Default}"
+					Style="{StaticResource ToogleButtonTab}"
+					ClickMode="Press"
+					IsChecked="{Binding IsDefault, Mode=OneWay}"
+					Command="{Binding ShowDefaultCommand}" />
+				<ToggleButton
+					Margin="8,0,0,0"
+					Content="{DynamicResource L.Team}"
+					Style="{StaticResource ToogleButtonTab}"
+					ClickMode="Press"
+					IsChecked="{Binding IsTypes, Mode=OneWay}"
+					Command="{Binding ShowTypesCommand}" />
+				<ToggleButton
+					Margin="8,0,0,0"
+					Content="{DynamicResource L.Role}"
+					Style="{StaticResource ToogleButtonTab}"
+					ClickMode="Press"
+					IsChecked="{Binding IsRoles, Mode=OneWay}"
+					Command="{Binding ShowRolesCommand}" />
+				<ToggleButton
+					Margin="8,0,0,0"
+					Content="{DynamicResource L.TimeSheet}"
+					Style="{StaticResource ToogleButtonTab}"
+					ClickMode="Press"
+					IsChecked="{Binding IsSheet, Mode=OneWay}"
+					Command="{Binding ShowSheetCommand}"
+					Visibility="{Binding CanEditSheetSetup, Converter={StaticResource BoolToVisible}}" />
+				<ToggleButton
+					Margin="8,0,0,0"
+					Content="{DynamicResource L.Status}"
+					Style="{StaticResource ToogleButtonTab}"
+					ClickMode="Press"
+					IsChecked="{Binding IsStatus, Mode=OneWay}"
+					Command="{Binding ShowStatusCommand}"
+					Visibility="{Binding CanEditSheetSetup, Converter={StaticResource BoolToVisible}}" />
+			</StackPanel>
+			<StackPanel
+				Visibility="{Binding IsDefault, Converter={StaticResource BoolToVisible}}"
+				MaxWidth="520"
+				HorizontalAlignment="Left">
+				<CheckBox
+					Margin="0,0,0,8"
+					Content="{DynamicResource L.Mail}"
+					IsChecked="{Binding MailEnabled}" />
+				<CheckBox
+					Margin="0,0,0,16"
+					Content="{DynamicResource L.Nas}"
+					IsChecked="{Binding NasEnabled}" />
+				<TextBlock
+					Margin="0,0,0,6"
+					Text="{DynamicResource L.EmailDomain}" />
+				<TextBox
+					Margin="0,0,0,16"
+					Style="{StaticResource TextboxDefault}"
+					Text="{Binding EmailDomain, UpdateSourceTrigger=PropertyChanged}" />
+				<ToggleButton
+					HorizontalAlignment="Left"
+					Content="{DynamicResource L.Save}"
+					Style="{StaticResource ToogleButtonMain}"
+					ClickMode="Press"
+					Command="{Binding SaveDefaultCommand}" />
+			</StackPanel>
+			<Grid>
+				<DockPanel
+					Visibility="{Binding IsTypes, Converter={StaticResource BoolToVisible}}"
+					LastChildFill="True">
+					<DockPanel
+						DockPanel.Dock="Top"
+						Margin="0,0,0,12"
+						LastChildFill="True">
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Margin="8,0,0,0"
+							Content="{DynamicResource L.AddTeam}"
+							Style="{StaticResource ToogleButtonDefault}"
+							ClickMode="Press"
+							Command="{Binding AddTeamCommand}" />
+						<TextBox
+							Style="{StaticResource TextboxDefault}"
+							theme:ThemeProperties.Hint="{DynamicResource L.NewTeam}"
+							Text="{Binding NewTeamName, UpdateSourceTrigger=PropertyChanged}" />
+					</DockPanel>
+					<ListBox
+						DockPanel.Dock="Left"
+						Width="220"
+						Margin="0,0,16,0"
+						Style="{StaticResource ListBoxPlain}"
+						ItemContainerStyle="{StaticResource ListBoxItemSetup}"
+						ItemsSource="{Binding Teams}"
+						SelectedItem="{Binding SelectedTeam, Mode=TwoWay}"
+						DisplayMemberPath="Name" />
+					<TextBlock
+						DockPanel.Dock="Top"
+						Margin="0,0,0,6"
+						Text="{DynamicResource L.TeamName}" />
+					<TextBox
+						DockPanel.Dock="Top"
+						Margin="0,0,0,12"
+						Style="{StaticResource TextboxDefault}"
+						Text="{Binding TeamName, UpdateSourceTrigger=PropertyChanged}" />
+					<TextBlock
+						DockPanel.Dock="Top"
+						Margin="0,0,0,6"
+						Text="{DynamicResource L.NasPath}" />
+					<TextBox
+						DockPanel.Dock="Top"
+						Margin="0,0,0,12"
+						Style="{StaticResource TextboxDefault}"
+						Text="{Binding NasPath, UpdateSourceTrigger=PropertyChanged}" />
+					<DockPanel
+						DockPanel.Dock="Top"
+						Margin="0,0,0,8"
+						LastChildFill="False">
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Content="{DynamicResource L.Save}"
+							Style="{StaticResource ToogleButtonMain}"
+							ClickMode="Press"
+							Command="{Binding SaveTeamCommand}" />
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Margin="0,0,8,0"
+							Content="{DynamicResource L.DeleteTeam}"
+							Style="{StaticResource ToogleButtonRed}"
+							ClickMode="Press"
+							Command="{Binding AskDeleteTeamCommand}" />
+						<TextBlock
+							VerticalAlignment="Center"
+							Text="{DynamicResource L.TypeHint}" />
+					</DockPanel>
+					<TextBox
+						Style="{StaticResource TextboxDefault}"
+						AcceptsReturn="True"
+						TextWrapping="NoWrap"
+						VerticalScrollBarVisibility="Auto"
+						HorizontalScrollBarVisibility="Auto"
+						VerticalContentAlignment="Top"
+						MinHeight="360"
+						Padding="10"
+						Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" />
+				</DockPanel>
+				<DockPanel
+					Visibility="{Binding IsRoles, Converter={StaticResource BoolToVisible}}"
+					LastChildFill="True">
+					<DockPanel
+						DockPanel.Dock="Top"
+						Margin="0,0,0,12"
+						LastChildFill="True">
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Margin="8,0,0,0"
+							Content="{DynamicResource L.AddRole}"
+							Style="{StaticResource ToogleButtonDefault}"
+							ClickMode="Press"
+							Command="{Binding AddRoleCommand}" />
+						<TextBox
+							Style="{StaticResource TextboxDefault}"
+							theme:ThemeProperties.Hint="{DynamicResource L.RoleName}"
+							Text="{Binding NewRoleName, UpdateSourceTrigger=PropertyChanged}" />
+					</DockPanel>
+					<ListBox
+						DockPanel.Dock="Left"
+						Width="220"
+						Margin="0,0,16,0"
+						Style="{StaticResource ListBoxPlain}"
+						ItemContainerStyle="{StaticResource ListBoxItemSetup}"
+						ItemsSource="{Binding Roles}"
+						SelectedItem="{Binding SelectedRole, Mode=TwoWay}"
+						DisplayMemberPath="Name" />
+					<TextBox
+						DockPanel.Dock="Top"
+						Margin="0,0,0,12"
+						Style="{StaticResource TextboxDefault}"
+						theme:ThemeProperties.Hint="{DynamicResource L.RoleName}"
+						Text="{Binding SelectedRole.Name, UpdateSourceTrigger=PropertyChanged}" />
+					<StackPanel
+						DockPanel.Dock="Top"
+						Margin="0,0,0,12"
+						Orientation="Horizontal">
+						<ToggleButton
+							VerticalAlignment="Top"
+							Content="{DynamicResource L.Save}"
+							Style="{StaticResource ToogleButtonMain}"
+							ClickMode="Press"
+							Command="{Binding SaveRoleCommand}" />
+						<ToggleButton
+							VerticalAlignment="Top"
+							Margin="8,0,0,0"
+							Content="{DynamicResource L.Delete}"
+							Style="{StaticResource ToogleButtonRed}"
+							ClickMode="Press"
+							Command="{Binding DeleteRoleCommand}" />
+					</StackPanel>
+					<ItemsControl
+						DockPanel.Dock="Top"
+						Margin="0,0,0,8"
+						ItemsSource="{Binding CommonGrants}">
+						<ItemsControl.ItemsPanel>
+							<ItemsPanelTemplate>
+								<WrapPanel />
+							</ItemsPanelTemplate>
+						</ItemsControl.ItemsPanel>
+						<ItemsControl.ItemTemplate>
+							<DataTemplate>
+								<CheckBox
+									Margin="0,0,16,8"
+									Content="{Binding Label}"
+									IsChecked="{Binding IsOn, Mode=TwoWay}" />
+							</DataTemplate>
+						</ItemsControl.ItemTemplate>
+					</ItemsControl>
+					<ScrollViewer
+						VerticalScrollBarVisibility="Auto"
+						HorizontalScrollBarVisibility="Disabled"
+						CanContentScroll="False">
+						<ItemsControl ItemsSource="{Binding GrantGroups}">
+							<ItemsControl.ItemsPanel>
+								<ItemsPanelTemplate>
+									<WrapPanel />
+								</ItemsPanelTemplate>
+							</ItemsControl.ItemsPanel>
+							<ItemsControl.ItemTemplate>
+								<DataTemplate>
+									<StackPanel
+										Width="220"
+										Margin="0,0,24,16">
+										<TextBlock
+											Margin="0,0,0,8"
+											FontWeight="SemiBold"
+											Text="{Binding Title}" />
+										<ItemsControl ItemsSource="{Binding Items}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate>
+													<CheckBox
+														Margin="0,0,0,6"
+														Content="{Binding Label}"
+														IsChecked="{Binding IsOn, Mode=TwoWay}" />
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+									</StackPanel>
+								</DataTemplate>
+							</ItemsControl.ItemTemplate>
+						</ItemsControl>
+					</ScrollViewer>
+				</DockPanel>
+				<StackPanel
+					Visibility="{Binding IsSheet, Converter={StaticResource BoolToVisible}}"
+					MaxWidth="520"
+					HorizontalAlignment="Left">
+					<TextBlock
+						Margin="0,0,0,8"
+						FontWeight="SemiBold"
+						Text="{DynamicResource L.Types}" />
+					<DockPanel
+						Margin="0,0,0,8"
+						LastChildFill="True">
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Margin="8,0,0,0"
+							Content="{DynamicResource L.Add}"
+							Style="{StaticResource ToogleButtonDefault}"
+							ClickMode="Press"
+							Command="{Binding AddSheetTypeCommand}" />
+						<TextBox
+							Style="{StaticResource TextboxDefault}"
+							Text="{Binding NewSheetType, UpdateSourceTrigger=PropertyChanged}" />
+					</DockPanel>
+					<ItemsControl
+						Margin="0,0,0,16"
+						ItemsSource="{Binding SheetTypes}">
+						<ItemsControl.ItemTemplate>
+							<DataTemplate>
+								<DockPanel
+									Margin="0,0,0,6"
+									LastChildFill="True">
+									<ToggleButton
+										DockPanel.Dock="Right"
+										Margin="8,0,0,0"
+										Style="{StaticResource ToogleButtonIcon}"
+										theme:ThemeProperties.IconKind="Close"
+										ClickMode="Press"
+										Command="{Binding DataContext.RemoveSheetTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+										CommandParameter="{Binding}" />
+									<TextBox
+										Style="{StaticResource TextboxDefault}"
+										Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+								</DockPanel>
+							</DataTemplate>
+						</ItemsControl.ItemTemplate>
+					</ItemsControl>
+					<TextBlock
+						Margin="0,0,0,8"
+						FontWeight="SemiBold"
+						Text="{DynamicResource L.SheetProjects}" />
+					<DockPanel
+						Margin="0,0,0,8"
+						LastChildFill="True">
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Margin="8,0,0,0"
+							Content="{DynamicResource L.Add}"
+							Style="{StaticResource ToogleButtonDefault}"
+							ClickMode="Press"
+							Command="{Binding AddSheetProjectCommand}" />
+						<TextBox
+							Style="{StaticResource TextboxDefault}"
+							Text="{Binding NewSheetProject, UpdateSourceTrigger=PropertyChanged}" />
+					</DockPanel>
+					<ItemsControl ItemsSource="{Binding SheetProjects}">
+						<ItemsControl.ItemTemplate>
+							<DataTemplate>
+								<DockPanel
+									Margin="0,0,0,6"
+									LastChildFill="True">
+									<ToggleButton
+										DockPanel.Dock="Right"
+										Margin="8,0,0,0"
+										Style="{StaticResource ToogleButtonIcon}"
+										theme:ThemeProperties.IconKind="Close"
+										ClickMode="Press"
+										Command="{Binding DataContext.DeleteSheetProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+										CommandParameter="{Binding}" />
+									<TextBox
+										Style="{StaticResource TextboxDefault}"
+										Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+								</DockPanel>
+							</DataTemplate>
+						</ItemsControl.ItemTemplate>
+					</ItemsControl>
+					<ToggleButton
+						Margin="0,16,0,0"
+						HorizontalAlignment="Left"
+						Content="{DynamicResource L.Save}"
+						Style="{StaticResource ToogleButtonMain}"
+						ClickMode="Press"
+						Command="{Binding SaveSheetCommand}" />
+				</StackPanel>
+				<ScrollViewer
+					Visibility="{Binding IsStatus, Converter={StaticResource BoolToVisible}}"
+					VerticalScrollBarVisibility="Auto"
+					HorizontalScrollBarVisibility="Disabled">
+					<StackPanel
+						MaxWidth="900"
+						HorizontalAlignment="Left"
+						Margin="0,0,0,24">
+						<Grid Margin="0,0,0,16">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="400" />
+								<ColumnDefinition Width="32" />
+								<ColumnDefinition Width="400" />
+							</Grid.ColumnDefinitions>
+
+							<!-- Task Status Colors Column -->
+							<StackPanel Grid.Column="0">
+								<TextBlock
+									Margin="0,0,0,8"
+									FontWeight="SemiBold"
+									Text="{DynamicResource L.TaskStatusColors}" />
+								<ItemsControl ItemsSource="{Binding TaskStatusColors}">
+									<ItemsControl.ItemTemplate>
+										<DataTemplate>
+											<DockPanel Margin="0,0,0,8" LastChildFill="True">
+												<Border
+													DockPanel.Dock="Left"
+													Width="24"
+													Height="24"
+													CornerRadius="4"
+													Margin="0,0,10,0"
+													Background="{Binding PreviewBrush}"
+													BorderBrush="{DynamicResource BaseBorder}"
+													BorderThickness="1" />
+												<TextBlock
+													DockPanel.Dock="Left"
+													Width="110"
+													VerticalAlignment="Center"
+													FontWeight="Medium"
+													Text="{Binding Name}" />
+												<ToggleButton
+													DockPanel.Dock="Right"
+													Margin="8,0,0,0"
+													Content="{DynamicResource L.PickColor}"
+													Style="{StaticResource ToogleButtonDefault}"
+													ClickMode="Press"
+													Command="{Binding PickColorCommand}" />
+												<TextBox
+													Style="{StaticResource TextboxDefault}"
+													Text="{Binding HexColor, UpdateSourceTrigger=PropertyChanged}" />
+											</DockPanel>
+										</DataTemplate>
+									</ItemsControl.ItemTemplate>
+								</ItemsControl>
+							</StackPanel>
+
+							<!-- User Status Colors Column -->
+							<StackPanel Grid.Column="2">
+								<TextBlock
+									Margin="0,0,0,8"
+									FontWeight="SemiBold"
+									Text="{DynamicResource L.UserStatusColors}" />
+								<ItemsControl ItemsSource="{Binding UserStatusColors}">
+									<ItemsControl.ItemTemplate>
+										<DataTemplate>
+											<DockPanel Margin="0,0,0,8" LastChildFill="True">
+												<Border
+													DockPanel.Dock="Left"
+													Width="24"
+													Height="24"
+													CornerRadius="12"
+													Margin="0,0,10,0"
+													Background="{Binding PreviewBrush}"
+													BorderBrush="{DynamicResource BaseBorder}"
+													BorderThickness="1" />
+												<TextBlock
+													DockPanel.Dock="Left"
+													Width="110"
+													VerticalAlignment="Center"
+													FontWeight="Medium"
+													Text="{Binding Name}" />
+												<ToggleButton
+													DockPanel.Dock="Right"
+													Margin="8,0,0,0"
+													Content="{DynamicResource L.PickColor}"
+													Style="{StaticResource ToogleButtonDefault}"
+													ClickMode="Press"
+													Command="{Binding PickColorCommand}" />
+												<TextBox
+													Style="{StaticResource TextboxDefault}"
+													Text="{Binding HexColor, UpdateSourceTrigger=PropertyChanged}" />
+											</DockPanel>
+										</DataTemplate>
+									</ItemsControl.ItemTemplate>
+								</ItemsControl>
+							</StackPanel>
+						</Grid>
+
+						<ToggleButton
+							Margin="0,8,0,0"
+							HorizontalAlignment="Left"
+							Content="{DynamicResource L.Save}"
+							Style="{StaticResource ToogleButtonMain}"
+							ClickMode="Press"
+							Command="{Binding SaveStatusColorsCommand}" />
+					</StackPanel>
+				</ScrollViewer>
+			</Grid>
+		</DockPanel>
+		<Grid
+			Panel.ZIndex="2"
+			Visibility="{Binding IsDeleteOpen, Converter={StaticResource BoolToVisible}}">
+			<ToggleButton
+				Style="{StaticResource DialogOverlay}"
+				Command="{Binding CancelDeleteTeamCommand}"
+				ClickMode="Press" />
+			<Border
+				Width="360"
+				Padding="16"
+				HorizontalAlignment="Center"
+				VerticalAlignment="Center"
+				Style="{StaticResource DialogDelete}">
+				<StackPanel>
+					<TextBlock
+						Margin="0,0,0,8"
+						FontWeight="SemiBold"
+						Text="{DynamicResource L.DeleteThisTeam}" />
+					<TextBlock
+						Margin="0,0,0,16"
+						TextWrapping="Wrap"
+						Text="{DynamicResource L.DeleteTeamBody}" />
+					<DockPanel
+						LastChildFill="False">
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Content="{DynamicResource L.Delete}"
+							Style="{StaticResource ToogleButtonRed}"
+							ClickMode="Press"
+							Command="{Binding DeleteTeamCommand}" />
+						<ToggleButton
+							DockPanel.Dock="Right"
+							Margin="0,0,8,0"
+							Content="{DynamicResource L.Cancel}"
+							Style="{StaticResource ToogleButtonDefault}"
+							ClickMode="Press"
+							Command="{Binding CancelDeleteTeamCommand}" />
+					</DockPanel>
+				</StackPanel>
+			</Border>
+		</Grid>
+	</Grid>
+</UserControl>

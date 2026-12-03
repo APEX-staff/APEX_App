@@ -1,0 +1,265 @@
+<UserControl
+  x:Class="APEXApp.DebugFeatures.TaskMindmap.Controls.MindmapTaskGridCard"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:models="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.Models"
+  xmlns:theme="clr-namespace:APEXApp.UITheme"
+  d:DataContext="{d:DesignInstance Type=models:MindmapTaskItem}"
+  d:DesignHeight="170"
+  d:DesignWidth="340"
+  PreviewMouseLeftButtonDown="OnCardPreviewMouseDown"
+  mc:Ignorable="d">
+
+  <Border
+    Width="340"
+    MinHeight="165"
+    Padding="12,10,12,10"
+    HorizontalAlignment="Left"
+    CornerRadius="{DynamicResource BDCorner}"
+    Cursor="Hand"
+    SnapsToDevicePixels="True">
+    <Border.Style>
+      <Style TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource ControlBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Style.Triggers>
+          <!-- Hover State matching app controls -->
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter Property="Background" Value="{DynamicResource ControlBackgroundHover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderHover}" />
+          </Trigger>
+          <!-- Selected State matching app controls -->
+          <DataTrigger Binding="{Binding IsSelected}" Value="True">
+            <Setter Property="Background" Value="{DynamicResource ControlBackgroundIsCheck}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderIsCheck}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </Border.Style>
+
+    <Border.ToolTip>
+      <ToolTip MaxWidth="480">
+        <StackPanel>
+          <DockPanel LastChildFill="True">
+            <TextBlock
+              DockPanel.Dock="Right"
+              Margin="24,0,0,0"
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource FontSizeBase}"
+              Text="{Binding AreaTip}" />
+            <TextBlock
+              TextTrimming="CharacterEllipsis"
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource FontSizeBase}"
+              Text="{Binding NoteTip}" />
+          </DockPanel>
+          <TextBlock
+            Margin="0,4,0,0"
+            TextWrapping="Wrap"
+            FontFamily="{DynamicResource FontBase}"
+            FontSize="{DynamicResource FontSizeBase}"
+            Text="{Binding Tooltip}" />
+        </StackPanel>
+      </ToolTip>
+    </Border.ToolTip>
+
+    <StackPanel>
+      <!-- Row 1: Status Ellipse + Task Name + CheckOnly + Hierarchy Expand/Collapse -->
+      <Grid Margin="0,0,0,4">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Status Dot Indicator -->
+        <Ellipse
+          Grid.Column="0"
+          Width="10"
+          Height="10"
+          Margin="0,0,8,0"
+          VerticalAlignment="Center"
+          Fill="{Binding StatusBackground}" />
+
+        <!-- Task Title -->
+        <TextBlock
+          Grid.Column="1"
+          FontFamily="{DynamicResource FontBase}"
+          FontSize="{DynamicResource FontSizeBase}"
+          FontWeight="Bold"
+          Foreground="{DynamicResource BaseForeground}"
+          Style="{StaticResource TextBlockEllipsis}"
+          Text="{Binding Name, Converter={StaticResource EmptyToDash}}"
+          VerticalAlignment="Center" />
+
+        <!-- CheckOnly CheckBox -->
+        <CheckBox
+          Grid.Column="2"
+          Margin="6,0,0,0"
+          VerticalAlignment="Center"
+          IsEnabled="False"
+          IsChecked="{Binding CheckOnly, Mode=OneWay}"
+          ToolTip="{DynamicResource L.OnlyCheck}"
+          Visibility="{Binding CheckOnly, Converter={StaticResource BoolToVisible}}" />
+
+        <!-- Mindmap Branch Expand/Collapse Button (visible only if node has children) -->
+        <Button
+          Grid.Column="3"
+          Margin="6,0,0,0"
+          Padding="5,1"
+          VerticalAlignment="Center"
+          Click="OnToggleExpandClicked"
+          Cursor="Hand"
+          Focusable="False"
+          Visibility="{Binding ExpandChevronVisibility}">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border
+                Padding="4,1"
+                Background="{DynamicResource BaseBackground}"
+                BorderBrush="{DynamicResource ControlBorder}"
+                BorderThickness="1"
+                CornerRadius="3">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock
+                    FontSize="9"
+                    FontWeight="Bold"
+                    Foreground="{DynamicResource ControlForeground}"
+                    Text="{Binding ExpandChevron}" />
+                  <TextBlock
+                    Margin="3,0,0,0"
+                    FontSize="9"
+                    FontWeight="Bold"
+                    Foreground="{DynamicResource MsgMuted}"
+                    Text="{Binding ChildrenCount}" />
+                </StackPanel>
+              </Border>
+            </ControlTemplate>
+          </Button.Template>
+        </Button>
+      </Grid>
+
+      <!-- Row 2: Status · Hours · Deadline · OT (OT cùng hàng time) -->
+      <DockPanel Margin="0,0,0,6" LastChildFill="True">
+        <!-- OT Indicator dời lên cùng hàng time -->
+        <TextBlock
+          DockPanel.Dock="Right"
+          Margin="8,0,0,0"
+          VerticalAlignment="Center"
+          FontFamily="{DynamicResource FontBase}"
+          FontSize="{DynamicResource FontSizeBase}"
+          FontWeight="SemiBold"
+          Foreground="{DynamicResource ControlForegroundIsEnable}"
+          Style="{StaticResource TextBlockEllipsis}"
+          Text="{Binding HoursOt, StringFormat='OT {0:0.##}'}"
+          ToolTip="{Binding OtTooltip}"
+          Visibility="{Binding OtTooltip, Converter={StaticResource ObjectNullToVisible}}" />
+
+        <!-- Status · Hours · Deadline -->
+        <TextBlock
+          VerticalAlignment="Center"
+          FontFamily="{DynamicResource FontBase}"
+          FontSize="{DynamicResource FontSizeBase}"
+          Foreground="{DynamicResource MsgMuted}"
+          Style="{StaticResource TextBlockEllipsis}">
+          <Run Text="{Binding StatusName, Mode=OneWay, Converter={StaticResource EmptyToDash}}" />
+          <Run Text=" · " />
+          <Run Text="{Binding HoursReport, Mode=OneWay, StringFormat=0.## h, TargetNullValue=-, FallbackValue=-}" />
+          <Run Text=" · " />
+          <Run Text="{Binding DeadlineText, Mode=OneWay}" />
+        </TextBlock>
+      </DockPanel>
+
+      <!-- Row 3: Giao nhận căn trái | Progress, Hiệu suất căn phải -->
+      <DockPanel LastChildFill="True" Margin="0,0,0,6">
+        <!-- Progress and Performance Popups (căn phải) -->
+        <StackPanel
+          DockPanel.Dock="Right"
+          Orientation="Horizontal"
+          VerticalAlignment="Center">
+          <ToggleButton
+            Margin="0,0,8,0"
+            Cursor="Hand"
+            ToolTip="{DynamicResource L.Progress}"
+            IsEnabled="{Binding EnableProgressPopup}"
+            Command="{Binding DataContext.OpenProgressCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            CommandParameter="{Binding TaskItem}"
+            Template="{StaticResource PopupProgress}" />
+          <ToggleButton
+            Cursor="Hand"
+            ToolTip="{DynamicResource L.Performance}"
+            IsEnabled="{Binding EnablePerformancePopup}"
+            Command="{Binding DataContext.OpenPerformanceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            CommandParameter="{Binding TaskItem}"
+            Template="{StaticResource PopupPerformance}" />
+        </StackPanel>
+
+        <!-- Cả 2: Người nhận (To) và Người giao (By) căn trái -->
+        <StackPanel
+          Orientation="Vertical"
+          HorizontalAlignment="Left"
+          VerticalAlignment="Center">
+          <!-- Người nhận (AssignedTo) -->
+          <DockPanel LastChildFill="True" HorizontalAlignment="Left">
+            <Border
+              DockPanel.Dock="Left"
+              Width="36"
+              Margin="0,0,6,0"
+              Padding="2,0"
+              VerticalAlignment="Center"
+              Background="{DynamicResource BaseBackground}"
+              BorderBrush="{DynamicResource ControlBorder}"
+              BorderThickness="1"
+              CornerRadius="3">
+              <TextBlock
+                Text="Nhận"
+                HorizontalAlignment="Center"
+                FontFamily="{DynamicResource FontBase}"
+                FontSize="{DynamicResource FontSizeMinimum}"
+                FontWeight="SemiBold"
+                Foreground="{DynamicResource ControlForeground}" />
+            </Border>
+            <ContentPresenter
+              Content="{Binding AssignedToUser}"
+              ContentTemplate="{StaticResource UserCard}" />
+          </DockPanel>
+
+          <!-- Người giao (AssignedBy) -->
+          <DockPanel LastChildFill="True" Margin="0,3,0,0" HorizontalAlignment="Left">
+            <Border
+              DockPanel.Dock="Left"
+              Width="36"
+              Margin="0,0,6,0"
+              Padding="2,0"
+              VerticalAlignment="Center"
+              Background="{DynamicResource BaseBackground}"
+              BorderBrush="{DynamicResource ControlBorder}"
+              BorderThickness="1"
+              CornerRadius="3">
+              <TextBlock
+                Text="Giao"
+                HorizontalAlignment="Center"
+                FontFamily="{DynamicResource FontBase}"
+                FontSize="{DynamicResource FontSizeMinimum}"
+                FontWeight="SemiBold"
+                Foreground="{DynamicResource MsgMuted}" />
+            </Border>
+            <ContentPresenter
+              Content="{Binding AssignedByUser}"
+              ContentTemplate="{StaticResource UserCard}" />
+          </DockPanel>
+        </StackPanel>
+      </DockPanel>
+
+      <!-- Row 4: Task Actions (Start, Check, Recheck, Complete, Hold, Chat, Like) -->
+      <ContentPresenter
+        Content="{Binding TaskItem}"
+        ContentTemplate="{StaticResource TaskRowActions}" />
+    </StackPanel>
+  </Border>
+</UserControl>

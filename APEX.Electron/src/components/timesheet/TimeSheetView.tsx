@@ -1,0 +1,917 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { RotateCw, Plus, Trash2, Save, Send } from 'lucide-react';
+import { useAppStore } from '@/store/useAppStore';
+import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/timesheetService';
+import { getIsoWeekInfo, getIsoWeekRange, workHours } from '@/utils/dateUtils';
+import { getTaskStatusName } from '@/utils/statusConstants';
+import { notifyService } from '@/services/notifyService';
+import { getSupabase } from '@/services/supabase';
+import { ApexAvatar, ApexHoverTooltip, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
+
+interface UIRow {
+  id: string;
+  isNew?: boolean;
+  projectId: string;
+  type: string;
+  mon: string;
+  tue: string;
+  wed: string;
+  thu: string;
+  fri: string;
+  sat: string;
+  sun: string;
+}
+
+const roundHalfHour = (h: number) => (h > 0 ? Math.ceil(h * 2) / 2 : 0);
+
+const defaultTypeForTeam = (team?: string, isApexVirtual?: boolean): string => {
+  if (isApexVirtual) return 'LEARNING';
+  const t = (team || '').toUpperCase();
+  if (t.includes('MODEL') || t.includes('PT') || t.includes('REO')) return 'DRAFTING';
+  return 'DESIGN';
+};
+
+export const TimeSheetView: React.FC = () => {
+  const { projects, users, tasks, currentUser, roles, userRoles, selectedRoleOverride, can, isAdminApp, pushToast } = useAppStore();
+
+  const initialWeek = useMemo(() => getIsoWeekInfo(new Date()), []);
+  const [selectedYear, setSelectedYear] = useState<number>(initialWeek.year);
+  const [selectedWeek, setSelectedWeek] = useState<number>(initialWeek.week);
+  const [yearInput, setYearInput] = useState<string>(String(initialWeek.year));
+  const [weekInput, setWeekInput] = useState<string>(String(initialWeek.week));
+  const [isUserMode, setIsUserMode] = useState(false);
+
+  const [typesItems, setTypesItems] = useState<TimeSheetTypeOption[]>([]);
+  const [myRows, setMyRows] = useState<UIRow[]>([]);
+  const [deletedRowIds, setDeletedRowIds] = useState<string[]>([]);
+  const [allWeekSheets, setAllWeekSheets] = useState<TimeSheetRow[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const canViewAllUsers = useMemo(() => {
+    if (can('can_setup') || isAdminApp()) return true;
+    if (selectedRoleOverride) {
+      const ov = roles.find((r) => r.id === selectedRoleOverride);
+      return !!ov && /^admin(_app)?$/i.test(ov.name);
+    }
+    const assignedRoleIds = userRoles.filter((ur) => ur.user_id === currentUser.id).map((ur) => ur.role_id);
+    const hasAdminRole = roles.some((r) => assignedRoleIds.includes(r.id) && /^admin(_app)?$/i.test(r.name));
+    return hasAdminRole || /^admin(_app)?$/i.test(currentUser.role || '');
+  }, [can, isAdminApp, selectedRoleOverride, roles, userRoles, currentUser.id, currentUser.role]);
+
+  const typesList = useMemo(
+    () =>
+      typesItems.length > 0
+        ? typesItems.map((t) => t.type)
+        : ['LEARNING', 'MTO', 'QA CHECK', 'DESIGN', 'DRAFTING'],
+    [typesItems]
+  );
+
+  const typesMap = useMemo(() => {
+    const m = new Map<string, string>();
+    typesItems.forEach((t) => {
+      m.set(t.id, t.type);
+      m.set(t.type, t.id);
+    });
+    return m;
+  }, [typesItems]);
+
+  const weekDates = useMemo(() => {
+    const { monday } = getIsoWeekRange(selectedYear, selectedWeek);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + i));
+      const label = `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]} ${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      return { date: d, label };
+    });
+  }, [selectedYear, selectedWeek]);
+
+  const trySpan = useCallback((t: (typeof tasks)[number]): { from: Date; to: Date } | null => {
+    const parseOpt = (v?: string | null) => {
+      if (!v) return null;
+      const d = new Date(v);
+      return isNaN(d.getTime()) ? null : d;
+    };
+    const sAt = parseOpt(t.startedAt);
+    const pStart = parseOpt(t.plannedStart);
+    const pEnd = parseOpt(t.plannedEnd);
+    const cAt = parseOpt(t.completedAt);
+
+    let start: Date | null = null;
+    if (sAt && pStart) start = sAt < pStart ? sAt : pStart;
+    else start = sAt || pStart || pEnd;
+
+    let end: Date | null = null;
+    if (cAt && pEnd) end = cAt > pEnd ? cAt : pEnd;
+    else end = cAt || pEnd || sAt || pStart;
+
+    if (!start || !end) return null;
+    return { from: start, to: end < start ? start : end };
+  }, []);
+
+  const calcNetHours = useCallback(
+    (
+      task: (typeof tasks)[number],
+      family: (typeof tasks),
+      dayStart: Date,
+      dayEnd: Date
+    ): { gross: number; check: number; net: number } => {
+      const span = trySpan(task);
+      if (!span) return { gross: 0, check: 0, net: 0 };
+      const clipFrom = span.from > dayStart ? span.from : dayStart;
+      const clipTo = span.to < dayEnd ? span.to : dayEnd;
+      if (clipTo <= clipFrom) return { gross: 0, check: 0, net: 0 };
+
+      const weekend = clipFrom.getDay() === 0 || clipFrom.getDay() === 6 || Boolean(task.otNote?.trim());
+      const gross = workHours(clipFrom, clipTo, weekend);
+
+      const checkChildren = family.filter((item) => item.parentId === task.id && item.checkOnly);
+      let intervals: Array<{ start: Date; end: Date }> = [{ start: clipFrom, end: clipTo }];
+      for (const child of checkChildren) {
+        const cSpan = trySpan(child);
+        if (!cSpan) continue;
+        const next: Array<{ start: Date; end: Date }> = [];
+        for (const iv of intervals) {
+          if (cSpan.to <= iv.start || cSpan.from >= iv.end) {
+            next.push(iv);
+          } else {
+            if (cSpan.from > iv.start) next.push({ start: iv.start, end: cSpan.from });
+            if (cSpan.to < iv.end) next.push({ start: cSpan.to, end: iv.end });
+          }
+        }
+        intervals = next;
+      }
+
+      const net = intervals.reduce((sum, iv) => sum + workHours(iv.start, iv.end, weekend), 0);
+      const check = Math.max(0, gross - net);
+      return { gross, check, net };
+    },
+    [trySpan]
+  );
+
+  const renderProjectTip = useCallback(
+    (projectId: string, ownerId: string, onlyOffset?: number) => {
+      const proj = projects.find((p) => p.id === projectId);
+      if (!proj) return null;
+      const title = proj.key ? `${proj.key} - ${proj.name}` : proj.name;
+      const monUtc = weekDates[0]?.date;
+      if (!monUtc) return null;
+      const weekStart = new Date(monUtc.getUTCFullYear(), monUtc.getUTCMonth(), monUtc.getUTCDate());
+      const weekEnd = new Date(weekStart.getTime() + 7 * 86400000);
+
+      const allProjWeek = tasks.filter((t) => {
+        if (t.projectId !== projectId) return false;
+        const sp = trySpan(t);
+        return sp ? sp.from < weekEnd && sp.to >= weekStart : false;
+      });
+      const ownerTasks = allProjWeek.filter((t) => t.assignedToId === ownerId);
+
+      const fmtH = (h: number) => (Math.round(h * 10) / 10).toString();
+      const fmtClock = (d: Date) =>
+        `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+      if (ownerTasks.length === 0) {
+        return (
+          <div className="text-[12px] space-y-0.5">
+            <div className="font-semibold">{title}</div>
+            <div>{onlyOffset !== undefined ? `No tasks on ${weekDates[onlyOffset]?.label || ''}` : 'No tasks this week'}</div>
+          </div>
+        );
+      }
+
+      const ownerIds = new Set(ownerTasks.map((t) => t.id));
+      const dayBlocks: React.ReactNode[] = [];
+
+      const startOffset = onlyOffset !== undefined ? onlyOffset : 0;
+      const endOffset = onlyOffset !== undefined ? onlyOffset + 1 : 7;
+
+      for (let offset = startOffset; offset < endOffset; offset++) {
+        const dUtc = weekDates[offset]?.date;
+        if (!dUtc) continue;
+        const dayStart = new Date(dUtc.getUTCFullYear(), dUtc.getUTCMonth(), dUtc.getUTCDate());
+        const dayEnd = new Date(dayStart.getTime() + 86400000);
+        const onDay = ownerTasks.filter((t) => {
+          const sp = trySpan(t);
+          return sp ? sp.from < dayEnd && sp.to >= dayStart : false;
+        });
+        if (onDay.length === 0) continue;
+
+        const netSum = onDay
+          .filter((t) => !t.parentId || !ownerIds.has(t.parentId))
+          .reduce((sum, t) => sum + calcNetHours(t, allProjWeek, dayStart, dayEnd).net, 0);
+
+        const dayIds = new Set(onDay.map((t) => t.id));
+        const roots = onDay
+          .filter((t) => !t.parentId || !dayIds.has(t.parentId))
+          .sort((a, b) => {
+            const ta = new Date(a.plannedStart || a.startedAt || 0).getTime();
+            const tb = new Date(b.plannedStart || b.startedAt || 0).getTime();
+            return ta - tb;
+          });
+
+        const renderTaskNode = (task: (typeof tasks)[number], depth: number): React.ReactNode => {
+          const pad = '\u00A0'.repeat(depth * 2);
+          const sp = trySpan(task);
+          const hrs = calcNetHours(task, allProjWeek, dayStart, dayEnd);
+          const compDate = task.completedAt ? new Date(task.completedAt) : null;
+          const isOtOnDay =
+            (task.hoursOt ?? 0) > 0 &&
+            compDate &&
+            compDate.getFullYear() === dayStart.getFullYear() &&
+            compDate.getMonth() === dayStart.getMonth() &&
+            compDate.getDate() === dayStart.getDate();
+
+          const children = onDay
+            .filter((item) => item.parentId === task.id)
+            .sort((a, b) => {
+              const ta = new Date(a.plannedStart || a.startedAt || 0).getTime();
+              const tb = new Date(b.plannedStart || b.startedAt || 0).getTime();
+              return ta - tb;
+            });
+
+          return (
+            <React.Fragment key={task.id}>
+              <div>
+                {pad}
+                {task.name?.trim() || '-'} · {getTaskStatusName(task.status)}
+              </div>
+              {sp && (
+                <div style={{ color: '#2F80C4' }}>
+                  {pad}
+                  {fmtClock(sp.from > dayStart ? sp.from : dayStart)} – {fmtClock(sp.to < dayEnd ? sp.to : dayEnd)}
+                </div>
+              )}
+              {hrs.net <= 0 && hrs.check > 0 ? (
+                <div className="font-semibold" style={{ color: '#D68910' }}>
+                  {pad}
+                  {fmtH(hrs.gross)}h · Only Check
+                </div>
+              ) : (
+                <div className="font-semibold flex flex-wrap">
+                  <span style={{ color: '#2EA05A' }}>
+                    {pad}
+                    {fmtH(hrs.net)}h
+                  </span>
+                  {hrs.check > 0 && (
+                    <span style={{ color: '#D68910' }}>
+                      {'\u00A0\u00A0− Only Check '}
+                      {fmtH(hrs.check)}h
+                    </span>
+                  )}
+                </div>
+              )}
+              {isOtOnDay && (
+                <div style={{ color: '#7B5EA7' }}>
+                  {pad}OT {fmtH(task.hoursOt || 0)}h{task.otNote?.trim() ? ` · ${task.otNote.trim()}` : ''}
+                </div>
+              )}
+              {children.map((ch) => renderTaskNode(ch, depth + 1))}
+            </React.Fragment>
+          );
+        };
+
+        dayBlocks.push(
+          <div key={offset} className="pt-1">
+            <div className="font-semibold flex flex-wrap">
+              <span>{weekDates[offset].label}</span>
+              <span style={{ color: '#2EA05A' }}>{'\u00A0\u00A0\u00A0\u00A0Net '}
+                {fmtH(netSum)}h
+              </span>
+            </div>
+            {roots.map((r) => renderTaskNode(r, 0))}
+          </div>
+        );
+      }
+
+      if (dayBlocks.length === 0) {
+        return (
+          <div className="text-[12px] space-y-0.5">
+            <div className="font-semibold">{title}</div>
+            <div>{onlyOffset !== undefined ? `No tasks on ${weekDates[onlyOffset]?.label || ''}` : 'No tasks this week'}</div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="text-[12px] leading-snug space-y-0.5">
+          <div className="font-semibold">{title}</div>
+          {dayBlocks}
+        </div>
+      );
+    },
+    [projects, weekDates, tasks, trySpan, calcNetHours]
+  );
+
+  const weekTaskProjectIds = useMemo(() => {
+    const { monday, sunday } = getIsoWeekRange(selectedYear, selectedWeek);
+    const monLocal = new Date(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate());
+    const sunLocal = new Date(sunday.getUTCFullYear(), sunday.getUTCMonth(), sunday.getUTCDate(), 23, 59, 59);
+    const ids = new Set<string>();
+    tasks
+      .filter((t) => t.assignedToId === currentUser.id)
+      .forEach((t) => {
+        const sRaw = t.startedAt || t.plannedStart || t.createdAt;
+        const eRaw = t.completedAt || t.plannedEnd || sRaw;
+        if (!sRaw || !eRaw) return;
+        const ts = new Date(sRaw);
+        const te = new Date(eRaw);
+        if (!isNaN(ts.getTime()) && !isNaN(te.getTime()) && te >= monLocal && ts <= sunLocal) {
+          ids.add(t.projectId);
+        }
+      });
+    return ids;
+  }, [tasks, currentUser.id, selectedYear, selectedWeek]);
+
+  const timesheetProjects = useMemo(() => {
+    const tsOnly = projects.filter((p) => p.layout === 'timesheet');
+    const rowProjIds = new Set(myRows.map((r) => r.projectId));
+    const weekProjs = projects.filter((p) => (weekTaskProjectIds.has(p.id) || rowProjIds.has(p.id)) && p.layout !== 'timesheet');
+    const combined = [...tsOnly, ...weekProjs].sort((a, b) => (a.key || '').localeCompare(b.key || '') || a.name.localeCompare(b.name));
+    return combined.length > 0 ? combined : projects;
+  }, [projects, weekTaskProjectIds, myRows]);
+
+  useEffect(() => {
+    timesheetService.fetchTimeSheetTypes().then(setTypesItems).catch(console.error);
+  }, []);
+
+  const loadSheets = useCallback(async () => {
+    try {
+      const sheets = await timesheetService.fetchTimeSheets(
+        selectedWeek,
+        selectedYear,
+        isUserMode ? undefined : currentUser.id,
+        typesMap
+      );
+      if (isUserMode) {
+        setAllWeekSheets(sheets);
+        return;
+      }
+      setDeletedRowIds([]);
+
+      // Saved rows
+      const savedRows: UIRow[] = sheets.map((s) => ({
+        id: s.id || `tmp-${Math.random()}`,
+        projectId: s.projectId,
+        type: s.typeName || typesMap.get(s.kind) || s.kind,
+        mon: s.mon != null ? String(s.mon) : '',
+        tue: s.tue != null ? String(s.tue) : '',
+        wed: s.wed != null ? String(s.wed) : '',
+        thu: s.thu != null ? String(s.thu) : '',
+        fri: s.fri != null ? String(s.fri) : '',
+        sat: s.sat != null ? String(s.sat) : '',
+        sun: s.sun != null ? String(s.sun) : '',
+      }));
+
+      // Merge missing overlapping week tasks + APEX virtual row with blank hours
+      const existingProjSet = new Set(savedRows.map((r) => r.projectId));
+      const extraRows: UIRow[] = [];
+      weekTaskProjectIds.forEach((pid) => {
+        if (!existingProjSet.has(pid)) {
+          existingProjSet.add(pid);
+          extraRows.push({
+            id: `tmp-${pid}`,
+            isNew: true,
+            projectId: pid,
+            type: defaultTypeForTeam(currentUser.team, false),
+            mon: '',
+            tue: '',
+            wed: '',
+            thu: '',
+            fri: '',
+            sat: '',
+            sun: '',
+          });
+        }
+      });
+
+      const apexProj = projects.find((p) => p.layout === 'timesheet' && p.key?.toUpperCase() === 'APEX');
+      if (apexProj && !existingProjSet.has(apexProj.id)) {
+        extraRows.push({
+          id: `tmp-${apexProj.id}`,
+          isNew: true,
+          projectId: apexProj.id,
+          type: 'LEARNING',
+          mon: '',
+          tue: '',
+          wed: '',
+          thu: '',
+          fri: '',
+          sat: '',
+          sun: '',
+        });
+      }
+
+      const pMap = new Map(projects.map((p) => [p.id, p]));
+      const merged = [...savedRows, ...extraRows].sort((a, b) => {
+        const pA = pMap.get(a.projectId);
+        const pB = pMap.get(b.projectId);
+        return (pA?.key || '').localeCompare(pB?.key || '') || (pA?.name || '').localeCompare(pB?.name || '') || a.type.localeCompare(b.type);
+      });
+      if (merged.length === 0) {
+        const defaultProjId = projects.find((p) => p.layout !== 'delete')?.id || '';
+        merged.push({
+          id: `tmp-blank-${Date.now()}`,
+          isNew: true,
+          projectId: defaultProjId,
+          type: defaultTypeForTeam(currentUser.team, false),
+          mon: '',
+          tue: '',
+          wed: '',
+          thu: '',
+          fri: '',
+          sat: '',
+          sun: '',
+        });
+      }
+      setMyRows(merged);
+    } catch (err) {
+      console.error('Failed to load timesheets:', err);
+    }
+  }, [selectedWeek, selectedYear, isUserMode, currentUser.id, currentUser.team, typesMap, weekTaskProjectIds, projects]);
+
+  useEffect(() => {
+    loadSheets();
+  }, [loadSheets]);
+
+  useEffect(() => {
+    const supabase = getSupabase();
+    const ch = supabase
+      .channel('ts-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, loadSheets)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheetType' }, () => {
+        timesheetService.fetchTimeSheetTypes().then(setTypesItems).catch(console.error);
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [loadSheets]);
+
+  const commitPeriod = () => {
+    const y = Math.max(2000, parseInt(yearInput, 10) || initialWeek.year);
+    const w = Math.max(1, Math.min(53, parseInt(weekInput, 10) || initialWeek.week));
+    setSelectedYear(y);
+    setSelectedWeek(w);
+    setYearInput(String(y));
+    setWeekInput(String(w));
+  };
+
+  const handleAddRow = () => {
+    const defaultProjId = timesheetProjects[0]?.id || '';
+    const usedPairs = new Set(myRows.map((r) => `${r.projectId}__${r.type}`));
+    const freeType = typesList.find((t) => !usedPairs.has(`${defaultProjId}__${t}`)) || typesList[0];
+    setMyRows((prev) => [
+      ...prev,
+      {
+        id: `tmp-${Date.now()}`,
+        isNew: true,
+        projectId: defaultProjId,
+        type: freeType,
+        mon: '',
+        tue: '',
+        wed: '',
+        thu: '',
+        fri: '',
+        sat: '',
+        sun: '',
+      },
+    ]);
+  };
+
+  const updateRowField = (id: string, field: keyof UIRow, val: string) => {
+    if (field === 'projectId') {
+      const targetProj = projects.find((p) => p.id === val);
+      const isApex = targetProj?.key?.toUpperCase() === 'APEX';
+      const suggestedType = defaultTypeForTeam(currentUser.team, isApex);
+      setMyRows((prev) => prev.map((r) => (r.id === id ? { ...r, projectId: val, type: suggestedType } : r)));
+      return;
+    }
+    if (field === 'type') {
+      const target = myRows.find((r) => r.id === id);
+      if (target && myRows.some((r) => r.id !== id && r.projectId === target.projectId && r.type === val)) {
+        pushToast('Duplicate', 'This Project + Type combination already exists.', 'error');
+        return;
+      }
+    }
+    setMyRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: val } : r)));
+  };
+
+  const handleHourBlur = (id: string, dayKey: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun') => {
+    setMyRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        const raw = r[dayKey].trim();
+        if (!raw) return r;
+        const num = parseFloat(raw);
+        if (isNaN(num) || num < 0) return { ...r, [dayKey]: '' };
+        if (num === 0) return { ...r, [dayKey]: '0' };
+        return { ...r, [dayKey]: String(roundHalfHour(Math.min(24, num))) };
+      })
+    );
+  };
+
+  const handleDeleteRow = (row: UIRow) => {
+    if (!row.isNew && !row.id.startsWith('tmp-')) {
+      setDeletedRowIds((prev) => [...prev, row.id]);
+    }
+    setMyRows((prev) => {
+      const next = prev.filter((r) => r.id !== row.id);
+      if (next.length > 0) return next;
+      const defaultProjId = timesheetProjects[0]?.id || '';
+      return [
+        {
+          id: `tmp-blank-${Date.now()}`,
+          isNew: true,
+          projectId: defaultProjId,
+          type: defaultTypeForTeam(currentUser.team, false),
+          mon: '',
+          tue: '',
+          wed: '',
+          thu: '',
+          fri: '',
+          sat: '',
+          sun: '',
+        },
+      ];
+    });
+  };
+
+  const parseHourOrNull = (s: string): number | null => {
+    if (!s.trim()) return null;
+    const n = parseFloat(s);
+    if (isNaN(n) || n < 0) return null;
+    return n === 0 ? 0 : roundHalfHour(n);
+  };
+
+  const handleSave = async (): Promise<boolean> => {
+    setIsSaving(true);
+    try {
+      for (const delId of deletedRowIds) {
+        await timesheetService.deleteTimeSheet(delId);
+      }
+      for (const r of myRows) {
+        const vals = [r.mon, r.tue, r.wed, r.thu, r.fri, r.sat, r.sun].map(parseHourOrNull);
+        const hasAnyHours = vals.some((v) => v !== null);
+        if (!hasAnyHours) {
+          if (!r.isNew && !r.id.startsWith('tmp-')) {
+            await timesheetService.deleteTimeSheet(r.id);
+          }
+          continue;
+        }
+        if (!r.projectId) {
+          pushToast('Validation', 'Every row with hours must have a Project selected.', 'error');
+          setIsSaving(false);
+          return false;
+        }
+        const kindUuid = typesMap.get(r.type) || r.type;
+        await timesheetService.upsertTimeSheet({
+          id: r.isNew || r.id.startsWith('tmp-') ? undefined : r.id,
+          userId: currentUser.id,
+          projectId: r.projectId,
+          kind: kindUuid,
+          week: selectedWeek,
+          year: selectedYear,
+          mon: vals[0],
+          tue: vals[1],
+          wed: vals[2],
+          thu: vals[3],
+          fri: vals[4],
+          sat: vals[5],
+          sun: vals[6],
+        });
+      }
+      pushToast('Saved', `Timesheet Week ${selectedWeek}/${selectedYear} saved.`, 'success');
+      await loadSheets();
+      return true;
+    } catch (err) {
+      console.error('Save timesheet failed:', err);
+      pushToast('Error', 'Could not save timesheet.', 'error');
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSendTimesheet = async () => {
+    const ok = await handleSave();
+    if (!ok) return;
+    if (currentUser.managerId) {
+      await notifyService.insertNotify({
+        send_to_id: currentUser.managerId,
+        create_by_id: currentUser.id,
+        kind: 'timesheet',
+        title: 'TimeSheet Submitted',
+        body: `${currentUser.name} submitted TimeSheet for Week ${selectedWeek}/${selectedYear}.`,
+      });
+    }
+    pushToast('Sent', 'Timesheet submitted.', 'success');
+  };
+
+  const dayTotals = useMemo(() => {
+    const keys: (keyof UIRow)[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    return keys.map((k) => myRows.reduce((acc, r) => acc + (parseFloat(String(r[k])) || 0), 0));
+  }, [myRows]);
+
+  const grandTotal = dayTotals.reduce((a, b) => a + b, 0);
+
+  // User mode grouped by Team -> User (including all non-deleted users)
+  const userModeTeams = useMemo(() => {
+    const sheetsByUser = new Map<string, TimeSheetRow[]>();
+    allWeekSheets.forEach((s) => {
+      const arr = sheetsByUser.get(s.userId) || [];
+      arr.push(s);
+      sheetsByUser.set(s.userId, arr);
+    });
+
+    const teamMap = new Map<string, { user: (typeof users)[number]; rows: TimeSheetRow[] }[]>();
+    [...users]
+      .filter((u) => u.layout !== 'delete')
+      .sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
+      .forEach((u) => {
+        const teamName = (u.team || 'OTHER').toUpperCase();
+        const arr = teamMap.get(teamName) || [];
+        arr.push({ user: u, rows: sheetsByUser.get(u.id) || [] });
+        teamMap.set(teamName, arr);
+      });
+
+    return Array.from(teamMap.entries());
+  }, [allWeekSheets, users]);
+
+  return (
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#3A3A3A] select-none text-[#1F1F1F] dark:text-gray-100">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between px-3 py-2 bg-[#F3F3F3] dark:bg-[#2A2A2A] border-b border-[#E5E5E5] dark:border-[#4E4E4E] text-[13px]">
+        <div className="flex items-center space-x-2.5">
+          <button
+            onClick={loadSheets}
+            className="apex-icon-btn"
+            title="Refresh"
+          >
+            <RotateCw size={17} />
+          </button>
+
+          {canViewAllUsers && (
+            <ApexSegmentedToggle
+              leftLabel="Of me"
+              rightLabel="User"
+              isRightActive={isUserMode}
+              onChange={setIsUserMode}
+            />
+          )}
+
+          <ApexTextBox
+            value={yearInput}
+            onChange={setYearInput}
+            hint="Year"
+            align="center"
+            onBlur={commitPeriod}
+            onKeyDown={(e) => e.key === 'Enter' && commitPeriod()}
+            className="w-[80px]"
+          />
+
+          <ApexTextBox
+            value={weekInput}
+            onChange={setWeekInput}
+            hint="Week"
+            align="center"
+            onBlur={commitPeriod}
+            onKeyDown={(e) => e.key === 'Enter' && commitPeriod()}
+            className="w-[70px]"
+          />
+
+          <span className="text-xs text-gray-500">
+            {weekDates[0]?.label.split(' ')[1]} - {weekDates[6]?.label.split(' ')[1]}/{selectedYear}
+          </span>
+        </div>
+
+        {!isUserMode && (
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={handleAddRow}
+              className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100"
+            >
+              <Plus size={14} />
+              <span>Add Row</span>
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={isSaving}
+              className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100"
+            >
+              <Save size={14} />
+              <span>{isSaving ? 'Saving...' : 'Save'}</span>
+            </button>
+            <button
+              onClick={handleSendTimesheet}
+              disabled={isSaving}
+              className="px-4 h-[30px] bg-[#1A1A1A] hover:bg-black text-white rounded-[4px] text-xs font-medium flex items-center space-x-1"
+            >
+              <Send size={13} />
+              <span>Send</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Table Content */}
+      <div className="flex-1 overflow-auto p-4">
+        {!isUserMode ? (
+          <table className="w-full text-left border-collapse text-xs border border-gray-200 dark:border-[#4E4E4E]">
+            <thead>
+              <tr className="bg-[#F7F7F7] dark:bg-[#242424] border-b border-gray-200 dark:border-[#4E4E4E] text-[11px] text-gray-600 dark:text-gray-300">
+                <th className="py-2 px-3 w-[260px]">Project</th>
+                <th className="py-2 px-3 w-[140px]">Type</th>
+                {weekDates.map((d) => (
+                  <th key={d.label} className="py-2 px-2 text-center w-[74px]">{d.label}</th>
+                ))}
+                <th className="py-2 px-2 w-[40px]" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              {myRows.map((r) => (
+                <tr key={r.id}>
+                  <td className="p-2">
+                    <ApexSelect
+                      value={r.projectId}
+                      searchable
+                      itemVariant="card"
+                      onChange={(val) => updateRowField(r.id, 'projectId', val)}
+                      options={timesheetProjects.map((p) => ({
+                        value: p.id,
+                        label: p.key ? `${p.key} - ${p.name}` : p.name,
+                      }))}
+                      renderOption={(opt) => {
+                        const p = timesheetProjects.find((x) => x.id === opt.value);
+                        return (
+                          <div className="flex items-center space-x-2 min-w-0">
+                            <ApexAvatar
+                              src={p?.image}
+                              name={p?.name}
+                              initials={p?.badge || p?.key?.slice(0, 2)}
+                              color={p?.color || '#16A34A'}
+                              size={30}
+                            />
+                            <span className="truncate">{opt.label}</span>
+                          </div>
+                        );
+                      }}
+                    />
+                  </td>
+                  <td className="p-2">
+                    <ApexSelect
+                      value={r.type}
+                      onChange={(val) => updateRowField(r.id, 'type', val)}
+                      options={typesList.map((t) => ({ value: t, label: t }))}
+                    />
+                  </td>
+                  {(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const).map((dayKey, dayIdx) => (
+                    <td key={dayKey} className="p-1.5">
+                      <ApexHoverTooltip
+                        enabled={Boolean(r.projectId)}
+                        maxWidth={420}
+                        maxHeight={340}
+                        className="block w-full"
+                        content={renderProjectTip(r.projectId, currentUser.id, dayIdx)}
+                      >
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max="24"
+                          value={r[dayKey]}
+                          onChange={(e) => updateRowField(r.id, dayKey, e.target.value)}
+                          onBlur={() => handleHourBlur(r.id, dayKey)}
+                          className="w-full h-[30px] text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded text-xs"
+                        />
+                      </ApexHoverTooltip>
+                    </td>
+                  ))}
+                  <td className="p-2 text-center">
+                    <button onClick={() => handleDeleteRow(r)} className="p-1 text-red-500 hover:bg-red-50 rounded">
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              <tr className="bg-[#FAFAFA] dark:bg-[#2A2A2A] font-bold">
+                <td className="py-2.5 px-3 text-right">Total</td>
+                <td className="py-2.5 px-3 text-blue-600 dark:text-blue-400">
+                  WeekTotal : {grandTotal.toFixed(1)}
+                </td>
+                {dayTotals.map((t, idx) => (
+                  <td key={idx} className="py-2.5 px-2 text-center">{t.toFixed(1)}</td>
+                ))}
+                <td />
+              </tr>
+            </tbody>
+          </table>
+        ) : (
+          <div className="space-y-4">
+            {userModeTeams.map(([teamName, members]) => (
+              <div key={teamName} className="border border-[#E5E5E5] dark:border-[#4E4E4E] rounded-[4px] overflow-hidden">
+                <div className="px-3 py-1.5 bg-transparent border-b border-[#E5E5E5] dark:border-[#4E4E4E] font-semibold text-[16px]">
+                  {teamName} [ {members.length} ]
+                </div>
+                <table className="w-full text-left border-collapse text-[12px]">
+                  <thead>
+                    <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E] text-[#1F1F1F] dark:text-[#F3F3F3] font-semibold h-[30px] bg-white dark:bg-[#2A2A2A]">
+                      <th className="py-1.5 px-3 w-[190px]">User</th>
+                      <th className="py-1.5 px-3">Project</th>
+                      <th className="py-1.5 px-3 w-[120px]">Type</th>
+                      {weekDates.map((d) => (
+                        <th key={d.label} className="py-1.5 px-2 text-center w-[64px]">{d.label}</th>
+                      ))}
+                      <th className="py-1.5 px-3 text-center w-[70px]">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E5E5] dark:divide-[#4E4E4E] bg-white dark:bg-[#2A2A2A]">
+                    {members.map(({ user, rows }) => {
+                      if (rows.length === 0) {
+                        return (
+                          <tr key={user.id} className="h-[40px] text-[#9A9A9A]">
+                            <td className="py-1.5 px-3">
+                              <div className="flex items-center space-x-2">
+                                <div className="relative shrink-0">
+                                  <ApexAvatar src={user.avatar} name={user.name} initials={user.initials} color={user.color} size={30} />
+                                  <span className={`absolute bottom-0 right-0 w-2 h-2 rounded-full border border-white ${user.isOnline ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+                                </div>
+                                <span className="font-medium text-[#1F1F1F] dark:text-[#F3F3F3] truncate">{user.name}</span>
+                              </div>
+                            </td>
+                            <td colSpan={9} className="py-1.5 px-3 italic">No entries</td>
+                          </tr>
+                        );
+                      }
+                      const sumDays = [0, 0, 0, 0, 0, 0, 0];
+                      rows.forEach((r) => {
+                        sumDays[0] += r.mon || 0;
+                        sumDays[1] += r.tue || 0;
+                        sumDays[2] += r.wed || 0;
+                        sumDays[3] += r.thu || 0;
+                        sumDays[4] += r.fri || 0;
+                        sumDays[5] += r.sat || 0;
+                        sumDays[6] += r.sun || 0;
+                      });
+                      const uTotal = sumDays.reduce((a, b) => a + b, 0);
+                      return (
+                        <React.Fragment key={user.id}>
+                          {rows.map((r, i) => {
+                            const p = projects.find((x) => x.id === r.projectId);
+                            const rowTotal =
+                              (r.mon || 0) + (r.tue || 0) + (r.wed || 0) + (r.thu || 0) + (r.fri || 0) + (r.sat || 0) + (r.sun || 0);
+                            return (
+                              <tr key={r.id || i} className="h-[40px]">
+                                <td className="py-1.5 px-3">
+                                  {i === 0 ? (
+                                    <div className="flex items-center space-x-2">
+                                      <div className="relative shrink-0">
+                                        <ApexAvatar src={user.avatar} name={user.name} initials={user.initials} color={user.color} size={30} />
+                                        <span className={`absolute bottom-0 right-0 w-2 h-2 rounded-full border border-white ${user.isOnline ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+                                      </div>
+                                      <span className="font-medium truncate">{user.name}</span>
+                                    </div>
+                                  ) : (
+                                    ''
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-3">
+                                  <ApexHoverTooltip
+                                    enabled={Boolean(r.projectId)}
+                                    maxWidth={520}
+                                    maxHeight={420}
+                                    className="block w-full"
+                                    content={renderProjectTip(r.projectId, user.id)}
+                                  >
+                                    <span>{p ? (p.key ? `${p.key} - ${p.name}` : p.name) : r.projectId}</span>
+                                  </ApexHoverTooltip>
+                                </td>
+                                <td className="py-1.5 px-3">{r.typeName || typesMap.get(r.kind) || r.kind}</td>
+                                <td className="py-1.5 px-2 text-center">{r.mon ?? '-'}</td>
+                                <td className="py-1.5 px-2 text-center">{r.tue ?? '-'}</td>
+                                <td className="py-1.5 px-2 text-center">{r.wed ?? '-'}</td>
+                                <td className="py-1.5 px-2 text-center">{r.thu ?? '-'}</td>
+                                <td className="py-1.5 px-2 text-center">{r.fri ?? '-'}</td>
+                                <td className="py-1.5 px-2 text-center">{r.sat ?? '-'}</td>
+                                <td className="py-1.5 px-2 text-center">{r.sun ?? '-'}</td>
+                                <td className="py-1.5 px-3 text-center font-semibold">{rowTotal.toFixed(1)}</td>
+                              </tr>
+                            );
+                          })}
+                          <tr className="bg-[#FAFAFA] dark:bg-[#2A2A2A] font-bold">
+                            <td colSpan={3} className="py-1 px-3 text-right">WeekTotal :</td>
+                            {sumDays.map((d, idx) => (
+                              <td key={idx} className="py-1 px-2 text-center">{d.toFixed(1)}</td>
+                            ))}
+                            <td className="py-1 px-3 text-center text-blue-600">{uTotal.toFixed(1)}</td>
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

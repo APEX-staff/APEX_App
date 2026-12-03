@@ -1,0 +1,21 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush
+    x:Key="DashAccent"
+    Color="#007AFF" />
+  <SolidColorBrush
+    x:Key="DashAccentDim"
+    Color="#33007AFF" />
+  <SolidColorBrush
+    x:Key="DashGold"
+    Color="#FFD60A" />
+  <SolidColorBrush
+    x:Key="DashSilver"
+    Color="#AEAEB2" />
+  <SolidColorBrush
+    x:Key="DashBronze"
+    Color="#FF9F0A" />
+  <CornerRadius
+    x:Key="DashCorner">4</CornerRadius>
+</ResourceDictionary>

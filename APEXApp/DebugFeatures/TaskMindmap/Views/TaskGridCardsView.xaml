@@ -1,0 +1,31 @@
+<UserControl
+  x:Class="APEXApp.DebugFeatures.TaskMindmap.Views.TaskGridCardsView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:controls="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.Controls"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:models="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.Models"
+  xmlns:vm="clr-namespace:APEXApp.DebugFeatures.TaskMindmap.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:TaskMindmapViewModel}"
+  mc:Ignorable="d">
+
+  <ScrollViewer
+    Background="{DynamicResource BaseBackground}"
+    HorizontalScrollBarVisibility="Disabled"
+    VerticalScrollBarVisibility="Auto"
+    Padding="16,14">
+    <ItemsControl ItemsSource="{Binding AllFilteredTasks}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="{x:Type models:MindmapTaskItem}">
+          <controls:MindmapTaskGridCard Margin="0,0,14,14" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,1139 @@
+import { create } from 'zustand';
+import { NavTab, ViewMode, TaskItem, NotificationItem, User, Project, TaskStatus } from '@/types';
+import {
+  taskService,
+  userService,
+  projectService,
+  notifyService,
+  setupService,
+  AppSettingsMap,
+  StatusColorSetting,
+  getSupabase,
+} from '@/services';
+import { sendDesktopAlert } from '@/services/desktopAlert';
+import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/utils/permissionUtils';
+import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
+import { calcTaskPerformance, overtimeHours, workHours } from '@/utils/dateUtils';
+import { leaveService } from '@/services/leaveService';
+
+export interface ToastMessage {
+  id: string;
+  title?: string;
+  body?: string;
+  message: string;
+  type?: 'success' | 'error' | 'info';
+  createdAt: number;
+}
+
+interface AppState {
+  // Navigation & Window
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+  themeName: string;
+  setThemeName: (themeName: string) => void;
+  isDarkMode: boolean;
+  toggleDarkMode: () => void;
+  borrowReviewNotify: NotificationItem | null;
+  setBorrowReviewNotify: (item: NotificationItem | null) => void;
+  language: 'en' | 'vi' | 'ja';
+  setLanguage: (lang: 'en' | 'vi' | 'ja') => void;
+  isRealtimeConnected: boolean;
+  setIsRealtimeConnected: (connected: boolean) => void;
+  isLoadingData: boolean;
+
+  // Settings, Roles & Permissions
+  roles: RoleGrant[];
+  userRoles: { user_id: string; role_id: string }[];
+  appSettings: AppSettingsMap;
+  statusColors: StatusColorSetting[];
+  operatorIsAdminApp: boolean;
+  selectedRoleOverride: string | null;
+  setSelectedRoleOverride: (roleName: string | null) => void;
+  can: (flag: PermissionFlag) => boolean;
+  isAdminApp: () => boolean;
+
+  // Global Toast & Banner & Borrow Review
+  toasts: ToastMessage[];
+  pushToast: (messageOrTitle: string, body?: string, type?: 'success' | 'error' | 'info') => void;
+  dismissToast: (id: string) => void;
+  banners: NotificationItem[];
+  dismissBanner: (id: string) => void;
+
+  // Initialization & Realtime
+  initData: () => Promise<void>;
+  subscribeRealtime: () => () => void;
+
+  // Current User & List
+  currentUser: User;
+  users: User[];
+  setCurrentUser: (user: User) => void;
+  updateUser: (id: string, updates: Partial<User>, roleIds?: string[]) => Promise<void>;
+  addUser: (user: Omit<User, 'id'>, roleIds?: string[]) => Promise<void>;
+  deleteUser: (id: string) => Promise<void>;
+  purgeUser: (id: string) => Promise<void>;
+
+  // Tasks & Filtering
+  tasks: TaskItem[];
+  viewMode: ViewMode;
+  setViewMode: (mode: ViewMode) => void;
+  cycleViewMode: () => void;
+  activeChatTaskId: string | null;
+  setActiveChatTaskId: (taskId: string | null) => void;
+  activeMessageRoomId: string | null;
+  setActiveMessageRoomId: (roomId: string | null) => void;
+
+  // Filter bar states matching WPF TaskFilterBar
+  searchTerm: string;
+  setSearchTerm: (term: string) => void;
+  selectedProjectId: string;
+  setSelectedProjectId: (projectId: string) => void;
+  selectedStatus: number | null;
+  setSelectedStatus: (status: number | null) => void;
+  selectedStatuses: number[];
+  setSelectedStatuses: (statuses: number[]) => void;
+  isAssignedToMe: boolean;
+  setIsAssignedToMe: (toMe: boolean) => void;
+  filterToday: boolean;
+  setFilterToday: (today: boolean) => void;
+  filterWeek: string;
+  setFilterWeek: (week: string) => void;
+  filterMonth: string;
+  setFilterMonth: (month: string) => void;
+  filterYear: string;
+  setFilterYear: (year: string) => void;
+
+  // Task actions
+  addTask: (task: Partial<TaskItem>) => Promise<string | null>;
+  updateTaskStatus: (taskId: string, status: TaskStatus, comment?: string) => Promise<void>;
+  toggleTaskLike: (taskId: string, kind?: string) => Promise<void>;
+  toggleTaskHold: (taskId: string) => Promise<void>;
+  markTaskRead: (taskId: string, kind: 'chat' | 'file') => void;
+  deleteTask: (taskId: string) => Promise<void>;
+
+  // Notifications & Leave Badge
+  notifications: NotificationItem[];
+  unreadNotifyCount: number;
+  pendingLeaveReviewCount: number;
+  refreshPendingLeaveCount: () => Promise<void>;
+  markAllNotificationsAsRead: () => Promise<void>;
+  markNotificationAsRead: (id: string) => Promise<void>;
+  refreshNotifications: () => Promise<void>;
+  openNotification: (item: NotificationItem) => Promise<void>;
+
+  // Projects
+  projects: Project[];
+  addProject: (project: Partial<Project>, memberIds?: string[]) => Promise<void>;
+  updateProject: (id: string, updates: Partial<Project>, memberIds?: string[]) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  purgeProject: (id: string) => Promise<void>;
+}
+
+const DEFAULT_USER: User = {
+  id: '',
+  name: 'Loading...',
+  email: '',
+  role: 'User',
+  team: '-',
+  position: '-',
+  initials: 'AP',
+  color: '#16A34A',
+  projectCount: 0,
+  projectIds: [],
+  isOnline: true,
+};
+
+function formatProjectGroupTitle(p: Project): string {
+  const revit = (p.revitVersion || p.year || '').trim();
+  const key = (p.key || '').trim();
+  const name = (p.name || '').trim();
+  const base = key && !name.toUpperCase().startsWith(key.toUpperCase()) ? `${key} - ${name}` : name || key;
+  if (revit && revit !== '-' && !base.startsWith(`R${revit}`)) {
+    return `R${revit} - ${base}`;
+  }
+  return base || 'General Project';
+}
+
+function hydrateTasks(rawTasks: TaskItem[], projects: Project[], users: User[]): TaskItem[] {
+  const pMap = new Map(projects.map((p) => [p.id, p]));
+  const uMap = new Map(users.map((u) => [u.id, u]));
+
+  return rawTasks.map((t) => {
+    const proj = pMap.get(t.projectId);
+    const assignedUser = t.assignedToId ? uMap.get(t.assignedToId) : undefined;
+    const assignedByUser = t.assignedById ? uMap.get(t.assignedById) : undefined;
+
+    return {
+      ...t,
+      projectName: proj ? formatProjectGroupTitle(proj) : t.projectName || 'General Project',
+      projectKey: proj ? proj.key : t.projectKey || 'APEX',
+      assignedToName: assignedUser ? assignedUser.name : t.assignedToName || '-',
+      assignedToInitials: assignedUser ? assignedUser.initials : '--',
+      assignedToAvatar: assignedUser?.avatar,
+      assignedToColor: assignedUser ? assignedUser.color : '#1E3A8A',
+      assignedByName: assignedByUser ? assignedByUser.name : t.assignedByName || '-',
+      assignedByAvatar: assignedByUser?.avatar,
+    };
+  });
+}
+
+let activeRealtimeCleanup: (() => void) | null = null;
+let hasInitializedUser = false;
+
+export const useAppStore = create<AppState>((set, get) => ({
+  activeTab: 'Task',
+  setActiveTab: (tab) => {
+    let normalized = tab;
+    if (tab === 'tasks') normalized = 'Task';
+    if (tab === 'dashboard') normalized = 'Dashboard';
+    if (tab === 'messages') normalized = 'Message';
+    if (tab === 'notifications') normalized = 'Notify';
+    if (tab === 'timesheet') normalized = 'TimeSheet';
+    if (tab === 'leave') normalized = 'Leave';
+    if (tab === 'settings') normalized = 'Setup';
+    set({ activeTab: normalized });
+  },
+  themeName: (typeof window !== 'undefined' && localStorage.getItem('apex_theme')) || 'Light',
+  setThemeName: (themeName) => {
+    const isDark = themeName === 'Dark' || themeName === 'Winter Dark';
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('apex_theme', themeName);
+    }
+    set({ themeName, isDarkMode: isDark });
+  },
+  isDarkMode:
+    typeof window !== 'undefined' &&
+    (localStorage.getItem('apex_theme') === 'Dark' || localStorage.getItem('apex_theme') === 'Winter Dark'),
+  toggleDarkMode: () =>
+    set((state) => {
+      const next = !state.isDarkMode;
+      const nextName = next ? 'Dark' : 'Light';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('apex_theme', nextName);
+      }
+      return { isDarkMode: next, themeName: nextName };
+    }),
+  borrowReviewNotify: null,
+  setBorrowReviewNotify: (item) => set({ borrowReviewNotify: item }),
+  language:
+    (typeof window !== 'undefined' &&
+      (localStorage.getItem('apex_lang') as 'en' | 'vi' | 'ja')) ||
+    'en',
+  setLanguage: (language) => {
+    if (typeof window !== 'undefined') localStorage.setItem('apex_lang', language);
+    set({ language });
+  },
+  isRealtimeConnected: false,
+  setIsRealtimeConnected: (connected) => set({ isRealtimeConnected: connected }),
+  isLoadingData: false,
+
+  roles: [],
+  userRoles: [],
+  appSettings: {
+    mail: false,
+    nas: false,
+    nas_path: '',
+    email_domain: '@apexscengineering.com',
+    leave_approver_rank: 4,
+    leave_cc_rank: 3,
+  },
+  statusColors: [],
+  operatorIsAdminApp: false,
+  selectedRoleOverride: null,
+  setSelectedRoleOverride: (roleName) => set({ selectedRoleOverride: roleName }),
+  can: (flag) => {
+    const { currentUser, roles, userRoles, selectedRoleOverride } = get();
+    const effectiveUserRoles = selectedRoleOverride
+      ? roles.filter((r) => r.name === selectedRoleOverride).map((r) => ({ user_id: currentUser.id, role_id: r.id }))
+      : userRoles;
+    return hasPermission(currentUser.id, selectedRoleOverride || currentUser.role, roles, effectiveUserRoles, flag);
+  },
+  isAdminApp: () => {
+    const { currentUser, roles, userRoles, selectedRoleOverride } = get();
+    const effectiveUserRoles = selectedRoleOverride
+      ? roles.filter((r) => r.name === selectedRoleOverride).map((r) => ({ user_id: currentUser.id, role_id: r.id }))
+      : userRoles;
+    return isAdminAppRole(currentUser.id, selectedRoleOverride || currentUser.role, roles, effectiveUserRoles);
+  },
+
+  toasts: [],
+  pushToast: (messageOrTitle, body, type = 'info') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const toast: ToastMessage = {
+      id,
+      title: body ? messageOrTitle : undefined,
+      body,
+      message: body ? `${messageOrTitle}: ${body}` : messageOrTitle,
+      type,
+      createdAt: Date.now(),
+    };
+    set((s) => ({ toasts: [...s.toasts.slice(-3), toast] }));
+    setTimeout(() => {
+      get().dismissToast(id);
+    }, 6000);
+  },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  banners: [],
+  dismissBanner: (id) => set((s) => ({ banners: s.banners.filter((b) => b.id !== id) })),
+
+  currentUser: DEFAULT_USER,
+  users: [],
+  setCurrentUser: (user) => {
+    set({ currentUser: user });
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('apex_current_user_id', user.id);
+    }
+    get().refreshNotifications();
+  },
+
+  updateUser: async (id, updates, roleIds) => {
+    set((state) => ({
+      users: state.users.map((u) => (u.id === id ? { ...u, ...updates } : u)),
+      currentUser: state.currentUser.id === id ? { ...state.currentUser, ...updates } : state.currentUser,
+    }));
+    try {
+      await userService.updateUser(
+        id,
+        {
+          name: updates.name,
+          email: updates.email,
+          team: updates.team,
+          team_id: updates.teamId,
+          manager_id: updates.managerId,
+          position: updates.position,
+          user_role: updates.role,
+          image: updates.avatar,
+          update_by_id: get().currentUser.id || undefined,
+        },
+        updates.projectIds
+      );
+      if (roleIds) {
+        await setupService.replaceUserRoles(id, roleIds);
+        set((state) => ({
+          userRoles: [
+            ...state.userRoles.filter((ur) => ur.user_id !== id),
+            ...roleIds.map((role_id) => ({ user_id: id, role_id })),
+          ],
+        }));
+      }
+      get().pushToast('User updated');
+    } catch (err) {
+      console.error('Failed to sync updateUser to Supabase:', err);
+      get().pushToast('Failed to update user');
+    }
+  },
+
+  addUser: async (userData, roleIds) => {
+    try {
+      const newId = await userService.createUser(
+        {
+          name: userData.name,
+          email: userData.email,
+          team: userData.team,
+          team_id: userData.teamId,
+          manager_id: userData.managerId,
+          position: userData.position,
+          user_role: userData.role,
+          image: userData.avatar,
+          create_by_id: get().currentUser.id || undefined,
+        },
+        userData.projectIds
+      );
+      if (roleIds && roleIds.length > 0) {
+        await setupService.replaceUserRoles(newId, roleIds);
+      }
+      const newUser: User = {
+        ...userData,
+        id: newId,
+        initials: userData.name.slice(0, 2).toUpperCase(),
+        color: '#16A34A',
+        createdAt: new Date().toISOString().split('T')[0],
+      };
+      set((state) => ({
+        users: [...state.users, newUser],
+        userRoles: roleIds
+          ? [...state.userRoles, ...roleIds.map((role_id) => ({ user_id: newId, role_id }))]
+          : state.userRoles,
+      }));
+      get().pushToast('User added');
+    } catch (err) {
+      console.error('Failed to add user to Supabase:', err);
+      get().pushToast('Failed to add user');
+    }
+  },
+
+  deleteUser: async (id) => {
+    const seeDel = get().can('see_deleted');
+    set((state) => ({
+      users: seeDel
+        ? state.users.map((u) => (u.id === id ? { ...u, layout: 'delete' } : u))
+        : state.users.filter((u) => u.id !== id),
+    }));
+    try {
+      await userService.updateUser(id, {
+        layout: 'delete',
+        update_by_id: get().currentUser.id || undefined,
+      });
+      get().pushToast('User deleted');
+    } catch (err) {
+      console.error('Failed to delete user:', err);
+    }
+  },
+
+  purgeUser: async (id) => {
+    set((state) => ({ users: state.users.filter((u) => u.id !== id) }));
+    try {
+      await userService.purgeUser(id);
+      get().pushToast('User permanently deleted');
+    } catch (err) {
+      console.error('Failed to purge user:', err);
+    }
+  },
+
+  tasks: [],
+  viewMode: 'table',
+  setViewMode: (mode) => set({ viewMode: mode }),
+  cycleViewMode: () => {
+    const current = get().viewMode;
+    const next: ViewMode = current === 'table' ? 'grid' : current === 'grid' ? 'mindmap' : 'table';
+    set({ viewMode: next });
+  },
+  activeChatTaskId: null,
+  setActiveChatTaskId: (taskId) => set({ activeChatTaskId: taskId }),
+  activeMessageRoomId: null,
+  setActiveMessageRoomId: (roomId) => set({ activeMessageRoomId: roomId }),
+
+  searchTerm: '',
+  setSearchTerm: (term) => set({ searchTerm: term }),
+  selectedProjectId: 'all',
+  setSelectedProjectId: (projectId) => set({ selectedProjectId: projectId }),
+  selectedStatus: null,
+  setSelectedStatus: (status) => set({ selectedStatus: status }),
+  selectedStatuses: [1, 2, 3, 4, 5], // Default: hide Complete (0), show New..Hold (1..5)
+  setSelectedStatuses: (selectedStatuses) => set({ selectedStatuses }),
+  isAssignedToMe: true,
+  setIsAssignedToMe: (toMe) => set({ isAssignedToMe: toMe }),
+  filterToday: false,
+  setFilterToday: (today) => set({ filterToday: today }),
+  filterWeek: '',
+  setFilterWeek: (week) => set({ filterWeek: week }),
+  filterMonth: String(new Date().getMonth() + 1),
+  setFilterMonth: (month) => set({ filterMonth: month }),
+  filterYear: String(new Date().getFullYear()),
+  setFilterYear: (year) => set({ filterYear: year }),
+
+  addTask: async (taskData) => {
+    const { currentUser } = get();
+    try {
+      const newTaskId = await taskService.createTask({
+        name: taskData.name,
+        detail: taskData.detail,
+        project_id: taskData.projectId,
+        assigned_to_id: taskData.assignedToId || currentUser.id,
+        assigned_by_id: taskData.assignedById || currentUser.id,
+        create_by_id: currentUser.id || undefined,
+        update_by_id: currentUser.id || undefined,
+        check_only: Boolean(taskData.checkOnly),
+        hours_planned: taskData.hoursPlanned ?? taskData.hoursReport ?? 0,
+        hours_ot: taskData.hoursOt ?? 0,
+        ot_note: taskData.otNote || undefined,
+        folder: taskData.folder || undefined,
+        area: taskData.area,
+        parent_id: taskData.parentId || undefined,
+        planned_start: taskData.plannedStart,
+        planned_end: taskData.plannedEnd,
+        borrow_info: taskData.borrowInfo || undefined,
+      });
+
+      const rawTask: TaskItem = {
+        id: newTaskId,
+        name: taskData.name || 'New Task',
+        detail: taskData.detail || '',
+        projectId: taskData.projectId || '',
+        projectName: '',
+        projectKey: '',
+        parentId: taskData.parentId || null,
+        checkOnly: Boolean(taskData.checkOnly),
+        status: TASK_STATUS.NEW,
+        statusName: getTaskStatusName(TASK_STATUS.NEW),
+        assignedToId: taskData.assignedToId || currentUser.id,
+        assignedToName: '',
+        assignedById: taskData.assignedById || currentUser.id,
+        assignedByName: currentUser.name,
+        deadlineText: taskData.deadlineText || '',
+        plannedStart: taskData.plannedStart,
+        plannedEnd: taskData.plannedEnd,
+        hoursPlanned: taskData.hoursPlanned ?? 0,
+        hoursReport: taskData.hoursPlanned ?? 0,
+        hoursOt: taskData.hoursOt ?? 0,
+        otNote: taskData.otNote,
+        folder: taskData.folder,
+        area: taskData.area,
+        progress: 0,
+        performance: 0,
+        fileCount: 0,
+        chatCount: 0,
+        hasLike: false,
+        isHeld: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      const hydrated = hydrateTasks([rawTask], get().projects, get().users)[0];
+      set((state) => ({ tasks: [hydrated, ...state.tasks] }));
+
+      if (rawTask.assignedToId && rawTask.assignedToId !== currentUser.id) {
+        notifyService
+          .insertNotify({
+            send_to_id: rawTask.assignedToId,
+            create_by_id: currentUser.id,
+            kind: 'assign',
+            title: `${currentUser.name} assigned a task`,
+            body: `[${hydrated.projectKey}] ${hydrated.name}`,
+            task_id: newTaskId,
+          })
+          .catch(() => {});
+      }
+
+      get().pushToast('Task created');
+      return newTaskId;
+    } catch (err) {
+      console.error('Failed to create task on Supabase:', err);
+      get().pushToast('Failed to create task');
+      return null;
+    }
+  },
+
+  updateTaskStatus: async (taskId, status, comment) => {
+    const { currentUser, tasks } = get();
+    const target = tasks.find((t) => t.id === taskId);
+    if (!target) return;
+
+    const norm = normalizeTaskStatus(status);
+    const statusName = getTaskStatusName(norm);
+    const nowIso = new Date().toISOString();
+
+    const childIds = new Set<string>();
+    if (norm === TASK_STATUS.COMPLETE) {
+      const queue = [taskId];
+      while (queue.length > 0) {
+        const curId = queue.shift()!;
+        tasks.forEach((c) => {
+          if (c.parentId === curId && !childIds.has(c.id)) {
+            childIds.add(c.id);
+            queue.push(c.id);
+          }
+        });
+      }
+    }
+
+    set({
+      tasks: tasks.map((t) => {
+        if (t.id !== taskId && !childIds.has(t.id)) return t;
+        const isComp = norm === TASK_STATUS.COMPLETE;
+        const startRef = t.startedAt || t.plannedStart || t.createdAt || nowIso;
+        const hrsComp = isComp ? workHours(startRef, nowIso) : t.hoursComplete;
+        const hrsOt = isComp ? overtimeHours(startRef, nowIso) : t.hoursOt;
+        const perf = isComp ? calcTaskPerformance(t.plannedStart, t.plannedEnd, startRef, nowIso, t.holdHoursTotal || 0) : t.performance;
+        return {
+          ...t,
+          status: norm,
+          statusName,
+          isHeld: norm === TASK_STATUS.HOLD,
+          progress: isComp ? 100 : t.progress,
+          completedAt: isComp ? nowIso : t.completedAt,
+          hoursComplete: hrsComp,
+          hoursReport: isComp ? Math.max(0, (hrsComp || 0) - (t.holdHoursTotal || 0)) : t.hoursReport,
+          hoursOt: hrsOt,
+          performance: perf,
+          reviewComment: comment !== undefined ? comment : t.reviewComment,
+          hasLike: false,
+        };
+      }),
+    });
+
+    try {
+      await taskService.updateTaskStatus(target, norm, currentUser.id, comment);
+      for (const cid of childIds) {
+        const child = tasks.find((c) => c.id === cid);
+        if (child) await taskService.updateTaskStatus(child, norm, currentUser.id, comment);
+      }
+    } catch (err) {
+      console.error('Failed to update task status on Supabase:', err);
+      get().pushToast('Failed to update task status');
+    }
+  },
+
+  markTaskRead: (taskId, kind) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) =>
+        t.id === taskId ? (kind === 'chat' ? { ...t, chatCount: 0 } : { ...t, fileCount: 0 }) : t
+      ),
+    }));
+  },
+
+  toggleTaskLike: async (taskId, kind = 'like') => {
+    const { currentUser, tasks } = get();
+    const target = tasks.find((t) => t.id === taskId);
+    if (!target) return;
+
+    const removing = Boolean(target.hasLike) && kind === 'like';
+    set({
+      tasks: tasks.map((t) => (t.id === taskId ? { ...t, hasLike: !removing } : t)),
+    });
+
+    try {
+      await taskService.setTaskReaction(taskId, currentUser.id, removing ? null : kind);
+      if (!removing && target.assignedToId && target.assignedToId !== currentUser.id) {
+        await notifyService.insertNotify({
+          send_to_id: target.assignedToId,
+          create_by_id: currentUser.id,
+          kind: 'like',
+          title: `${currentUser.name} liked ${target.name}`,
+          body: target.name,
+          task_id: taskId,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to toggle task reaction on Supabase:', err);
+    }
+  },
+
+  toggleTaskHold: async (taskId) => {
+    const { currentUser, tasks } = get();
+    const target = tasks.find((t) => t.id === taskId);
+    if (!target) return;
+
+    try {
+      const nextStatus = await taskService.toggleTaskHold(target, currentUser.id);
+      set({
+        tasks: get().tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                status: nextStatus,
+                statusName: getTaskStatusName(nextStatus),
+                isHeld: nextStatus === TASK_STATUS.HOLD,
+              }
+            : t
+        ),
+      });
+    } catch (err) {
+      console.error('Failed to toggle task hold on Supabase:', err);
+      get().pushToast('Failed to toggle hold');
+    }
+  },
+
+  deleteTask: async (taskId) => {
+    const { tasks } = get();
+    // Collect subtree leaves-first matching TaskViewModel.ConfirmDeleteAsync
+    const toDelete: string[] = [];
+    const collect = (id: string) => {
+      tasks.filter((t) => t.parentId === id).forEach((c) => collect(c.id));
+      toDelete.push(id);
+    };
+    collect(taskId);
+
+    const deleteSet = new Set(toDelete);
+    set({ tasks: tasks.filter((t) => !deleteSet.has(t.id)) });
+    try {
+      await taskService.deleteTaskTree(toDelete);
+      get().pushToast('Task deleted');
+    } catch (err) {
+      console.error('Failed to delete task on Supabase:', err);
+      get().pushToast('Failed to delete task');
+    }
+  },
+
+  notifications: [],
+  unreadNotifyCount: 0,
+  markAllNotificationsAsRead: async () => {
+    const { currentUser, notifications } = get();
+    set({
+      notifications: notifications.map((n) => ({ ...n, isRead: true })),
+      unreadNotifyCount: 0,
+    });
+    try {
+      await notifyService.markAllAsRead(currentUser.id);
+    } catch (err) {
+      console.error('Failed to mark all notifications read:', err);
+    }
+  },
+
+  markNotificationAsRead: async (id) => {
+    const { notifications, currentUser } = get();
+    const target = notifications.find((n) => n.id === id);
+    const updated = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    set({
+      notifications: updated,
+      unreadNotifyCount: updated.filter((n) => !n.isRead).length,
+    });
+    try {
+      await notifyService.markAsRead(id);
+      if (
+        target &&
+        !target.isRead &&
+        target.createById &&
+        target.createById !== currentUser.id &&
+        target.kind !== 'received'
+      ) {
+        notifyService
+          .insertNotify({
+            send_to_id: target.createById,
+            create_by_id: currentUser.id,
+            kind: 'received',
+            title: `${currentUser.name} received`,
+            body: target.title,
+            task_id: target.taskId,
+            room_id: target.roomId,
+          })
+          .catch(() => {});
+      }
+    } catch (err) {
+      console.error('Failed to mark notification read:', err);
+    }
+  },
+
+  refreshNotifications: async () => {
+    const { currentUser, users } = get();
+    if (!currentUser.id) return;
+    try {
+      const items = await notifyService.fetchNotifications(currentUser.id);
+      const uMap = new Map(users.map((u) => [u.id, u.name]));
+      const enriched = items.map((n) => ({
+        ...n,
+        fromName: n.createById ? uMap.get(n.createById) || 'System' : 'System',
+      }));
+    const unread = enriched.filter((n) => !n.isRead).length;
+    set({
+      notifications: enriched,
+      unreadNotifyCount: unread,
+    });
+    if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+      window.electronAPI.setBadge(unread);
+    }
+  } catch (err) {
+    console.error('Failed to fetch notifications from Supabase:', err);
+  }
+},
+
+pendingLeaveReviewCount: 0,
+refreshPendingLeaveCount: async () => {
+  const { currentUser } = get();
+  if (!currentUser.id) return;
+  try {
+    const leaves = await leaveService.fetchLeavesForUser(currentUser.id);
+    const pending = leaves.filter((l) => l.status === 'pending' && l.approverId === currentUser.id).length;
+    set({ pendingLeaveReviewCount: pending });
+  } catch {
+    // ignore
+  }
+},
+
+openNotification: async (item) => {
+  await get().markNotificationAsRead(item.id);
+  get().dismissBanner(item.id);
+
+  const k = (item.kind || '').toLowerCase();
+  const titleLower = (item.title || '').toLowerCase();
+  const bodyLower = (item.body || '').toLowerCase();
+  if (k === 'leave') {
+    set({ activeTab: 'Leave' });
+  } else if (k === 'timesheet' || titleLower.includes('timesheet') || bodyLower.includes('timesheet')) {
+    set({ activeTab: 'TimeSheet' });
+  } else if (item.roomId) {
+    set({ activeTab: 'Message', activeMessageRoomId: item.roomId });
+  } else if (item.taskId) {
+    set({ activeTab: 'Task', activeChatTaskId: item.taskId });
+  }
+},
+
+  projects: [],
+  addProject: async (projectData, memberIds) => {
+    try {
+      const newId = await projectService.createProject(
+        {
+          name: projectData.name,
+          key: projectData.key,
+          number: projectData.number || projectData.code || '',
+          color: projectData.color,
+          revit_version: projectData.revitVersion || projectData.year || '',
+          description: projectData.description,
+          image: projectData.image,
+          layout: projectData.layout,
+          create_by_id: get().currentUser.id || undefined,
+        },
+        memberIds
+      );
+      const newProj: Project = {
+        id: newId,
+        name: projectData.name || 'New Project',
+        key: projectData.key || 'PROJ',
+        number: projectData.number || '',
+        code: projectData.number || '',
+        color: projectData.color || '#3B82F6',
+        badge: (projectData.key || 'PR').slice(0, 2).toUpperCase(),
+        revitVersion: projectData.revitVersion || projectData.year || '-',
+        year: projectData.revitVersion || projectData.year || '-',
+        createdAt: new Date().toISOString().split('T')[0],
+        memberCount: memberIds ? memberIds.length : 0,
+        memberIds: memberIds || [],
+        taskCount: 0,
+      };
+      set((state) => ({ projects: [...state.projects, newProj] }));
+      get().pushToast('Project added');
+    } catch (err) {
+      console.error('Failed to add project on Supabase:', err);
+      get().pushToast('Failed to add project');
+    }
+  },
+
+  updateProject: async (id, updates, memberIds) => {
+    set((state) => ({
+      projects: state.projects.map((p) => (p.id === id ? { ...p, ...updates } : p)),
+    }));
+    try {
+      await projectService.updateProject(
+        id,
+        {
+          name: updates.name,
+          key: updates.key,
+          number: updates.number ?? updates.code,
+          color: updates.color,
+          revit_version: updates.revitVersion ?? updates.year,
+          description: updates.description,
+          image: updates.image,
+          update_by_id: get().currentUser.id || undefined,
+        },
+        memberIds
+      );
+      get().pushToast('Project updated');
+    } catch (err) {
+      console.error('Failed to update project on Supabase:', err);
+      get().pushToast('Failed to update project');
+    }
+  },
+
+  deleteProject: async (id) => {
+    const seeDel = get().can('see_deleted');
+    set((state) => ({
+      projects: seeDel
+        ? state.projects.map((p) => (p.id === id ? { ...p, layout: 'delete' } : p))
+        : state.projects.filter((p) => p.id !== id),
+    }));
+    try {
+      await projectService.updateProject(id, {
+        layout: 'delete',
+        update_by_id: get().currentUser.id || undefined,
+      });
+      get().pushToast('Project deleted');
+    } catch (err) {
+      console.error('Failed to delete project:', err);
+    }
+  },
+
+  purgeProject: async (id) => {
+    set((state) => ({ projects: state.projects.filter((p) => p.id !== id) }));
+    try {
+      await projectService.purgeProject(id);
+      get().pushToast('Project permanently deleted');
+    } catch (err) {
+      console.error('Failed to purge project:', err);
+    }
+  },
+
+  initData: async () => {
+    set({ isLoadingData: true });
+    try {
+      const [users, projects, roles, userRoles, appSettings, statusColors] = await Promise.all([
+        userService.fetchUsers().catch(() => []),
+        projectService.fetchProjects().catch(() => []),
+        setupService.fetchRoles().catch(() => []),
+        setupService.fetchUserRoles().catch(() => []),
+        setupService.fetchAppSettings().catch(() => get().appSettings),
+        setupService.fetchStatusColors().catch(() => []),
+      ]);
+
+      // Resolve currentUser matching UserViewModel.cs:695-705 (OutlookEmail first, then savedId)
+      let current = get().currentUser;
+      if (!hasInitializedUser || !current.id || !users.some((u) => u.id === current.id)) {
+        hasInitializedUser = true;
+        let matched: User | undefined;
+
+        if (typeof window !== 'undefined' && window.electronAPI?.getSystemUser) {
+          try {
+            const sysUser = await window.electronAPI.getSystemUser();
+            if (sysUser) {
+              const lower = sysUser.toLowerCase().trim();
+              const activeUsers = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete');
+              matched =
+                activeUsers.find((u) => u.email.toLowerCase() === lower) ||
+                activeUsers.find((u) => u.email.toLowerCase().startsWith(lower.split('@')[0] + '@')) ||
+                activeUsers.find((u) => u.name.toLowerCase().includes(lower.split('.')[0]));
+              if (!matched && lower.includes('@')) {
+                get().pushToast('Account', `No APEX user for ${sysUser}`, 'info');
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        if (!matched) {
+          const savedId =
+            typeof window !== 'undefined' ? localStorage.getItem('apex_current_user_id') : null;
+          matched = savedId ? users.find((u) => u.id === savedId) : undefined;
+        }
+
+        current =
+          matched ||
+          users.find((u) => u.name.toLowerCase().includes('nhan nguyen')) ||
+          users[0] ||
+          DEFAULT_USER;
+      } else {
+        current = users.find((u) => u.id === current.id) || current;
+      }
+
+      const operatorIsAdminApp =
+        get().operatorIsAdminApp ||
+        isAdminAppRole(current.id, current.role, roles, userRoles) ||
+        current.email.toLowerCase() === 'khanh.nguyen@rincovitch.com.au' ||
+        current.name.toLowerCase().includes('khanh');
+
+      const seeDeleted = hasPermission(current.id, current.role, roles, userRoles, 'see_deleted');
+      const [allUsers, allProjects, rawTasks] = await Promise.all([
+        seeDeleted ? userService.fetchUsers(true).catch(() => users) : Promise.resolve(users),
+        seeDeleted ? projectService.fetchProjects(true).catch(() => projects) : Promise.resolve(projects),
+        taskService.fetchTasks(seeDeleted).catch(() => []),
+      ]);
+      const taskIds = rawTasks.map((t) => t.id);
+      const [meta, holdsMap] = await Promise.all([
+        taskService.fetchTaskMeta(taskIds, current.id).catch(() => ({
+          fileCounts: {} as Record<string, number>,
+          chatCounts: {} as Record<string, number>,
+          likedTaskIds: new Set<string>(),
+          reactionKinds: {} as Record<string, string>,
+        })),
+        taskService.fetchTaskHolds(taskIds).catch(() => ({} as Record<string, number>)),
+      ]);
+
+      const hydrated = hydrateTasks(rawTasks, allProjects, allUsers).map((t) => {
+        const holdHrs = holdsMap[t.id] || 0;
+        const isComplete = t.status === TASK_STATUS.COMPLETE;
+        const perf = isComplete
+          ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
+          : 0;
+        return {
+          ...t,
+          holdHoursTotal: holdHrs,
+          performance: perf,
+          hoursReport: isComplete ? Math.max(0, (t.hoursComplete ?? 0) - holdHrs) : t.hoursPlanned ?? 0,
+          fileCount: meta.fileCounts[t.id] ?? 0,
+          chatCount: meta.chatCounts[t.id] ?? 0,
+          hasLike: meta.likedTaskIds.has(t.id),
+        };
+      });
+
+      const notifs = current.id
+        ? await notifyService.fetchNotifications(current.id).catch(() => [])
+        : [];
+      const uMap = new Map(allUsers.map((u) => [u.id, u.name]));
+      const enrichedNotifs = notifs.map((n) => ({
+        ...n,
+        fromName: n.createById ? uMap.get(n.createById) || 'System' : 'System',
+      }));
+      const unreadCount = enrichedNotifs.filter((n) => !n.isRead).length;
+
+      set({
+        users: allUsers,
+        projects: allProjects,
+        roles,
+        userRoles,
+        appSettings,
+        statusColors,
+        currentUser: current,
+        operatorIsAdminApp,
+        tasks: hydrated,
+        notifications: enrichedNotifs,
+        unreadNotifyCount: unreadCount,
+        isLoadingData: false,
+      });
+
+      if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+        window.electronAPI.setBadge(unreadCount);
+      }
+      get().refreshPendingLeaveCount();
+
+      // Tear down previous Realtime channel before re-subscribing
+      if (activeRealtimeCleanup) {
+        activeRealtimeCleanup();
+        activeRealtimeCleanup = null;
+      }
+      activeRealtimeCleanup = get().subscribeRealtime();
+    } catch (err) {
+      console.error('Error during initData:', err);
+      set({ isLoadingData: false });
+    }
+  },
+
+  subscribeRealtime: () => {
+    const supabase = getSupabase();
+    const { currentUser } = get();
+
+    const refetchTasksWithMeta = async () => {
+      try {
+        const rawTasks = await taskService.fetchTasks(get().can('see_deleted'));
+        const taskIds = rawTasks.map((t) => t.id);
+        const [meta, holdsMap] = await Promise.all([
+          taskService.fetchTaskMeta(taskIds, get().currentUser.id),
+          taskService.fetchTaskHolds(taskIds),
+        ]);
+        const hydrated = hydrateTasks(rawTasks, get().projects, get().users).map((t) => {
+          const holdHrs = holdsMap[t.id] || 0;
+          const isComplete = t.status === TASK_STATUS.COMPLETE;
+          return {
+            ...t,
+            holdHoursTotal: holdHrs,
+            performance: isComplete
+              ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
+              : 0,
+            hoursReport: isComplete ? Math.max(0, (t.hoursComplete ?? 0) - holdHrs) : t.hoursPlanned ?? 0,
+            fileCount: meta.fileCounts[t.id] ?? 0,
+            chatCount: meta.chatCounts[t.id] ?? 0,
+            hasLike: meta.likedTaskIds.has(t.id),
+          };
+        });
+        set({ tasks: hydrated });
+      } catch (e) {
+        console.error('Error refetching tasks after realtime event:', e);
+      }
+    };
+
+    const channel = supabase
+      .channel('apex-live', {
+        config: {
+          presence: { key: currentUser.id || 'anon' },
+        },
+      })
+      .on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState();
+        const onlineIds = new Set<string>(Object.keys(state));
+        set((s) => ({
+          users: s.users.map((u) => ({
+            ...u,
+            isOnline: onlineIds.has(u.id) || u.id === s.currentUser.id,
+          })),
+        }));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task' }, async (payload: any) => {
+        await refetchTasksWithMeta();
+        if (payload.eventType === 'INSERT' && payload.new?.assigned_to_id === get().currentUser.id) {
+          if (!document.hasFocus()) {
+            sendDesktopAlert({
+              title: 'New Task Assigned',
+              body: payload.new.name || 'You have a new task',
+              badgeCount: get().unreadNotifyCount + 1,
+            });
+          }
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Hold' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Reaction' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Read' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User' }, async () => {
+        try {
+          const users = await userService.fetchUsers();
+          set({ users });
+        } catch (e) {
+          console.error('Error refetching users:', e);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project' }, async () => {
+        try {
+          const projects = await projectService.fetchProjects();
+          set({ projects });
+        } catch (e) {
+          console.error('Error refetching projects:', e);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Status_Color' }, async () => {
+        const statusColors = await setupService.fetchStatusColors().catch(() => []);
+        set({ statusColors });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Role' }, async () => {
+        const roles = await setupService.fetchRoles().catch(() => []);
+        set({ roles });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User_Role' }, async () => {
+        const userRoles = await setupService.fetchUserRoles().catch(() => []);
+        set({ userRoles });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave' }, () => {
+        get().refreshPendingLeaveCount();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Team' }, () => get().initData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => get().initData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project_User' }, () => get().initData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Borrow' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Notify' }, (payload: any) => {
+        const { currentUser: activeUser, users, activeChatTaskId } = get();
+        if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
+          get().refreshNotifications();
+          return;
+        }
+        if (payload.new && payload.new.send_to_id === activeUser.id) {
+          const k = (payload.new.kind || '').toLowerCase();
+          if (k === 'task_chat' && payload.new.task_id) {
+            if (activeChatTaskId === payload.new.task_id) {
+              notifyService.markAsRead(payload.new.id).catch(() => {});
+              return;
+            }
+            set((s) => ({
+              tasks: s.tasks.map((t) =>
+                t.id === payload.new.task_id ? { ...t, chatCount: (t.chatCount || 0) + 1 } : t
+              ),
+            }));
+          }
+          get().refreshNotifications();
+          const uMap = new Map(users.map((u) => [u.id, u.name]));
+          const newNotif: NotificationItem = {
+            id: payload.new.id,
+            title: payload.new.title || 'APEX Notification',
+            body: payload.new.body || '',
+            kind: payload.new.kind || 'task',
+            isRead: false,
+            createdAt: payload.new.created_at || new Date().toISOString(),
+            taskId: payload.new.task_id,
+            roomId: payload.new.room_id,
+            borrowId: payload.new.borrow_id,
+            createById: payload.new.create_by_id,
+            fromName: payload.new.create_by_id ? uMap.get(payload.new.create_by_id) || 'System' : 'System',
+          };
+          if (k === 'borrow') {
+            set({ borrowReviewNotify: newNotif });
+          } else {
+            set((s) => ({ banners: [newNotif, ...s.banners].slice(0, 4) }));
+            setTimeout(() => {
+              get().dismissBanner(newNotif.id);
+            }, 10000);
+          }
+          sendDesktopAlert({
+            title: newNotif.title,
+            body: newNotif.body,
+            badgeCount: get().unreadNotifyCount + 1,
+          });
+        }
+      })
+      .subscribe(async (status) => {
+        set({ isRealtimeConnected: status === 'SUBSCRIBED' });
+        if (status === 'SUBSCRIBED' && get().currentUser.id) {
+          await channel.track({ user_id: get().currentUser.id, online_at: new Date().toISOString() });
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  },
+}));

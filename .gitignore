@@ -1,0 +1,24 @@
+﻿# Node / Electron / Capacitor
+node_modules/
+dist/
+dist-electron/
+release/
+*.tsbuildinfo
+
+# .NET / WPF / MAUI
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Android / Gradle / iOS
+.gradle/
+build/
+android/app/build/
+ios/App/Pods/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

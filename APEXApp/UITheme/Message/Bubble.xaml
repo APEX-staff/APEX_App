@@ -1,0 +1,478 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:icons="clr-namespace:Material.Icons.WPF;assembly=Material.Icons.WPF"
+  xmlns:theme="clr-namespace:APEXApp.UITheme">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="../Converter.xaml" />
+    <ResourceDictionary
+      Source="../Control/ToogleButton.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+  <DataTemplate
+    x:Key="MsgLine">
+    <DockPanel
+      x:Name="Row"
+      Margin="10,0,10,10"
+      LastChildFill="True">
+      <StackPanel
+        x:Name="BodyCol"
+        MaxWidth="460"
+        HorizontalAlignment="Left">
+          <DockPanel
+            x:Name="Head"
+            Margin="0,0,0,4"
+            LastChildFill="True">
+            <ContentControl
+              x:Name="Avatar"
+              DockPanel.Dock="Left"
+              Width="30"
+              Height="30"
+              Margin="0,0,8,0"
+              VerticalAlignment="Top"
+              Content="{Binding Sender}"
+              ContentTemplate="{DynamicResource UserCardAvatarSmall}">
+              <ContentControl.Style>
+                <Style
+                  TargetType="ContentControl">
+                  <Setter
+                    Property="Visibility"
+                    Value="Collapsed" />
+                  <Style.Triggers>
+                    <DataTrigger
+                      Binding="{Binding ShowAvatar}"
+                      Value="True">
+                      <Setter
+                        Property="Visibility"
+                        Value="Visible" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </ContentControl.Style>
+            </ContentControl>
+            <TextBlock
+              x:Name="Time"
+              DockPanel.Dock="Right"
+              Margin="8,0,0,0"
+              Style="{DynamicResource MsgMeta}"
+              Text="{Binding TimeLabel}" />
+            <TextBlock
+              Style="{DynamicResource MsgName}"
+              Text="{Binding Sender.Name}" />
+          </DockPanel>
+          <Border
+            x:Name="Bubble"
+            MinHeight="30"
+            Padding="8,6"
+            CornerRadius="{DynamicResource MsgCorner}"
+            ClipToBounds="False"
+            Background="{DynamicResource ChatBubbleBackground}">
+            <Grid>
+              <StackPanel
+                x:Name="BubbleBody"
+                MinHeight="18"
+                Margin="0,0,18,0">
+              <TextBlock
+                Margin="0,0,0,4"
+                Cursor="Hand"
+                Style="{DynamicResource MsgMeta}"
+                Foreground="{DynamicResource MsgTag}"
+                Text="{Binding ReplyLabel}"
+                Visibility="{Binding ReplyLabel, Converter={StaticResource StringNullOrEmptyToVisible}}">
+                <TextBlock.InputBindings>
+                  <MouseBinding
+                    MouseAction="LeftClick"
+                    Command="{Binding DataContext.JumpToReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                    CommandParameter="{Binding}" />
+                </TextBlock.InputBindings>
+              </TextBlock>
+              <TextBlock
+                x:Name="Body"
+                FontFamily="{DynamicResource FontBase}"
+                FontSize="{DynamicResource FontSizeBase}"
+                Foreground="{DynamicResource BaseForeground}"
+                TextWrapping="Wrap"
+                theme:AttachedBehavior.TagText="{Binding Text}" />
+              <TextBox
+                x:Name="EditBox"
+                Margin="0,4,0,0"
+                Visibility="Collapsed"
+                Style="{DynamicResource TextboxDefault}"
+                theme:AttachedBehavior.FocusCaretEnd="True"
+                theme:AttachedBehavior.LostFocusCommand="{Binding DataContext.SaveEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                theme:AttachedBehavior.LostFocusCommandParameter="{Binding}"
+                Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}">
+                <TextBox.InputBindings>
+                  <KeyBinding
+                    Key="Return"
+                    Command="{Binding DataContext.SaveEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                    CommandParameter="{Binding}" />
+                </TextBox.InputBindings>
+              </TextBox>
+              <ToggleButton
+                x:Name="Photo"
+                Margin="0,6,0,0"
+                Padding="0"
+                MaxWidth="240"
+                HorizontalAlignment="Left"
+                Style="{DynamicResource ToogleButtonDefault}"
+                ClickMode="Press"
+                Cursor="Hand"
+                Visibility="Collapsed"
+                Command="{Binding DataContext.OpenLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}">
+                <Grid>
+                  <ProgressBar
+                    Width="22"
+                    Height="22"
+                    Style="{DynamicResource ProgressBarSpinner}"
+                    Visibility="{Binding Path=(theme:AttachedBehavior.IsRemoteBusy), ElementName=ChatThumb, Converter={StaticResource BoolToVisible}}" />
+                  <Image
+                    x:Name="ChatThumb"
+                    MaxWidth="240"
+                    MaxHeight="180"
+                    Stretch="Uniform"
+                    theme:AttachedBehavior.DecodeWidth="480"
+                    theme:AttachedBehavior.RemoteUri="{Binding Image}" />
+                </Grid>
+              </ToggleButton>
+              <DockPanel
+                x:Name="Voice"
+                Margin="0,6,0,0"
+                Visibility="Collapsed"
+                Cursor="Hand">
+                <DockPanel.InputBindings>
+                  <MouseBinding
+                    MouseAction="LeftClick"
+                    Command="{Binding DataContext.OpenLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                    CommandParameter="{Binding}" />
+                </DockPanel.InputBindings>
+                <Border
+                  Width="28"
+                  Height="28"
+                  CornerRadius="4"
+                  Background="{DynamicResource ThemeActionBackground}"
+                  DockPanel.Dock="Left">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Play"
+                    Foreground="{DynamicResource ThemeActionForeground}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+                </Border>
+                <TextBlock
+                  Margin="8,0,0,0"
+                  VerticalAlignment="Center"
+                  Style="{DynamicResource MsgMeta}"
+                  Text="{Binding Duration}" />
+              </DockPanel>
+              <ToggleButton
+                x:Name="FileChip"
+                Margin="0,6,0,0"
+                Padding="6,4"
+                HorizontalAlignment="Left"
+                Style="{DynamicResource ToogleButtonDefault}"
+                ClickMode="Press"
+                Cursor="Hand"
+                Visibility="Collapsed"
+                Command="{Binding DataContext.OpenLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}">
+                <TextBlock
+                  MaxWidth="220"
+                  TextTrimming="CharacterEllipsis"
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="{DynamicResource FontSizeBase}"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Text="{Binding FileName}" />
+              </ToggleButton>
+              </StackPanel>
+              <ToggleButton
+                x:Name="MenuBtn"
+                Width="22"
+                Height="22"
+                MinWidth="22"
+                MinHeight="22"
+                Margin="0,-11,-11,0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                theme:ThemeProperties.IconKind="DotsVertical"
+                theme:ThemeProperties.IconWidth="12"
+                theme:ThemeProperties.IconHeight="12">
+          <ToggleButton.Style>
+            <Style
+              TargetType="ToggleButton"
+              BasedOn="{StaticResource ToogleButtonIcon}">
+              <Setter
+                Property="Opacity"
+                Value="0" />
+              <Style.Triggers>
+                <DataTrigger
+                  Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=DockPanel}}"
+                  Value="True">
+                  <Setter
+                    Property="Opacity"
+                    Value="1" />
+                </DataTrigger>
+                <Trigger
+                  Property="IsChecked"
+                  Value="True">
+                  <Setter
+                    Property="Opacity"
+                    Value="1" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </ToggleButton.Style>
+        </ToggleButton>
+        <Popup
+          x:Name="MenuPopup"
+          IsOpen="{Binding IsChecked, ElementName=MenuBtn, Mode=TwoWay}"
+          PlacementTarget="{Binding ElementName=MenuBtn}"
+          Placement="Bottom"
+          StaysOpen="False"
+          AllowsTransparency="True">
+          <Border
+            Margin="0,4,0,0"
+            MinWidth="160"
+            Padding="4"
+            Style="{DynamicResource PopupPanel}">
+            <StackPanel>
+              <ToggleButton
+                Style="{DynamicResource ToogleButtonMenu}"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.ReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}">
+                <StackPanel
+                  Orientation="Horizontal">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Reply"
+                    Foreground="{DynamicResource BaseForeground}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Text="{DynamicResource L.Reply}" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton
+                Style="{DynamicResource ToogleButtonMenu}"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.StartEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}"
+                Visibility="{Binding IsMine, Converter={StaticResource BoolToVisible}}">
+                <StackPanel
+                  Orientation="Horizontal">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Pencil"
+                    Foreground="{DynamicResource BaseForeground}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Text="{DynamicResource L.Edit}" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton
+                Style="{DynamicResource ToogleButtonMenu}"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.TogglePinMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}">
+                <StackPanel
+                  Orientation="Horizontal">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Pin"
+                    Foreground="{DynamicResource BaseForeground}"
+                    Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibleReverse}}" />
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="PinOff"
+                    Foreground="{DynamicResource BaseForeground}"
+                    Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisible}}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Text="{DynamicResource L.Pin}"
+                    Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibleReverse}}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Text="{DynamicResource L.Unpin}"
+                    Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisible}}" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton
+                Style="{DynamicResource ToogleButtonMenu}"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.OpenForwardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}"
+                Visibility="{Binding HasFile, Converter={StaticResource BoolToVisible}}">
+                <StackPanel
+                  Orientation="Horizontal">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Share"
+                    Foreground="{DynamicResource BaseForeground}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Text="{DynamicResource L.Forward}" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton
+                Style="{DynamicResource ToogleButtonMenu}"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.DownloadLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}"
+                Visibility="{Binding HasFile, Converter={StaticResource BoolToVisible}}">
+                <StackPanel
+                  Orientation="Horizontal">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Download"
+                    Foreground="{DynamicResource BaseForeground}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Text="{DynamicResource L.Download}" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton
+                Style="{DynamicResource ToogleButtonMenuDelete}"
+                theme:AttachedBehavior.CloseParentToggle="True"
+                Command="{Binding DataContext.DeleteLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}"
+                Visibility="{Binding IsMine, Converter={StaticResource BoolToVisible}}">
+                <StackPanel
+                  Orientation="Horizontal">
+                  <icons:MaterialIcon
+                    Width="14"
+                    Height="14"
+                    Kind="Delete"
+                    Foreground="{DynamicResource RedBackground}" />
+                  <TextBlock
+                    Margin="8,0,0,0"
+                    Foreground="{DynamicResource RedBackground}"
+                    Text="{DynamicResource L.Delete}" />
+                </StackPanel>
+              </ToggleButton>
+            </StackPanel>
+          </Border>
+        </Popup>
+            </Grid>
+          </Border>
+        </StackPanel>
+    </DockPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger
+        Binding="{Binding ShowAvatar}"
+        Value="False">
+        <Setter
+          TargetName="Head"
+          Property="Visibility"
+          Value="Collapsed" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding IsMine}"
+        Value="True">
+        <Setter
+          TargetName="Avatar"
+          Property="DockPanel.Dock"
+          Value="Right" />
+        <Setter
+          TargetName="Avatar"
+          Property="Margin"
+          Value="8,0,0,0" />
+        <Setter
+          TargetName="BodyCol"
+          Property="HorizontalAlignment"
+          Value="Right" />
+        <Setter
+          TargetName="Photo"
+          Property="HorizontalAlignment"
+          Value="Right" />
+        <Setter
+          TargetName="FileChip"
+          Property="HorizontalAlignment"
+          Value="Right" />
+        <Setter
+          TargetName="Bubble"
+          Property="Background"
+          Value="{DynamicResource ChatBubbleMineBackground}" />
+        <Setter
+          TargetName="MenuBtn"
+          Property="HorizontalAlignment"
+          Value="Left" />
+        <Setter
+          TargetName="MenuBtn"
+          Property="Margin"
+          Value="-11,-11,0,0" />
+        <Setter
+          TargetName="BubbleBody"
+          Property="Margin"
+          Value="18,0,0,0" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding IsEditing}"
+        Value="True">
+        <Setter
+          TargetName="EditBox"
+          Property="Visibility"
+          Value="Visible" />
+        <Setter
+          TargetName="Body"
+          Property="Visibility"
+          Value="Collapsed" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding Kind}"
+        Value="image">
+        <Setter
+          TargetName="Photo"
+          Property="Visibility"
+          Value="Visible" />
+        <Setter
+          TargetName="Body"
+          Property="Visibility"
+          Value="Collapsed" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding Kind}"
+        Value="voice">
+        <Setter
+          TargetName="Voice"
+          Property="Visibility"
+          Value="Visible" />
+        <Setter
+          TargetName="Body"
+          Property="Visibility"
+          Value="Collapsed" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding Kind}"
+        Value="file">
+        <Setter
+          TargetName="FileChip"
+          Property="Visibility"
+          Value="Visible" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding Kind}"
+        Value="video">
+        <Setter
+          TargetName="FileChip"
+          Property="Visibility"
+          Value="Visible" />
+      </DataTrigger>
+      <DataTrigger
+        Binding="{Binding Kind}"
+        Value="audio">
+        <Setter
+          TargetName="FileChip"
+          Property="Visibility"
+          Value="Visible" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+</ResourceDictionary>

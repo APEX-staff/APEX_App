@@ -1,0 +1,6 @@
+MSBUILD : error MSB1008: Only one project can be specified.
+    Full command line: 'C:\Program Files\dotnet\sdk\10.0.400\MSBuild.exe -maxcpucount --verbosity:m -tlp:default=auto --property:EnableDefaultCompileItems=false --property:EnableDefaultEmbeddedResourceItems=false --property:EnableDefaultNoneItems=false --property:AndroidSdkDirectory=C:\Users\khanh.nguyen\AppData\Local\Android\Sdk --property:JavaSdkDirectory=C:\Program --property:EmbedAssembliesIntoApk=true --property:Configuration=Debug --property:NuGetInteractive=false --target:Restore --verbosity:n -tlp:verbosity=quiet --nologo D:\KHANHNGUYEN\Tools\nmkhanh\Rincovitch_Revit\APEX.Mobile\APEX.Mobile.csproj Files\Android\openjdk\jdk-21.0.8 -distributedlogger:Microsoft.DotNet.Cli.Commands.MSBuild.MSBuildLogger,C:\Program Files\dotnet\sdk\10.0.400\dotnet.dll*Microsoft.DotNet.Cli.Commands.MSBuild.MSBuildForwardingLogger,C:\Program Files\dotnet\sdk\10.0.400\dotnet.dll'
+  Switches appended by response files:
+Switch: Files\Android\openjdk\jdk-21.0.8
+
+For switch syntax, type "MSBuild -help"

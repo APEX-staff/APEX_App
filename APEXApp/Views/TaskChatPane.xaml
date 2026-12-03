@@ -1,0 +1,307 @@
+<UserControl
+  x:Class="APEXApp.Views.TaskChatPane"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:theme="clr-namespace:APEXApp.UITheme"
+  xmlns:vm="clr-namespace:APEXApp.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:MessageViewModel}"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d"
+  x:Name="Pane">
+  <UserControl.InputBindings>
+    <KeyBinding
+      Key="Escape"
+      Command="{Binding CloseImageViewerCommand}" />
+    <KeyBinding
+      Key="Left"
+      Command="{Binding PrevImageCommand}" />
+    <KeyBinding
+      Key="Right"
+      Command="{Binding NextImageCommand}" />
+  </UserControl.InputBindings>
+  <Grid
+    x:Name="TaskMsgRoot"
+    DataContext="{Binding Message, ElementName=Pane}">
+    <DockPanel
+      LastChildFill="True">
+      <Border
+        DockPanel.Dock="Bottom"
+        Padding="10,8"
+        BorderBrush="{DynamicResource BaseBorder}"
+        BorderThickness="0,1,0,0">
+        <DockPanel
+          LastChildFill="True">
+          <ItemsControl
+            DockPanel.Dock="Top"
+            Margin="0,0,0,8"
+            ItemsSource="{Binding Thread.ComposeFiles, ElementName=Pane}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <DockPanel
+                  Margin="0,0,0,4"
+                  LastChildFill="True">
+                  <ToggleButton
+                    DockPanel.Dock="Right"
+                    Style="{StaticResource ToogleButtonIcon}"
+                    theme:ThemeProperties.IconKind="Close"
+                    ClickMode="Press"
+                    Command="{Binding DataContext.RemoveTaskDraftCommand, ElementName=TaskMsgRoot}"
+                    CommandParameter="{Binding}" />
+                  <TextBlock
+                    Style="{DynamicResource MsgMeta}"
+                    VerticalAlignment="Center"
+                    Text="{Binding FileName}" />
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <DockPanel
+            DockPanel.Dock="Top"
+            Margin="0,0,0,8"
+            Visibility="{Binding Thread.ComposeReply, ElementName=Pane, Converter={StaticResource ObjectNullToVisible}}">
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Style="{StaticResource ToogleButtonIcon}"
+              theme:ThemeProperties.IconKind="Close"
+              ClickMode="Press"
+              Command="{Binding ClearTaskReplyCommand}"
+              CommandParameter="{Binding Thread, ElementName=Pane}" />
+            <TextBlock
+              Style="{DynamicResource MsgMeta}"
+              Text="{Binding Thread.ComposeReply.Sender.Name, ElementName=Pane, StringFormat=Reply to {0}}" />
+          </DockPanel>
+          <ToggleButton
+            DockPanel.Dock="Left"
+            Style="{StaticResource ToogleButtonIcon}"
+            theme:ThemeProperties.IconKind="Paperclip"
+            ClickMode="Press"
+            ToolTip="{DynamicResource L.Attach}"
+            Command="{Binding AttachTaskCommand}"
+            CommandParameter="{Binding Thread, ElementName=Pane}" />
+          <ToggleButton
+            DockPanel.Dock="Right"
+            Style="{StaticResource ToogleButtonIcon}"
+            theme:ThemeProperties.IconKind="Send"
+            ClickMode="Press"
+            ToolTip="{DynamicResource L.Send}"
+            Command="{Binding SendTaskCommand}"
+            CommandParameter="{Binding Thread, ElementName=Pane}" />
+          <TextBox
+            Margin="8,0"
+            Style="{StaticResource TextboxSearch}"
+            theme:ThemeProperties.Hint="{DynamicResource L.YourMessage}"
+            Text="{Binding Thread.ComposeText, ElementName=Pane, UpdateSourceTrigger=PropertyChanged}">
+            <TextBox.InputBindings>
+              <KeyBinding
+                Key="Return"
+                Command="{Binding ConfirmTaskDraftCommand}"
+                CommandParameter="{Binding Thread, ElementName=Pane}" />
+              <KeyBinding
+                Key="V"
+                Modifiers="Control"
+                Command="{Binding PasteTaskCommand}"
+                CommandParameter="{Binding Thread, ElementName=Pane}" />
+            </TextBox.InputBindings>
+          </TextBox>
+        </DockPanel>
+      </Border>
+      <Grid
+        Background="{DynamicResource BaseBackground}">
+        <ScrollViewer
+          x:Name="TaskChatScroll"
+          Padding="12"
+          VerticalScrollBarVisibility="Auto"
+          HorizontalScrollBarVisibility="Disabled"
+          VirtualizingPanel.ScrollUnit="Pixel"
+          theme:AttachedBehavior.StickChat="True">
+          <ItemsControl
+            ItemsSource="{Binding Thread.Lines, ElementName=Pane}"
+            ItemTemplate="{DynamicResource MsgLine}" />
+        </ScrollViewer>
+        <ToggleButton
+          HorizontalAlignment="Right"
+          VerticalAlignment="Bottom"
+          Margin="0,0,18,12"
+          Style="{StaticResource ToogleButtonIcon}"
+          theme:ThemeProperties.IconKind="ChevronDown"
+          ToolTip="{DynamicResource L.Latest}"
+          ClickMode="Press"
+          Visibility="{Binding (theme:AttachedBehavior.IsAwayFromEnd), ElementName=TaskChatScroll, Converter={StaticResource BoolToVisible}}"
+          theme:AttachedBehavior.JumpToEnd="{Binding ElementName=TaskChatScroll}" />
+      </Grid>
+    </DockPanel>
+    <Grid
+      Panel.ZIndex="2"
+      Visibility="{Binding Model.ShowTaskGroup, Converter={StaticResource BoolToVisible}}">
+      <ToggleButton
+        Style="{StaticResource DialogOverlay}"
+        Command="{Binding CloseGroupCommand}"
+        ClickMode="Press" />
+      <Border
+        Width="340"
+        Padding="16"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Center"
+        Style="{StaticResource MsgPane}">
+        <DockPanel
+          LastChildFill="True">
+          <TextBlock
+            DockPanel.Dock="Top"
+            Margin="0,0,0,10"
+            Style="{DynamicResource MsgTitle}"
+            Text="{DynamicResource L.Members}" />
+          <TextBox
+            DockPanel.Dock="Top"
+            Margin="0,0,0,10"
+            Style="{StaticResource TextboxSearch}"
+            theme:ThemeProperties.Hint="{DynamicResource L.Search}"
+            Text="{Binding Model.GroupSearch, UpdateSourceTrigger=PropertyChanged}" />
+          <DockPanel
+            DockPanel.Dock="Bottom"
+            Margin="0,10,0,0"
+            LastChildFill="False">
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Content="{DynamicResource L.Save}"
+              Style="{StaticResource ToogleButtonMain}"
+              ClickMode="Press"
+              Command="{Binding CreateGroupCommand}" />
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Margin="0,0,8,0"
+              Content="{DynamicResource L.Cancel}"
+              Style="{StaticResource ToogleButtonDefault}"
+              ClickMode="Press"
+              Command="{Binding CloseGroupCommand}" />
+          </DockPanel>
+          <ListBox
+            Style="{StaticResource ListBoxPick}"
+            ItemsSource="{Binding Model.GroupPicks}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel
+                  Margin="0,0,0,6"
+                  LastChildFill="True">
+                  <CheckBox
+                    DockPanel.Dock="Right"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    Content="{DynamicResource L.Admin}"
+                    IsChecked="{Binding IsAdmin, Mode=TwoWay}" />
+                  <CheckBox
+                    IsChecked="{Binding IsPicked, Mode=TwoWay}"
+                    Content="{Binding User}"
+                    ContentTemplate="{DynamicResource UserCard}" />
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+    <Grid
+      Panel.ZIndex="3"
+      Visibility="{Binding Model.ShowTaskForward, Converter={StaticResource BoolToVisible}}">
+      <ToggleButton
+        Style="{StaticResource DialogOverlay}"
+        Command="{Binding CloseForwardCommand}"
+        ClickMode="Press" />
+      <Border
+        Width="340"
+        Padding="16"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Center"
+        Style="{StaticResource MsgPane}">
+        <DockPanel
+          LastChildFill="True">
+          <TextBlock
+            DockPanel.Dock="Top"
+            Margin="0,0,0,10"
+            Style="{DynamicResource MsgTitle}"
+            Text="{DynamicResource L.ShareForward}" />
+          <TextBox
+            DockPanel.Dock="Top"
+            Margin="0,0,0,10"
+            Style="{StaticResource TextboxSearch}"
+            theme:ThemeProperties.Hint="{DynamicResource L.AddAMessage}"
+            Text="{Binding Model.ForwardNote, UpdateSourceTrigger=PropertyChanged}" />
+          <TextBox
+            DockPanel.Dock="Top"
+            Margin="0,0,0,10"
+            Style="{StaticResource TextboxSearch}"
+            theme:ThemeProperties.Hint="{DynamicResource L.Search}"
+            Text="{Binding Model.ForwardSearch, UpdateSourceTrigger=PropertyChanged}" />
+          <DockPanel
+            DockPanel.Dock="Bottom"
+            Margin="0,10,0,0"
+            LastChildFill="False">
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Content="{DynamicResource L.Send}"
+              Style="{StaticResource ToogleButtonMain}"
+              ClickMode="Press"
+              Command="{Binding ConfirmForwardCommand}" />
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Margin="0,0,8,0"
+              Content="{DynamicResource L.Cancel}"
+              Style="{StaticResource ToogleButtonDefault}"
+              ClickMode="Press"
+              Command="{Binding CloseForwardCommand}" />
+          </DockPanel>
+          <ListBox
+            Style="{StaticResource ListBoxPick}"
+            ItemsSource="{Binding Model.ForwardPicks}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <CheckBox
+                  Margin="0,0,0,6"
+                  IsChecked="{Binding IsPicked, Mode=TwoWay}"
+                  Content="{Binding Thread.AvatarUser}"
+                  ContentTemplate="{DynamicResource UserCard}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+    <Grid
+      Panel.ZIndex="4"
+      Visibility="{Binding Model.ShowTaskDelete, Converter={StaticResource BoolToVisible}}">
+      <ToggleButton
+        Style="{StaticResource DialogOverlay}"
+        Command="{Binding CancelDeleteCommand}"
+        ClickMode="Press" />
+      <Border
+        Width="300"
+        Padding="16"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Center"
+        Style="{StaticResource DialogDelete}">
+        <StackPanel>
+          <TextBlock
+            Margin="0,0,0,8"
+            Style="{DynamicResource MsgTitle}"
+            Text="{DynamicResource L.DeleteMessage}" />
+          <DockPanel
+            LastChildFill="False">
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Content="{DynamicResource L.Delete}"
+              Style="{StaticResource ToogleButtonRed}"
+              ClickMode="Press"
+              Command="{Binding ConfirmDeleteCommand}" />
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Margin="0,0,8,0"
+              Content="{DynamicResource L.Cancel}"
+              Style="{StaticResource ToogleButtonDefault}"
+              ClickMode="Press"
+              Command="{Binding CancelDeleteCommand}" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

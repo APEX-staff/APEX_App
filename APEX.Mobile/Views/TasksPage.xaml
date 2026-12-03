@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:models="clr-namespace:APEX.Core.Models;assembly=APEX.Core"
+  x:Class="APEX.Mobile.Views.TasksPage"
+  x:Name="PageRoot"
+  Title="Tasks"
+  BackgroundColor="{DynamicResource BaseBackground}">
+  <ContentPage.ToolbarItems>
+    <ToolbarItem Text="Assign" Command="{Binding AssignCommand}" />
+    <ToolbarItem Text="Theme" Command="{Binding ThemeCommand}" />
+    <ToolbarItem Text="Reload" Command="{Binding LoadCommand}" />
+  </ContentPage.ToolbarItems>
+  <Grid RowDefinitions="Auto,Auto,*">
+    <HorizontalStackLayout Padding="12,10" Spacing="8">
+      <Button
+        Text="To me"
+        Command="{Binding ShowToMeCommand}"
+        BackgroundColor="{Binding AssignedToMe, Converter={StaticResource SegmentBg}}"
+        TextColor="{Binding AssignedToMe, Converter={StaticResource SegmentFg}}"
+        HeightRequest="36"
+        Padding="12,0" />
+      <Button
+        Text="By me"
+        Command="{Binding ShowByMeCommand}"
+        BackgroundColor="{Binding AssignedToMe, Converter={StaticResource SegmentBg}, ConverterParameter=off}"
+        TextColor="{Binding AssignedToMe, Converter={StaticResource SegmentFg}, ConverterParameter=off}"
+        HeightRequest="36"
+        Padding="12,0" />
+    </HorizontalStackLayout>
+    <Label
+      Grid.Row="1"
+      Margin="16,0,16,8"
+      Text="{Binding Hint}"
+      TextColor="{DynamicResource Muted}" />
+    <CollectionView Grid.Row="2" ItemsSource="{Binding Items}">
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="models:TaskItem">
+          <Border
+            Margin="12,6"
+            Padding="12"
+            Stroke="{DynamicResource BaseBorder}"
+            StrokeThickness="1"
+            BackgroundColor="{DynamicResource ControlBackground}">
+            <Border.StrokeShape>
+              <RoundRectangle CornerRadius="4" />
+            </Border.StrokeShape>
+            <VerticalStackLayout Spacing="4">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <Ellipse
+                  WidthRequest="10"
+                  HeightRequest="10"
+                  VerticalOptions="Center"
+                  Fill="{Binding StatusColor, Converter={StaticResource HexColor}}" />
+                <Label
+                  Grid.Column="1"
+                  Text="{Binding ProjectKey}"
+                  FontAttributes="Bold"
+                  FontSize="12"
+                  TextColor="{DynamicResource ControlForegroundIsEnable}"
+                  LineBreakMode="TailTruncation"
+                  VerticalOptions="Center" />
+                <Label
+                  Grid.Column="2"
+                  Text="{Binding Folder}"
+                  FontSize="11"
+                  TextColor="{DynamicResource Muted}"
+                  VerticalOptions="Center" />
+              </Grid>
+              <Label
+                Text="{Binding Name}"
+                FontAttributes="Bold"
+                TextColor="{DynamicResource BaseForeground}"
+                LineBreakMode="TailTruncation" />
+              <Label
+                Text="{Binding Meta}"
+                FontSize="12"
+                TextColor="{DynamicResource BaseForeground}"
+                LineBreakMode="TailTruncation" />
+              <Label
+                Text="{Binding Assignee, StringFormat='To {0}'}"
+                FontSize="12"
+                TextColor="{DynamicResource Muted}"
+                LineBreakMode="TailTruncation" />
+            </VerticalStackLayout>
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+  </Grid>
+</ContentPage>

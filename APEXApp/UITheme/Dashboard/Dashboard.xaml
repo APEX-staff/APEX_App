@@ -1,0 +1,20 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="Colors.xaml" />
+    <ResourceDictionary
+      Source="Converters.xaml" />
+    <ResourceDictionary
+      Source="Type.xaml" />
+    <ResourceDictionary
+      Source="Surface.xaml" />
+    <ResourceDictionary
+      Source="Kpi.xaml" />
+    <ResourceDictionary
+      Source="Chart.xaml" />
+    <ResourceDictionary
+      Source="Rank.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>

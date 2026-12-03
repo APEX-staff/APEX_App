@@ -1,0 +1,209 @@
+<UserControl
+  x:Class="APEXApp.Views.NotifyView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
+  xmlns:theme="clr-namespace:APEXApp.UITheme"
+  xmlns:vm="clr-namespace:APEXApp.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:NotifyViewModel}"
+  mc:Ignorable="d">
+  <i:Interaction.Triggers>
+    <i:EventTrigger EventName="Loaded">
+      <i:InvokeCommandAction Command="{Binding LoadCommand}" />
+    </i:EventTrigger>
+  </i:Interaction.Triggers>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <DockPanel
+      Grid.Row="0"
+      Margin="10,16,10,10"
+      LastChildFill="False">
+      <ToggleButton
+        DockPanel.Dock="Left"
+        Margin="0,0,10,0"
+        Style="{StaticResource ToogleButtonIcon}"
+        theme:ThemeProperties.IconKind="Refresh"
+        ClickMode="Press"
+        ToolTip="{DynamicResource L.Refresh}"
+        Command="{Binding RefreshCommand}" />
+      <ToggleButton
+        DockPanel.Dock="Left"
+        Content="{DynamicResource L.MarkAllRead}"
+        Style="{StaticResource ToogleButtonDefault}"
+        ClickMode="Press"
+        Command="{Binding ReadAllCommand}" />
+      <ComboBox
+        DockPanel.Dock="Left"
+        Margin="10,0,0,0"
+        Width="140"
+        Height="30"
+        Style="{StaticResource ComboBoxDefault}"
+        IsEditable="False"
+        ItemsSource="{Binding FilterTabs}"
+        SelectedItem="{Binding SelectedFilterTabItem, Mode=TwoWay}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource FontSizeBase}"
+              Text="{Binding Label}"
+              VerticalAlignment="Center" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock
+        DockPanel.Dock="Right"
+        VerticalAlignment="Center"
+        FontFamily="{DynamicResource FontBase}"
+        FontSize="{DynamicResource FontSizeBase}"
+        Foreground="{DynamicResource BaseForeground}"
+        Opacity="0.7"
+        Text="{Binding UnreadSummaryText}" />
+    </DockPanel>
+    <ListBox
+      Grid.Row="1"
+      Margin="10,0,10,10"
+      BorderThickness="0"
+      Background="Transparent"
+      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+      ItemsSource="{Binding ItemsView}">
+      <ListBox.ItemContainerStyle>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="Padding" Value="0" />
+          <Setter Property="Margin" Value="0,0,0,6" />
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <ContentPresenter />
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <DockPanel
+            LastChildFill="True">
+            <StackPanel
+              DockPanel.Dock="Right"
+              Orientation="Horizontal"
+              VerticalAlignment="Center"
+              Visibility="{Binding IsBorrow, Converter={StaticResource BoolToVisible}}">
+              <ToggleButton
+                Margin="0,0,6,0"
+                Content="{DynamicResource L.Approve}"
+                Style="{StaticResource ToogleButtonMain}"
+                ClickMode="Press"
+                Command="{Binding DataContext.ApproveBorrowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}" />
+              <ToggleButton
+                Content="{DynamicResource L.Reject}"
+                Style="{StaticResource ToogleButtonDefault}"
+                ClickMode="Press"
+                Command="{Binding DataContext.RejectBorrowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}" />
+            </StackPanel>
+          <ToggleButton
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Stretch"
+            ClickMode="Press"
+            Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            CommandParameter="{Binding}">
+            <ToggleButton.Style>
+              <Style
+                TargetType="ToggleButton"
+                BasedOn="{StaticResource ToogleButtonDefault}">
+                <Style.Triggers>
+                  <DataTrigger
+                    Binding="{Binding IsRead}"
+                    Value="False">
+                    <Setter
+                      Property="Background"
+                      Value="{DynamicResource ControlBackgroundIsCheck}" />
+                    <Setter
+                      Property="BorderBrush"
+                      Value="{DynamicResource ControlBorderIsCheck}" />
+                    <Setter
+                      Property="FontWeight"
+                      Value="SemiBold" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </ToggleButton.Style>
+            <Grid Margin="4,6">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Ellipse
+                Width="8"
+                Height="8"
+                VerticalAlignment="Center"
+                Fill="{DynamicResource BadgeBackground}">
+                <Ellipse.Style>
+                  <Style TargetType="Ellipse">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsRead}" Value="True">
+                        <Setter Property="Opacity" Value="0" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Ellipse.Style>
+              </Ellipse>
+              <StackPanel Grid.Column="1" Margin="8,0">
+                <TextBlock
+                  Style="{StaticResource TextBlockEllipsis}"
+                  FontWeight="{Binding FontWeight}"
+                  Text="{Binding Title}" />
+                <TextBlock
+                  Style="{StaticResource TextBlockEllipsis}"
+                  Opacity="0.7"
+                  Margin="0,2,0,0"
+                  Text="{Binding Body}" />
+                <TextBlock
+                  Style="{StaticResource TextBlockEllipsis}"
+                  Opacity="0.45"
+                  Margin="0,2,0,0"
+                  FontSize="11">
+                  <Run Text="{Binding FromName, Mode=OneWay}" />
+                  <Run Text=" · " />
+                  <Run Text="{Binding TimeLabel, Mode=OneWay}" />
+                </TextBlock>
+              </StackPanel>
+              <Border
+                Grid.Column="2"
+                Margin="8,0"
+                Padding="8,2"
+                CornerRadius="4"
+                VerticalAlignment="Center"
+                Background="{DynamicResource ControlBackgroundHover}">
+                <TextBlock
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="11"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Text="{Binding KindLabel}" />
+              </Border>
+              <TextBlock
+                Grid.Column="3"
+                VerticalAlignment="Center"
+                Opacity="0.5"
+                FontFamily="{DynamicResource FontBase}"
+                FontSize="11"
+                Text="{Binding TimeLabel}" />
+            </Grid>
+          </ToggleButton>
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</UserControl>

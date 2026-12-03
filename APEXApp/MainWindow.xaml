@@ -1,0 +1,455 @@
+<Window
+  x:Class="APEXApp.MainWindow"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:local="clr-namespace:APEXApp"
+  xmlns:views="clr-namespace:APEXApp.Views"
+  xmlns:theme="clr-namespace:APEXApp.UITheme"
+  xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+  mc:Ignorable="d"
+  Topmost="False"
+  Title="{Binding APEX_M.TitleApp}"
+  Background="{DynamicResource BaseBackground}"
+  Foreground="{DynamicResource BaseForeground}"
+  Height="800"
+  Width="1400"
+  MinWidth="1400">
+  <Window.TaskbarItemInfo>
+    <shell:TaskbarItemInfo
+      Overlay="{Binding APEX_M.TaskbarOverlay}"
+      Description="{Binding APEX_M.TaskbarDescription}" />
+  </Window.TaskbarItemInfo>
+  <Window.DataContext>
+    <local:APEXViewModel />
+  </Window.DataContext>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition
+        Width="70" />
+      <ColumnDefinition
+        Width="*" />
+    </Grid.ColumnDefinitions>
+    <Border
+      Grid.Column="0"
+      Background="{DynamicResource ControlBackground}"
+      BorderBrush="{DynamicResource BaseBorder}"
+      BorderThickness="0,0,1,0">
+      <Grid>
+        <StackPanel
+          VerticalAlignment="Top">
+          <RadioButton
+            x:Name="NavDashboard"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.Dashboard}"
+            theme:ThemeProperties.IconKind="ViewDashboard"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Dashboard}" />
+          <RadioButton
+            x:Name="NavTask"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.Task}"
+            theme:ThemeProperties.IconKind="CheckboxMarkedOutline"
+            theme:ThemeProperties.BadgeCount="{Binding APEX_M.BadgeCount}"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Task}" />
+					<RadioButton
+						x:Name="NavPlan"
+						GroupName="MainNav"
+						Style="{StaticResource RadioButtonIconVertical}"
+						Content="{DynamicResource L.Plan}"
+						theme:ThemeProperties.IconKind="CalendarMonth"
+						theme:ThemeProperties.BadgeCount="{Binding APEX_M.PlanBadge}"
+						IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Plan}" />
+					<RadioButton
+            x:Name="NavTimeLine"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.TimeLine}"
+            theme:ThemeProperties.IconKind="ChartTimeline"
+            Visibility="Collapsed"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=TimeLine}" />
+          <Separator />
+          <RadioButton
+            x:Name="NavUser"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.User}"
+            theme:ThemeProperties.IconKind="Account"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=User}" />
+          <RadioButton
+            x:Name="NavMessage"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.Message}"
+            theme:ThemeProperties.IconKind="ForumOutline"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Message}" />
+					<Separator />
+					<RadioButton
+						x:Name="NavProject"
+						GroupName="MainNav"
+						Style="{StaticResource RadioButtonIconVertical}"
+						Content="{DynamicResource L.Project}"
+						theme:ThemeProperties.IconKind="Briefcase"
+						IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Project}" />
+				</StackPanel>
+        <StackPanel
+          VerticalAlignment="Bottom">
+          <RadioButton
+            x:Name="NavNotify"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.Notify}"
+            theme:ThemeProperties.IconKind="Bell"
+            theme:ThemeProperties.BadgeCount="{Binding APEX_M.NotifyBadge}"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Notify}" />
+          <Separator />
+          <RadioButton
+            x:Name="NavLeave"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.Leave}"
+            theme:ThemeProperties.IconKind="Beach"
+            theme:ThemeProperties.BadgeCount="{Binding APEX_M.LeaveBadge}"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Leave}" />
+          <RadioButton
+            x:Name="NavSetup"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.Setup}"
+            theme:ThemeProperties.IconKind="Cog"
+            Visibility="{Binding APEX_M.CanOpenSetup, Converter={StaticResource BoolToVisible}}"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=Setup}" />
+          <RadioButton
+            x:Name="NavTimeSheet"
+            GroupName="MainNav"
+            Style="{StaticResource RadioButtonIconVertical}"
+            Content="{DynamicResource L.TimeSheet}"
+            theme:ThemeProperties.IconKind="ClockOutline"
+            IsChecked="{Binding APEX_M.NavKey, Converter={StaticResource EqualsToBool}, ConverterParameter=TimeSheet}" />
+          <Separator />
+          <ToggleButton
+            x:Name="NavSettings"
+            Style="{StaticResource ToogleButtonCard}"
+            Content="{Binding APEX_M.CurrentUser}"
+            ContentTemplate="{StaticResource UserCardAvatar}"
+            ToolTip="{Binding APEX_M.CurrentUser.Name}"
+            IsChecked="{Binding APEX_M.Settings.IsOpen, Mode=TwoWay}" />
+          <Popup
+            PlacementTarget="{Binding ElementName=NavSettings}"
+            Placement="Right"
+            VerticalOffset="-12"
+            AllowsTransparency="True"
+            StaysOpen="True"
+            PopupAnimation="Fade"
+            theme:AttachedBehavior.DismissOnClickAway="True"
+            IsOpen="{Binding APEX_M.Settings.IsOpen, Mode=TwoWay}">
+            <Border
+              Style="{StaticResource PopupSettings}"
+              DataContext="{Binding APEX_VM.SettingsViewModel}">
+              <StackPanel>
+              <ToggleButton
+                Padding="0"
+                Margin="0,0,0,12"
+                HorizontalAlignment="Stretch"
+                Style="{StaticResource ToogleButtonCard}"
+                Content="{Binding App.CurrentUser}"
+                ContentTemplate="{StaticResource UserCardDialog}"
+                Command="{Binding PickAvatarCommand}"
+                theme:ThemeProperties.IsSpinner="{Binding PickAvatarCommand.IsRunning}"
+                ToolTip="{DynamicResource L.ChangeAvatar}"
+                ClickMode="Press" />
+                <TextBlock
+                  Text="{DynamicResource L.Theme}"
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="{DynamicResource FontSizeBase}"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Margin="0,0,0,6" />
+                <ComboBox
+                  Margin="0,0,0,12"
+                  Style="{StaticResource ComboBoxDefault}"
+                  IsEditable="False"
+                  ItemsSource="{Binding App.Settings.Themes}"
+                  SelectedItem="{Binding App.Settings.SelectedTheme, Mode=TwoWay}" />
+                <TextBlock
+                  Text="{DynamicResource L.User}"
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="{DynamicResource FontSizeBase}"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Margin="0,0,0,6"
+                  Visibility="{Binding App.OperatorIsAdminApp, Converter={StaticResource BoolToVisible}}" />
+                <ComboBox
+                  Margin="0,0,0,12"
+                  Style="{StaticResource ComboBoxDefault}"
+                  ItemsSource="{Binding App.Settings.Accounts}"
+                  SelectedItem="{Binding App.Settings.SelectedAccount, Mode=TwoWay}"
+                  Visibility="{Binding App.OperatorIsAdminApp, Converter={StaticResource BoolToVisible}}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name, TargetNullValue=-, FallbackValue=-}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock
+                  Text="{DynamicResource L.Permission}"
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="{DynamicResource FontSizeBase}"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Margin="0,0,0,6"
+                  Visibility="{Binding App.OperatorIsAdminApp, Converter={StaticResource BoolToVisible}}" />
+                <ComboBox
+                  Style="{StaticResource ComboBoxDefault}"
+                  ItemsSource="{Binding App.Settings.Roles}"
+                  SelectedItem="{Binding App.Settings.SelectedRole, Mode=TwoWay}"
+                  Visibility="{Binding App.OperatorIsAdminApp, Converter={StaticResource BoolToVisible}}" />
+                <TextBlock
+                  Text="Database (Supabase)"
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="{DynamicResource FontSizeBase}"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Margin="0,12,0,6"
+                  Visibility="{Binding CanSwitchSupabaseAccount, Converter={StaticResource BoolToVisible}}" />
+                <ComboBox
+                  Style="{StaticResource ComboBoxDefault}"
+                  IsEditable="False"
+                  ItemsSource="{Binding App.Settings.SupabaseAccounts}"
+                  SelectedItem="{Binding App.Settings.SelectedSupabaseAccount, Mode=TwoWay}"
+                  Visibility="{Binding CanSwitchSupabaseAccount, Converter={StaticResource BoolToVisible}}" />
+                <TextBlock
+                  Text="{DynamicResource L.Language}"
+                  FontFamily="{DynamicResource FontBase}"
+                  FontSize="{DynamicResource FontSizeBase}"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Margin="0,12,0,6" />
+                <ComboBox
+                  Style="{StaticResource ComboBoxDefault}"
+                  IsEditable="False"
+                  ItemsSource="{Binding App.Settings.Languages}"
+                  SelectedItem="{Binding App.Settings.SelectedLanguage, Mode=TwoWay}" />
+                <DockPanel
+                  Margin="0,12,0,0"
+                  LastChildFill="False">
+                  <ToggleButton
+                    DockPanel.Dock="Left"
+                    Content="{DynamicResource L.ExportTheme}"
+                    Style="{StaticResource ToogleButtonDefault}"
+                    ClickMode="Press"
+                    Command="{Binding ExportThemeCommand}" />
+                  <ToggleButton
+                    DockPanel.Dock="Left"
+                    Margin="8,0,0,0"
+                    Content="{DynamicResource L.ImportTheme}"
+                    Style="{StaticResource ToogleButtonDefault}"
+                    ClickMode="Press"
+                    Command="{Binding ImportThemeCommand}" />
+                </DockPanel>
+              </StackPanel>
+            </Border>
+          </Popup>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid
+      Grid.Column="1">
+      <views:DashboardView
+        DataContext="{Binding APEX_VM.DashboardViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavDashboard, Converter={StaticResource BoolToVisible}}" />
+      <views:TaskView
+        DataContext="{Binding APEX_VM.TaskViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavTask, Converter={StaticResource BoolToVisible}}" />
+      <views:TimeLineView
+        DataContext="{Binding APEX_VM.TimeLineViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavTimeLine, Converter={StaticResource BoolToVisible}}" />
+      <views:UserView
+        DataContext="{Binding APEX_VM.UserViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavUser, Converter={StaticResource BoolToVisible}}" />
+      <views:MessageView
+        DataContext="{Binding APEX_VM.MessageViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavMessage, Converter={StaticResource BoolToVisible}}" />
+      <views:ProjectView
+        DataContext="{Binding APEX_VM.ProjectViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavProject, Converter={StaticResource BoolToVisible}}" />
+      <views:PlanView
+        DataContext="{Binding APEX_VM.PlanViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavPlan, Converter={StaticResource BoolToVisible}}" />
+      <views:NotifyView
+        DataContext="{Binding APEX_VM.NotifyViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavNotify, Converter={StaticResource BoolToVisible}}" />
+      <views:SetupView
+        DataContext="{Binding APEX_VM.SetupViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavSetup, Converter={StaticResource BoolToVisible}}" />
+      <views:LeaveView
+        DataContext="{Binding APEX_VM.LeaveViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavLeave, Converter={StaticResource BoolToVisible}}" />
+      <views:TimeSheetView
+        DataContext="{Binding APEX_VM.TimeSheetViewModel}"
+        Visibility="{Binding IsChecked, ElementName=NavTimeSheet, Converter={StaticResource BoolToVisible}}" />
+    </Grid>
+    <Grid
+      Grid.ColumnSpan="2"
+      Panel.ZIndex="95"
+      Visibility="{Binding APEX_M.Notify.IsBorrowReviewOpen, Converter={StaticResource BoolToVisible}}">
+      <Border
+        Background="{DynamicResource OverlayBackground}" />
+      <Border
+        Padding="24"
+        Background="{DynamicResource BaseBackground}"
+        BorderBrush="{DynamicResource BaseBorder}"
+        BorderThickness="0">
+        <DockPanel
+          LastChildFill="True"
+          DataContext="{Binding APEX_M.Notify.BorrowReview}">
+          <DockPanel
+            DockPanel.Dock="Top"
+            LastChildFill="True"
+            Margin="0,0,0,16">
+            <ToggleButton
+              DockPanel.Dock="Right"
+              Style="{StaticResource ToogleButtonIcon}"
+              theme:ThemeProperties.IconKind="Close"
+              ClickMode="Press"
+              ToolTip="{DynamicResource L.Close}"
+              Command="{Binding DataContext.APEX_VM.NotifyViewModel.CloseBorrowReviewCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <TextBlock
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource Header}"
+              FontWeight="SemiBold"
+              VerticalAlignment="Center"
+              Foreground="{DynamicResource BaseForeground}"
+              Text="{DynamicResource L.BorrowPerson}" />
+          </DockPanel>
+          <StackPanel
+            DockPanel.Dock="Bottom"
+            Orientation="Horizontal"
+            HorizontalAlignment="Right"
+            Margin="0,16,0,0">
+            <ToggleButton
+              Margin="0,0,8,0"
+              Content="{DynamicResource L.Reject}"
+              Style="{StaticResource ToogleButtonDefault}"
+              ClickMode="Press"
+              Command="{Binding DataContext.APEX_VM.NotifyViewModel.RejectBorrowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+              CommandParameter="{Binding}" />
+            <ToggleButton
+              Content="{DynamicResource L.Approve}"
+              Style="{StaticResource ToogleButtonMain}"
+              ClickMode="Press"
+              Command="{Binding DataContext.APEX_VM.NotifyViewModel.ApproveBorrowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+              CommandParameter="{Binding}" />
+          </StackPanel>
+          <StackPanel>
+            <TextBlock
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource Header}"
+              FontWeight="SemiBold"
+              TextWrapping="Wrap"
+              Foreground="{DynamicResource BaseForeground}"
+              Text="{Binding Title}" />
+            <TextBlock
+              Margin="0,12,0,0"
+              FontFamily="{DynamicResource FontBase}"
+              FontSize="{DynamicResource FontSizeBase}"
+              TextWrapping="Wrap"
+              Foreground="{DynamicResource BaseForeground}"
+              Text="{Binding Body}" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
+    <ItemsControl
+      Grid.Column="1"
+      Panel.ZIndex="100"
+      Width="360"
+      Margin="16"
+      HorizontalAlignment="Right"
+      VerticalAlignment="Top"
+      ItemsSource="{Binding APEX_M.Notify.Banner}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border
+            Margin="0,0,0,8"
+            Padding="12"
+            Background="{DynamicResource ControlBackground}"
+            BorderBrush="{DynamicResource BaseBorder}"
+            BorderThickness="1"
+            CornerRadius="{DynamicResource BDCorner}"
+            Focusable="True"
+            GotFocus="OnBannerGotFocus"
+            LostFocus="OnBannerLostFocus"
+            MouseEnter="OnBannerMouseEnter"
+            MouseLeave="OnBannerMouseLeave">
+            <DockPanel
+              LastChildFill="True">
+              <ToggleButton
+                DockPanel.Dock="Right"
+                Style="{StaticResource ToogleButtonIcon}"
+                theme:ThemeProperties.IconKind="Close"
+                ClickMode="Press"
+                Command="{Binding DataContext.APEX_VM.NotifyViewModel.DismissBannerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                CommandParameter="{Binding}" />
+              <StackPanel>
+                <ToggleButton
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Left"
+                  Style="{StaticResource ToogleButtonMenu}"
+                  ClickMode="Press"
+                  Command="{Binding DataContext.APEX_VM.NotifyViewModel.OpenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                  CommandParameter="{Binding}">
+                  <TextBlock
+                    FontWeight="SemiBold"
+                    TextWrapping="Wrap"
+                    Text="{Binding Title}" />
+                </ToggleButton>
+                <TextBlock
+                  Margin="0,4,0,0"
+                  Opacity="0.75"
+                  TextWrapping="Wrap"
+                  Foreground="{DynamicResource BaseForeground}"
+                  Text="{Binding Body}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <ItemsControl
+      Grid.ColumnSpan="2"
+      Panel.ZIndex="80"
+      Style="{StaticResource SnackbarHost}"
+      ItemsSource="{Binding APEX_M.Toasts}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border
+            Style="{StaticResource SnackbarItem}"
+            Focusable="True"
+            GotFocus="OnSnackbarGotFocus"
+            LostFocus="OnSnackbarLostFocus"
+            MouseEnter="OnSnackbarMouseEnter"
+            MouseLeave="OnSnackbarMouseLeave">
+            <DockPanel
+              LastChildFill="True">
+              <ToggleButton
+                DockPanel.Dock="Right"
+                Style="{StaticResource ToogleButtonIcon}"
+                theme:ThemeProperties.IconKind="Close"
+                ClickMode="Press"
+                Command="{Binding DataContext.DismissToastCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                CommandParameter="{Binding}" />
+              <TextBlock
+                Text="{Binding Message}"
+                TextWrapping="Wrap"
+                VerticalAlignment="Center"
+                Foreground="{DynamicResource SnackbarForeground}" />
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Canvas
+      x:Name="HolidayLayer"
+      Grid.ColumnSpan="2"
+      Panel.ZIndex="90"
+      IsHitTestVisible="False" />
+  </Grid>
+</Window>

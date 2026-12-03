@@ -1,0 +1,83 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:dash="clr-namespace:APEXApp.UITheme.Dashboard">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary
+      Source="../Control/Card.xaml" />
+    <ResourceDictionary
+      Source="Type.xaml" />
+    <ResourceDictionary
+      Source="Surface.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+  <DataTemplate
+    x:Key="DashPodiumStep">
+    <StackPanel
+      Width="56"
+      VerticalAlignment="Bottom"
+      Margin="6,0">
+      <ContentPresenter
+        HorizontalAlignment="Center"
+        Content="{Binding User}"
+        ContentTemplate="{StaticResource UserCardAvatar}" />
+      <TextBlock
+        Margin="0,6,0,4"
+        Style="{StaticResource DashLabel}"
+        Foreground="{DynamicResource BaseForeground}"
+        TextAlignment="Center"
+        Text="{Binding Name}" />
+      <Border
+        CornerRadius="4"
+        Background="{Binding MedalBrush}"
+        MinHeight="8"
+        dash:DashGrow.HeightTo="{Binding PodiumHeight}">
+        <TextBlock
+          Style="{StaticResource DashEyebrow}"
+          Foreground="{DynamicResource BaseBackground}"
+          HorizontalAlignment="Center"
+          VerticalAlignment="Center"
+          Text="{Binding PlaceText}" />
+      </Border>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate
+    x:Key="DashRankRow">
+    <Border
+      Padding="0,8"
+      BorderBrush="{DynamicResource BaseBorder}"
+      BorderThickness="0,0,0,1">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition
+            Width="36" />
+          <ColumnDefinition
+            Width="*" />
+          <ColumnDefinition
+            Width="48" />
+        </Grid.ColumnDefinitions>
+        <TextBlock
+          Style="{StaticResource DashValue}"
+          Foreground="{Binding MedalBrush}"
+          VerticalAlignment="Center"
+          Text="{Binding PlaceText}" />
+        <StackPanel
+          Grid.Column="1"
+          Margin="8,0">
+          <TextBlock
+            Style="{StaticResource DashLabel}"
+            Foreground="{DynamicResource BaseForeground}"
+            Text="{Binding Name}" />
+          <TextBlock
+            Style="{StaticResource DashMeta}"
+            Text="{Binding Meta}" />
+        </StackPanel>
+        <TextBlock
+          Grid.Column="2"
+          Style="{StaticResource DashValue}"
+          HorizontalAlignment="Right"
+          VerticalAlignment="Center"
+          Text="{Binding ScoreText}" />
+      </Grid>
+    </Border>
+  </DataTemplate>
+</ResourceDictionary>

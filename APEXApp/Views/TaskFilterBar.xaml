@@ -1,0 +1,135 @@
+<UserControl
+  x:Class="APEXApp.Views.TaskFilterBar"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:theme="clr-namespace:APEXApp.UITheme"
+  xmlns:vm="clr-namespace:APEXApp.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:TaskViewModel}"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d">
+  <DockPanel
+    LastChildFill="True"
+    ClipToBounds="False">
+    <ToggleButton
+      DockPanel.Dock="Left"
+      Margin="0,0,10,0"
+      Style="{StaticResource ToogleButtonIcon}"
+      theme:ThemeProperties.IconKind="Refresh"
+      ClickMode="Press"
+      ToolTip="{DynamicResource L.Refresh}"
+      Command="{Binding RefreshCommand}" />
+    <TextBox
+      DockPanel.Dock="Left"
+      Height="30"
+      Width="220"
+      Margin="0,0,10,0"
+      Style="{StaticResource TextboxSearch}"
+      theme:ThemeProperties.Hint="{DynamicResource L.Search}"
+      Text="{Binding Model.SearchText, UpdateSourceTrigger=PropertyChanged, Delay=300}" />
+    <Grid
+      DockPanel.Dock="Right"
+      Visibility="{Binding ShowTools, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisible}}">
+      <StackPanel
+        Orientation="Horizontal">
+        <ToggleButton
+          Margin="10,0"
+          Height="30"
+          Width="100"
+          Content="{DynamicResource L.NewTask}"
+          Style="{StaticResource ToogleButtonMain}"
+          ClickMode="Press"
+          Command="{Binding AddTaskCommand}"
+          Visibility="{Binding ShowNewTask, Converter={StaticResource BoolToVisible}}" />
+        <ToggleButton
+          Style="{StaticResource ToogleButtonTwoIcon}"
+          theme:ThemeProperties.IconKindFalse="Table"
+          theme:ThemeProperties.IconKindTrue="ViewGrid"
+          IsChecked="{Binding Model.IsGridView, Mode=TwoWay}"
+          ToolTip="{DynamicResource L.SwitchView}" />
+      </StackPanel>
+    </Grid>
+    <ComboBox
+      DockPanel.Dock="Right"
+      Margin="0,0,10,0"
+      Height="30"
+      Width="180"
+      MinWidth="180"
+      MaxWidth="180"
+      IsEditable="True"
+      IsTextSearchEnabled="True"
+      IsSynchronizedWithCurrentItem="False"
+      TextSearch.TextPath="Title"
+      Style="{StaticResource ComboBoxDefault}"
+      ItemContainerStyle="{StaticResource ComboBoxItemCard}"
+      theme:ThemeProperties.Hint="{DynamicResource L.Project}"
+      ItemsSource="{Binding FilterProjectsView}"
+      SelectedItem="{Binding Model.FilterProject, Mode=TwoWay}"
+      Text="{Binding Model.ProjectSearch, UpdateSourceTrigger=PropertyChanged}">
+      <ComboBox.ItemTemplate>
+        <StaticResource ResourceKey="ProjectComboPick" />
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <ComboBox
+      DockPanel.Dock="Right"
+      Margin="0,0,10,0"
+      Height="30"
+      Width="140"
+      IsEditable="True"
+      IsReadOnly="True"
+      IsTextSearchEnabled="False"
+      Style="{StaticResource ComboBoxDefault}"
+      theme:ThemeProperties.Hint="{DynamicResource L.Status}"
+      ItemsSource="{Binding Model.StatusFilters}">
+      <ComboBox.ItemTemplate>
+        <DataTemplate>
+          <CheckBox
+            Height="30"
+            Padding="4,0"
+            VerticalAlignment="Center"
+            FontFamily="{DynamicResource FontBase}"
+            FontSize="{DynamicResource FontSizeBase}"
+            theme:AttachedBehavior.KeepComboOpen="True"
+            IsChecked="{Binding IsChecked, Mode=TwoWay}"
+            Content="{Binding Name}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <StackPanel
+      Orientation="Horizontal"
+      VerticalAlignment="Center">
+      <ToggleButton
+        Margin="0,0,10,0"
+        Style="{StaticResource ToogleButtonTwoContent}"
+        theme:ThemeProperties.ContentFalse="{Binding AssignFalseLabel}"
+        theme:ThemeProperties.ContentTrue="{Binding AssignTrueLabel}"
+        IsChecked="{Binding Model.IsAssignedToMe, Mode=TwoWay}"
+        Visibility="{Binding ShowAssignToggle, Converter={StaticResource BoolToVisible}}"
+        ToolTip="{DynamicResource L.Assigned}" />
+      <CheckBox
+        Margin="0,0,8,0"
+        VerticalAlignment="Center"
+        FontFamily="{DynamicResource FontBase}"
+        FontSize="{DynamicResource FontSizeBase}"
+        Content="{DynamicResource L.Today}"
+        IsChecked="{Binding Model.FilterToday, Mode=TwoWay}" />
+      <TextBox
+        Width="72"
+        Margin="0,0,6,0"
+        Style="{StaticResource TextboxDefault}"
+        theme:ThemeProperties.Hint="{DynamicResource L.Week}"
+        Text="{Binding Model.FilterWeek, UpdateSourceTrigger=PropertyChanged, Delay=300, TargetNullValue=''}" />
+      <TextBox
+        Width="72"
+        Margin="0,0,6,0"
+        Style="{StaticResource TextboxDefault}"
+        theme:ThemeProperties.Hint="{DynamicResource L.Month}"
+        Text="{Binding Model.FilterMonth, UpdateSourceTrigger=PropertyChanged, Delay=300, TargetNullValue=''}" />
+      <TextBox
+        Width="80"
+        Style="{StaticResource TextboxDefault}"
+        theme:ThemeProperties.Hint="{DynamicResource L.Year}"
+        Text="{Binding Model.FilterYear, UpdateSourceTrigger=PropertyChanged, Delay=400, TargetNullValue=''}" />
+    </StackPanel>
+  </DockPanel>
+</UserControl>

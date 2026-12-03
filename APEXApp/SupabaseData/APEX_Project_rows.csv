@@ -1,0 +1,57 @@
+created_at,update_at,name,key,color,id,create_by,update_by,description,image,revit_version
+2026-03-27 03:21:56+00,2026-04-20 02:45:19.536093+00,Springvale Road,SPRINGVALE,#FF8040,1dad69c5-0f93-4701-8cdc-0053a0d40b4e,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-06-15 08:54:02.843271+00,2026-06-15 08:54:02.843271+00,10 Queen Road,QUEENS ,#FF8000,250f3b10-679a-4370-8198-c5bc02389d6a,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-03-12 07:36:41+00,2026-03-12 08:32:50.3262+00,Fitzroy Gasworks Parcel B,FGWB,#0080FF,2654fbad-3e30-456e-8ae1-a7c5d0130f5f,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-07-15 01:28:35.063238+00,2026-07-15 01:28:35.063238+00,12058 - 455 Upper Heidelberg Road,UPPER HEIDELBERG,#FF0080,26675452-243d-4738-a7ff-3e522d7e6fb0,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-02-23 06:43:20+00,2026-03-31 09:33:12.585881+00,Contitech Bayswater,CONTITECH,#0080FF,26f8a51a-fc0e-4e45-8f32-03a6de0cd7e8,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,MEL01CD,MEL01CD,#0F172A,2b885900-2375-4ac9-a833-3e13f23b5deb,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Embassy,EMBASSY,#1F2937,2db8166a-a1cb-4dd1-9017-e5e88e1f671a,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-06-22 02:42:14.040728+00,2026-06-22 02:42:14.040728+00,23115-410 VICTORIA AVENUE,VIC AVENUE,#0000FF,2fdf75e7-26f2-4fea-8def-1f68cb0dcf5c,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-06-03 03:13:04.965517+00,2026-06-03 03:13:04.965517+00,Other Task,OTHER ,#FF8040,324f3773-437d-4c15-a7a4-01be18fe05e9,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,R~
+2026-01-24 00:00:00+00,2026-03-04 09:02:08.443575+00,373 Crown St,373 CROWN,#BF4070,40bd7a65-0119-4284-853f-d3a65590d272,vu.donguyen@rincovitch.com.au,khanh.nguyen@rincovitch.com.au,,,2025
+2026-07-24 04:50:02.872941+00,2026-07-24 04:50:02.872941+00,Lot Fourteen,LOT 14,#008040,45a962e0-4af9-4244-8bb4-b70b4159c7ea,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-03-19 02:19:08+00,2026-03-31 09:32:50.57211+00,BEATRICE AVE_R22,BEATRICE,#800040,45b82f0b-9b09-4c56-ae5a-4ade1cc8849f,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-03-04 03:51:02.021137+00,2026-03-04 03:51:02.021137+00,Nick Maric House 38 Moorgate St,MOORGATE,#FF0080,4767e671-3535-4bf7-ba05-3c8378498185,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,Nick Maric House 38 Moorgate St,,R
+2026-01-24 00:00:00+00,2026-04-20 07:14:11.182635+00,580 Lonsdale St,580LD,#FF0080,49b1689e-3f4a-4d6c-86a3-ed854b1de706,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-01-24 00:00:00+00,2026-03-02 10:18:09.788649+00,Crown Melbourne,CROWN MEL,#7F1D1D,4b8c966e-a72a-4828-8747-69acc707378c,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-03-04 01:50:21.902777+00,2026-03-04 01:50:21.902777+00,Fitzroy Gasworks Parcel C,FGWC,#8080FF,5555f267-2f8a-40a1-8506-c6bef5b0dd74,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Ascot Vale,ASCOT VALE,#0080FF,5a03a708-0c83-4ab1-b304-8a29b3216c27,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-07-01 03:34:55.854428+00,2026-07-01 03:34:55.854428+00,ATLAS - 383 LA TROBE ST,ATLAS,#00FFFF,615a8962-fe0d-4f19-ad5b-e9e8cb7cf973,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-03-06 06:54:34+00,2026-03-06 06:54:49.732326+00,Mel03,MEL03,#FF0080,65799e7b-60a6-4e26-8b8b-9c65450a659f,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-04-09 02:28:08.988981+00,2026-04-09 02:28:08.988981+00,ABC,ABCV,#800080,6b1339d7-03b6-4971-ab11-1a1d48f7eda3,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2027
+2026-08-03 08:37:34.857235+00,2026-08-03 08:37:34.857236+00,"CITY HARBOUR 25 & 58-64 DIGITAL DRIVE, DOCKLANDS, VIC 3008",CITY HARBOUR,#FF0080,6d71d788-58bc-482d-9d2e-63afb00d7cb5,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Kai Apartments Huskisson,KAI,#0C4A6E,6fafdaa9-d84b-40ea-8bdc-bb036d61fab3,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,LYNEHAM STAGE 04,LS04,#4C1D95,735a7524-b37c-4aa4-a6c2-bb6058d87404,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-03-02 10:18:15.522666+00,Collins Wharf 2,CW2,#155E75,7c3081dc-8cec-4967-b663-8a6148c65866,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2023
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Mascot Tower - Tower 1,MASCOT,#7C3AED,7fb5de34-98a0-441b-9e00-2051539e310e,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-08-12 03:24:28.39666+00,2026-08-12 03:24:28.396661+00,DEAKIN EMBASSY RESIDENCE,EMBASSY RESIDENCE,#FF0080,82abd9bb-d283-41fc-8b4a-702669609b96,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-07-24 01:46:51.900896+00,2026-07-24 01:46:51.900896+00,xx_NEW PROJECT,NEW PROJECT,#0000A0,88f34b68-8e17-41cc-9661-84754a60aef8,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-06-23 02:25:54.56795+00,2026-06-23 02:25:54.56795+00,Training,TRAINING ,#FF8000,8a679d53-3978-403f-bd60-210fec965d0d,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,~
+2026-01-24 00:00:00+00,2026-03-31 09:35:00.036899+00,Macaulay Road,MAC,#7C2D12,8fd2a544-5521-42e9-8471-4f8de800ce06,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-08-10 07:34:59.29926+00,2026-08-10 07:34:59.299261+00,"Queen Bridge St, Southbank",QUEENSBRIDGE ST,#8000FF,9175132c-b966-40a6-9ad1-02c7ddf9170f,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-01-24 00:00:00+00,2026-03-31 09:39:04.604187+00,Assemble Footscray,FOOTSCRAY,#991B1B,94a3515b-dbc5-4e6c-b533-776c2a1728ff,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-01-24 00:00:00+00,2026-03-02 10:18:51.976756+00,"2 Elm Grove, Brunswick East",ELM GROVE,#365314,95c99b9f-5e46-473c-8c82-4b5f0b9bd0fa,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,ISG - 56 Queens Parade,PALLADIAN,#312E81,967b86a5-1e5c-4645-9388-abb1173f3e19,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-03-02 10:17:21.486563+00,7-9 Surf Parade,SURF PARADE,#075985,9a7aa637-89cb-4036-9acd-e013f470ab9b,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-01-24 00:00:00+00,2026-03-02 10:19:19.912426+00,Mel02,MEL02,#1E3A8A,9ea343db-e42b-4a99-bd01-ce1ab0158771,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-08-10 02:34:56.197144+00,2026-08-10 02:34:56.197144+00,BALLORE & NASR HOUSE ,BALLORE,#FF8040,9f8968bb-5b22-41b0-b99c-9cb652cf3209,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-03-13 02:43:43+00,2026-03-13 03:56:33.807921+00,Balmain St Cremorne,BALMAIN,#FF8000,b85cca5f-548d-4e27-a9d3-e04483a13351,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2023
+2026-03-05 01:29:30+00,2026-03-05 02:05:23.59644+00,SYD 01,SYD01,#008000,bf72b984-9a56-4ffe-9723-0dbc0702e6c2,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,SYD 01LOCKWOOD ROAD DC78 LOCKWOOD ROAD ERSKINE PARK NSW 2759 - VER 02,,2025
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Skyview,SKYVIEW,#1D4ED8,c0d23ac5-7e0f-47bc-97eb-939e26fa3917,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Fairfield,FAIRFIELD,#065F46,c35fdea2-90c5-409a-bf4a-8c2ffb980784,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-03-03 05:27:05.840229+00,Leeds St,LEEDS,#0F766E,c66187a1-a97f-4b2f-ba60-aae11cb3d8f6,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,East Brunswick Vic3057,EBV,#134E4A,c748c3e3-a3fe-4b9d-9929-531604f30382,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-01-24 00:00:00+00,2026-02-26 08:36:43.768474+00,Moray St,MORAY,#1E40AF,cf316b36-b544-46b3-87f5-caf4bf7302ed,vu.donguyen@rincovitch.com.au,96FCEF00-994D-4BA9-ADAE-EA948702F606@admin.com.au,"42 Moray Street, Southbank",,2025
+2026-02-05 09:10:03+00,2026-08-14 02:13:08.867496+00,430 Chaple St,CHAPEL,#FF0080,d4350f6d-4c94-403a-96ef-b61bacbcec4a,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2023
+2026-01-24 00:00:00+00,2026-01-24 00:00:00+00,Officer,OFFICER,#1C1917,d5c2559d-f77a-43be-8961-560f0ac0a7f7,vu.donguyen@rincovitch.com.au,vu.donguyen@rincovitch.com.au,,,
+2026-04-29 02:27:02.209595+00,2026-04-29 02:27:02.209595+00,186 Wickham,WICKHAM,#80FF00,d9478d72-09a1-4c42-8ed3-9e4d373eaae6,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2026
+2026-05-25 04:18:02+00,2026-07-13 07:18:42.092324+00,Citta South Melbourne,CITTA,#0000FF,e6573c4e-aafc-4d86-a8e8-ac3a107629e7,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-01-24 00:00:00+00,2026-03-02 10:18:19.037045+00,Collins Wharf 3,CW3,#164E63,e742d27c-aa9c-43d4-8181-d85e61a5a4df,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2023
+2026-07-01 03:46:47.685682+00,2026-07-01 03:46:47.685682+00,"13-15 Jellicoe St, Cheltenham",JELLICOE,#800080,e85e0dcb-260d-490f-91b8-3d9bed2dea45,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-01-24 00:00:00+00,2026-05-25 06:44:41.670225+00,"31 The Avenue, Coburg",AVENUE,#3730A3,e9132fa4-a399-4f7a-9bb8-a23018516c39,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2026
+2026-01-24 00:00:00+00,2026-07-13 03:45:30.143137+00,Eden Rise Village Berwick Redevelopment,EDEN,#14532D,eb0e4dc2-4788-4110-be17-0788be31d3c7,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-01-24 00:00:00+00,2026-03-02 10:18:58.30549+00,Enclave,ENCLAVE,#3F3F46,edf478c2-70a7-4e09-acc4-e389c77ec3a2,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025
+2026-02-05 09:05:00+00,2026-03-31 09:36:08.723421+00,River Terrace Surfers Paradise,RIVER TERRACE,#8000FF,f3760566-34c3-43f7-87b3-25afcaf832fd,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2022
+2026-02-05 09:03:25+00,2026-03-02 10:19:28.71347+00,Ruby Ruby,RUBY,#FF80FF,f54868b3-d559-4368-935e-3b0bffc8b531,nhan.nguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,P0022 – 12–18 Crombie Street,,2022
+2026-01-24 00:00:00+00,2026-03-02 10:18:42.456731+00,"District Living, Docklands",DLD,#1E293B,f6ccfd82-347a-4a70-83c7-bb1e6efbae54,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2024
+2026-01-24 00:00:00+00,2026-03-31 09:32:04.987023+00,570 Little Bourke St,570LB,#7A2E0E,fbac4978-0011-4309-be87-1fed2423d4a3,vu.donguyen@rincovitch.com.au,nhan.nguyen@rincovitch.com.au,,,2025

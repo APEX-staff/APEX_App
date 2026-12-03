@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:models="clr-namespace:APEX.Core.Models;assembly=APEX.Core"
+  x:Class="APEX.Mobile.Views.ChatPage"
+  Title="{Binding Title}"
+  BackgroundColor="{DynamicResource BaseBackground}">
+  <Grid RowDefinitions="*,Auto">
+    <CollectionView
+      x:Name="ChatList"
+      ItemsSource="{Binding Lines}">
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="models:ChatLineItem">
+          <VerticalStackLayout Padding="12,4" Spacing="2">
+            <Label
+              Text="{Binding SenderName}"
+              FontSize="12"
+              TextColor="{DynamicResource Muted}"
+              IsVisible="{Binding ShowName}" />
+            <Border
+              Padding="10,8"
+              StrokeThickness="0"
+              HorizontalOptions="{Binding IsMine, Converter={StaticResource MineAlign}}"
+              BackgroundColor="{Binding IsMine, Converter={StaticResource MineColor}}">
+              <Border.StrokeShape>
+                <RoundRectangle CornerRadius="8" />
+              </Border.StrokeShape>
+              <VerticalStackLayout>
+                <Label Text="{Binding Text}" TextColor="{DynamicResource BaseForeground}" />
+                <Label Text="{Binding TimeLabel}" FontSize="11" TextColor="{DynamicResource Muted}" HorizontalOptions="End" />
+              </VerticalStackLayout>
+            </Border>
+          </VerticalStackLayout>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Grid
+      Grid.Row="1"
+      ColumnDefinitions="*,Auto"
+      Padding="10"
+      ColumnSpacing="8"
+      BackgroundColor="{DynamicResource ControlBackground}">
+      <Entry
+        Placeholder="Your message"
+        Text="{Binding Draft}"
+        ReturnCommand="{Binding SendCommand}" />
+      <Button
+        Grid.Column="1"
+        Text="Send"
+        Command="{Binding SendCommand}"
+        BackgroundColor="{DynamicResource ThemeAction}"
+        TextColor="{DynamicResource ThemeActionForeground}" />
+    </Grid>
+  </Grid>
+</ContentPage>

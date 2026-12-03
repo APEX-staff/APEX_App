@@ -1,0 +1,38 @@
+<UserControl
+  x:Class="APEXApp.Views.SettingsView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:vm="clr-namespace:APEXApp.ViewModels"
+  d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
+  mc:Ignorable="d">
+  <StackPanel
+    Margin="16"
+    HorizontalAlignment="Left">
+    <TextBlock
+      Text="{DynamicResource L.Theme}"
+      FontFamily="{DynamicResource FontBase}"
+      FontSize="{DynamicResource Header}"
+      Foreground="{DynamicResource BaseForeground}"
+      Margin="0,0,0,8" />
+    <ComboBox
+      Width="220"
+      IsEditable="False"
+      ItemsSource="{Binding Model.Themes}"
+      SelectedItem="{Binding Model.SelectedTheme, Mode=TwoWay}" />
+    <TextBlock
+      Text="Database (Supabase)"
+      FontFamily="{DynamicResource FontBase}"
+      FontSize="{DynamicResource Header}"
+      Foreground="{DynamicResource BaseForeground}"
+      Margin="0,16,0,8"
+      Visibility="{Binding CanSwitchSupabaseAccount, Converter={StaticResource BoolToVisible}}" />
+    <ComboBox
+      Width="220"
+      IsEditable="False"
+      ItemsSource="{Binding Model.SupabaseAccounts}"
+      SelectedItem="{Binding Model.SelectedSupabaseAccount, Mode=TwoWay}"
+      Visibility="{Binding CanSwitchSupabaseAccount, Converter={StaticResource BoolToVisible}}" />
+  </StackPanel>
+</UserControl>
