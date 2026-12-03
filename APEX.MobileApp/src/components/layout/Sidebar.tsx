@@ -418,6 +418,18 @@ export const Sidebar: React.FC = () => {
               {t(language, 'ImportTheme')}
             </button>
           </div>
+          {typeof window !== 'undefined' && !window.electronAPI?.getSystemUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowSettingsPopup(false);
+                useAppStore.getState().signOutWeb();
+              }}
+              className="w-full h-[30px] rounded border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/30 text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
+            >
+              Sign out (Switch Outlook)
+            </button>
+          )}
         </div>
         </>
       )}

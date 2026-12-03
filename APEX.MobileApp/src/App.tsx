@@ -12,12 +12,18 @@ import { LeaveView } from '@/components/leave/LeaveView';
 import { SetupView } from '@/components/setup/SetupView';
 import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
 import { useAppStore } from '@/store/useAppStore';
+import { getSupabase } from '@/services/supabase';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
 
 export const App: React.FC = () => {
   const {
     activeTab,
+    authState,
+    authEmail,
+    authError,
+    signInWithMicrosoft,
+    signOutWeb,
     initData,
     isDarkMode,
     themeName,
@@ -35,6 +41,14 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     initData();
+    if (typeof window !== 'undefined' && !window.electronAPI?.getSystemUser) {
+      const { data } = getSupabase().auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') {
+          initData();
+        }
+      });
+      return () => data.subscription.unsubscribe();
+    }
   }, [initData]);
 
   useEffect(() => {
@@ -121,6 +135,53 @@ export const App: React.FC = () => {
       pushToast('Error', 'Could not update borrow request.', 'error');
     }
   };
+
+  const isWeb = typeof window !== 'undefined' && !window.electronAPI?.getSystemUser;
+  if (isWeb && authState !== 'authenticated') {
+    return (
+      <div className={`flex h-screen w-screen items-center justify-center p-4 select-none ${themeShellClass}`}>
+        <div className="w-full max-w-[380px] rounded-[6px] border border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] p-6 shadow-lg text-center space-y-4">
+          <div className="text-[20px] font-bold tracking-tight">APEX App</div>
+          {authState === 'checking' ? (
+            <div className="text-[12px] text-[#9A9A9A] py-4">Checking Outlook session...</div>
+          ) : (
+            <>
+              <div className="text-[12px] text-[#9A9A9A]">
+                Sign in with your company Microsoft / Outlook account to continue.
+              </div>
+              {authError && (
+                <div className="text-[12px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-[4px] p-2.5 text-left">
+                  {authError}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => signInWithMicrosoft()}
+                className="w-full h-[38px] rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] hover:opacity-90 text-[13px] font-medium flex items-center justify-center space-x-2.5 transition-opacity"
+              >
+                <svg width="16" height="16" viewBox="0 0 21 21" aria-hidden="true">
+                  <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+                  <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+                  <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+                  <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+                </svg>
+                <span>Sign in with Microsoft</span>
+              </button>
+              {authEmail && (
+                <button
+                  type="button"
+                  onClick={() => signOutWeb()}
+                  className="text-[11px] text-[#9A9A9A] hover:underline"
+                >
+                  Sign out ({authEmail})
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden ${themeShellClass}`}>

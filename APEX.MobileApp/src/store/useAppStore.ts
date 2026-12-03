@@ -60,6 +60,11 @@ interface AppState {
   dismissBanner: (id: string) => void;
 
   // Initialization & Realtime
+  authState: 'checking' | 'unauthenticated' | 'authenticated';
+  authEmail: string | null;
+  authError: string | null;
+  signInWithMicrosoft: () => Promise<void>;
+  signOutWeb: () => Promise<void>;
   initData: () => Promise<void>;
   subscribeRealtime: () => () => void;
 
@@ -237,6 +242,38 @@ export const useAppStore = create<AppState>((set, get) => ({
     leave_cc_rank: 3,
   },
   statusColors: [],
+  authState: typeof window !== 'undefined' && window.electronAPI?.getSystemUser ? 'authenticated' : 'checking',
+  authEmail: null,
+  authError: null,
+  signInWithMicrosoft: async () => {
+    set({ authError: null });
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : undefined;
+    const { error } = await getSupabase().auth.signInWithOAuth({
+      provider: 'azure',
+      options: {
+        scopes: 'email profile openid',
+        redirectTo,
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+    if (error) {
+      set({ authError: error.message });
+    }
+  },
+  signOutWeb: async () => {
+    await getSupabase().auth.signOut().catch(() => {});
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('apex_current_user_id');
+    }
+    hasInitializedUser = false;
+    set({
+      authState: 'unauthenticated',
+      authEmail: null,
+      authError: null,
+      currentUser: DEFAULT_USER,
+    });
+  },
   operatorIsAdminApp: false,
   selectedRoleOverride: null,
   setSelectedRoleOverride: (roleName) => set({ selectedRoleOverride: roleName }),
@@ -853,29 +890,64 @@ openNotification: async (item) => {
         setupService.fetchStatusColors().catch(() => []),
       ]);
 
-      // Resolve currentUser matching UserViewModel.cs:695-705 (OutlookEmail first, then savedId)
+      // Resolve currentUser: Electron uses OutlookEmail (getSystemUser); Web uses Microsoft OAuth session
+      const isElectron = typeof window !== 'undefined' && Boolean(window.electronAPI?.getSystemUser);
       let current = get().currentUser;
-      if (!hasInitializedUser || !current.id || !users.some((u) => u.id === current.id)) {
+
+      if (!isElectron) {
+        const params = new URLSearchParams(window.location.search || window.location.hash.replace(/^#/, '?'));
+        const oauthErr = params.get('error_description') || params.get('error');
+        const { data: sessionData } = await getSupabase().auth.getSession();
+        const sessionEmail = sessionData?.session?.user?.email?.trim() || '';
+
+        if (!sessionEmail) {
+          set({
+            authState: 'unauthenticated',
+            authEmail: null,
+            authError: oauthErr || get().authError,
+            isLoadingData: false,
+          });
+          return;
+        }
+
+        const lower = sessionEmail.toLowerCase();
+        const activeUsers = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete');
+        const matched =
+          activeUsers.find((u) => u.email.toLowerCase() === lower) ||
+          activeUsers.find((u) => u.email.toLowerCase().startsWith(lower.split('@')[0] + '@'));
+
+        if (!matched) {
+          set({
+            authState: 'unauthenticated',
+            authEmail: sessionEmail,
+            authError: `No APEX user found for ${sessionEmail}. Please sign in with your company Outlook account.`,
+            isLoadingData: false,
+          });
+          return;
+        }
+
+        current = matched;
+        localStorage.setItem('apex_current_user_id', matched.id);
+        set({ authState: 'authenticated', authEmail: sessionEmail, authError: null });
+      } else if (!hasInitializedUser || !current.id || !users.some((u) => u.id === current.id)) {
         hasInitializedUser = true;
         let matched: User | undefined;
 
-        if (typeof window !== 'undefined' && window.electronAPI?.getSystemUser) {
-          try {
-            const sysUser = await window.electronAPI.getSystemUser();
-            if (sysUser) {
-              const lower = sysUser.toLowerCase().trim();
-              const activeUsers = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete');
-              matched =
-                activeUsers.find((u) => u.email.toLowerCase() === lower) ||
-                activeUsers.find((u) => u.email.toLowerCase().startsWith(lower.split('@')[0] + '@')) ||
-                activeUsers.find((u) => u.name.toLowerCase().includes(lower.split('.')[0]));
-              if (!matched && lower.includes('@')) {
-                get().pushToast('Account', `No APEX user for ${sysUser}`, 'info');
-              }
+        try {
+          const sysUser = await window.electronAPI!.getSystemUser();
+          if (sysUser) {
+            const lower = sysUser.toLowerCase().trim();
+            const activeUsers = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete');
+            matched =
+              activeUsers.find((u) => u.email.toLowerCase() === lower) ||
+              activeUsers.find((u) => u.email.toLowerCase().startsWith(lower.split('@')[0] + '@')) ||
+              activeUsers.find((u) => u.name.toLowerCase().includes(lower.split('.')[0]));
+            if (!matched && lower.includes('@')) {
+              get().pushToast('Account', `No APEX user for ${sysUser}`, 'info');
             }
-          } catch {
-            // ignore
           }
+        } catch {
+          // ignore
         }
 
         if (!matched) {
@@ -889,8 +961,10 @@ openNotification: async (item) => {
           users.find((u) => u.name.toLowerCase().includes('nhan nguyen')) ||
           users[0] ||
           DEFAULT_USER;
+        set({ authState: 'authenticated' });
       } else {
         current = users.find((u) => u.id === current.id) || current;
+        set({ authState: 'authenticated' });
       }
 
       const operatorIsAdminApp =
