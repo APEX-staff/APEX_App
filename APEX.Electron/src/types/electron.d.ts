@@ -4,6 +4,15 @@ export interface ElectronAPI {
   setBadge: (count: number) => void;
   openPath: (path: string) => Promise<string>;
   getSystemUser: () => Promise<string>;
+  sendRemoteControlEvent?: (evt: {
+    type: 'move' | 'down' | 'up' | 'wheel' | 'keydown' | 'keyup';
+    nx?: number;
+    ny?: number;
+    button?: number;
+    deltaY?: number;
+    keyCode?: number;
+  }) => void;
+  stopRemoteControl?: () => void;
   isElectron: boolean;
 }
 

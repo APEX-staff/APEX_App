@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, Notification, Tray, Menu, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Notification, Tray, Menu, nativeImage, shell, desktopCapturer, session, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
-import { exec } from 'node:child_process';
+import { exec, spawn, ChildProcessByStdio } from 'node:child_process';
+import type { Writable } from 'node:stream';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
@@ -422,6 +423,92 @@ function setupIpcHandlers() {
       });
     });
   });
+
+  // 6. Native Remote Control (Windows user32.dll via persistent PowerShell stdin)
+  let inputProc: ChildProcessByStdio<Writable, null, null> | null = null;
+  const ensureInputHelper = (): ChildProcessByStdio<Writable, null, null> | null => {
+    if (process.platform !== 'win32') return null;
+    if (inputProc && !inputProc.killed) return inputProc;
+    const psScript = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class ApexInput {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+}
+"@
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $p = $line.Split(' ')
+  switch ($p[0]) {
+    'M'  { [ApexInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null }
+    'LD' { [ApexInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null; [ApexInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) }
+    'LU' { [ApexInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null; [ApexInput]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) }
+    'RD' { [ApexInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null; [ApexInput]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero) }
+    'RU' { [ApexInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null; [ApexInput]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero) }
+    'W'  { [ApexInput]::mouse_event(0x0800, 0, 0, [int]$p[1], [UIntPtr]::Zero) }
+    'KD' { [ApexInput]::keybd_event([byte][int]$p[1], 0, 0, [UIntPtr]::Zero) }
+    'KU' { [ApexInput]::keybd_event([byte][int]$p[1], 0, 2, [UIntPtr]::Zero) }
+  }
+}
+`;
+    const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-NonInteractive', '-EncodedCommand', encoded], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+      windowsHide: true,
+    });
+    inputProc = proc;
+    proc.on('exit', () => {
+      if (inputProc === proc) inputProc = null;
+    });
+    return proc;
+  };
+
+  const stopInputHelper = () => {
+    if (inputProc && !inputProc.killed) {
+      try {
+        inputProc.stdin.end();
+        inputProc.kill();
+      } catch {
+        // ignore
+      }
+    }
+    inputProc = null;
+  };
+
+  ipcMain.on('remote-control-event', (_event, evt: {
+    type: 'move' | 'down' | 'up' | 'wheel' | 'keydown' | 'keyup';
+    nx?: number;
+    ny?: number;
+    button?: number;
+    deltaY?: number;
+    keyCode?: number;
+  }) => {
+    const proc = ensureInputHelper();
+    if (!proc || !proc.stdin.writable) return;
+    const primary = screen.getPrimaryDisplay();
+    const dipX = primary.bounds.x + (evt.nx ?? 0) * primary.bounds.width;
+    const dipY = primary.bounds.y + (evt.ny ?? 0) * primary.bounds.height;
+    const pt = screen.dipToScreenPoint({ x: Math.round(dipX), y: Math.round(dipY) });
+    if (evt.type === 'move') {
+      proc.stdin.write(`M ${pt.x} ${pt.y}\n`);
+    } else if (evt.type === 'down') {
+      proc.stdin.write(`${evt.button === 2 ? 'RD' : 'LD'} ${pt.x} ${pt.y}\n`);
+    } else if (evt.type === 'up') {
+      proc.stdin.write(`${evt.button === 2 ? 'RU' : 'LU'} ${pt.x} ${pt.y}\n`);
+    } else if (evt.type === 'wheel') {
+      const wheelDelta = (evt.deltaY ?? 0) > 0 ? -120 : 120;
+      proc.stdin.write(`W ${wheelDelta}\n`);
+    } else if (evt.type === 'keydown' && typeof evt.keyCode === 'number') {
+      proc.stdin.write(`KD ${evt.keyCode}\n`);
+    } else if (evt.type === 'keyup' && typeof evt.keyCode === 'number') {
+      proc.stdin.write(`KU ${evt.keyCode}\n`);
+    }
+  });
+
+  ipcMain.on('remote-control-stop', stopInputHelper);
+  app.on('will-quit', stopInputHelper);
 }
 
 // Single instance lock
@@ -452,6 +539,14 @@ if (!gotTheLock) {
     }
 
     try {
+      session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+        try {
+          const sources = await desktopCapturer.getSources({ types: ['screen'] });
+          callback({ video: sources[0] });
+        } catch {
+          callback({});
+        }
+      });
       createMainWindow();
       setupIpcHandlers();
     } catch (err) {

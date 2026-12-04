@@ -29,6 +29,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { messageService, ChatRoom, ChatMessage, RoomFileItem } from '@/services/messageService';
 import { notifyService } from '@/services/notifyService';
 import { storageService, BUCKETS } from '@/services/storageService';
+import { useCallStore } from '@/services/callService';
 import { getSupabase } from '@/services/supabase';
 import { ApexFileViewerModal, ApexViewerItem, classifyViewerKind } from '../ui/ApexControls';
 
@@ -417,16 +418,35 @@ export const MessageView: React.FC = () => {
     }
   };
 
-  const startCall = async () => {
+  const startCall = async (withVideo = false) => {
     const roomId = await ensureRoomId();
     if (!roomId) return;
-    const url = `https://meet.jit.si/APEX${roomId.replace(/[^a-zA-Z0-9]/g, '')}#config.prejoinPageEnabled=false`;
-    await messageService.sendMessage(roomId, currentUser.id, url, 'call', null, 'Call');
-    if (window.electronAPI?.openPath) {
-      window.electronAPI.openPath(url);
-    } else {
-      window.open(url, '_blank');
+    const targetUserIds =
+      selectedMode === 'room' && activeRoom
+        ? activeRoom.memberIds.filter((id) => id !== currentUser.id)
+        : activeUserId
+        ? [activeUserId]
+        : [];
+    if (targetUserIds.length === 0) {
+      pushToast('Call', 'No recipient in this conversation.', 'info');
+      return;
     }
+    await useCallStore.getState().startOutgoingCall({
+      roomId,
+      callerId: currentUser.id,
+      callerName: currentUser.name || currentUser.email,
+      targetUserIds,
+      peerName: headerTitle,
+      withVideo,
+    });
+    await messageService.sendMessage(
+      roomId,
+      currentUser.id,
+      withVideo ? 'Started a video call' : 'Started an audio call',
+      'call',
+      null,
+      'Call'
+    );
     await refreshActiveRoomData(roomId);
   };
 
@@ -758,8 +778,11 @@ export const MessageView: React.FC = () => {
             >
               <Search size={16} />
             </button>
-            <button onClick={startCall} className="p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300" title="Start Call">
-              <Phone size={16} />
+            <button onClick={() => startCall(false)} className="apex-icon-btn" title="Audio Call">
+              <Phone size={17} />
+            </button>
+            <button onClick={() => startCall(true)} className="apex-icon-btn" title="Video Call / Screen Share">
+              <Video size={17} />
             </button>
             {selectedMode === 'room' && activeRoom && (
               <button

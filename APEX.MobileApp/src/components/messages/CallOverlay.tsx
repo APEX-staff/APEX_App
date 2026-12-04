@@ -1,0 +1,360 @@
+import React, { useEffect, useRef } from 'react';
+import {
+  Phone,
+  PhoneOff,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  Monitor,
+  MonitorOff,
+  MousePointer2,
+  Minimize2,
+  Maximize2,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { useCallStore } from '@/services/callService';
+import { useAppStore } from '@/store/useAppStore';
+
+export const CallOverlay: React.FC = () => {
+  const { currentUser } = useAppStore();
+  const {
+    status,
+    peerName,
+    incomingCall,
+    localStream,
+    remoteStream,
+    isMicMuted,
+    isCameraOn,
+    isSharingScreen,
+    remoteIsSharingScreen,
+    isMinimized,
+    rcRequestPendingFrom,
+    rcGrantedToRemote,
+    rcControllingRemote,
+    rcRemoteDesktopCapable,
+    remotePointer,
+    acceptIncomingCall,
+    rejectIncomingCall,
+    endCall,
+    toggleMic,
+    toggleCamera,
+    toggleScreenShare,
+    toggleMinimize,
+    requestRemoteControl,
+    respondRemoteControl,
+    stopRemoteControl,
+    sendRemoteControlInput,
+  } = useCallStore();
+
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const lastMoveSentRef = useRef(0);
+
+  useEffect(() => {
+    if (remoteVideoRef.current && remoteStream) {
+      remoteVideoRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream, isMinimized]);
+
+  useEffect(() => {
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream;
+    }
+  }, [localStream, isMinimized]);
+
+  useEffect(() => {
+    if (!rcGrantedToRemote && !rcControllingRemote) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopRemoteControl();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [rcGrantedToRemote, rcControllingRemote, stopRemoteControl]);
+
+  if (status === 'idle') return null;
+
+  // Incoming Call Banner
+  if (status === 'ringing' && incomingCall) {
+    return (
+      <div className="fixed top-4 right-4 z-[90] w-[320px] rounded-[6px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] p-4 shadow-2xl space-y-3">
+        <div className="flex items-center space-x-3">
+          <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center animate-pulse shrink-0">
+            <Phone size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-bold truncate">{incomingCall.callerName}</div>
+            <div className="text-[11px] text-[#9A9A9A]">
+              Incoming {incomingCall.withVideo ? 'video' : 'audio'} call...
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-end space-x-2">
+          <button
+            type="button"
+            onClick={() => rejectIncomingCall(currentUser.name)}
+            className="px-3 h-[32px] rounded-[4px] bg-red-600 hover:bg-red-700 text-white text-[12px] font-medium flex items-center space-x-1.5"
+          >
+            <PhoneOff size={14} />
+            <span>Decline</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => acceptIncomingCall(incomingCall.withVideo, currentUser.id, currentUser.name)}
+            className="px-3 h-[32px] rounded-[4px] bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium flex items-center space-x-1.5"
+          >
+            <Phone size={14} />
+            <span>Accept</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Normalized coordinates inside actual rendered video frame (accounting for object-contain letterboxing)
+  const getNormalizedCoords = (e: React.MouseEvent<HTMLVideoElement>) => {
+    const video = remoteVideoRef.current;
+    if (!video) return null;
+    const rect = video.getBoundingClientRect();
+    const vw = video.videoWidth || rect.width;
+    const vh = video.videoHeight || rect.height;
+    const videoAspect = vw / vh;
+    const boxAspect = rect.width / rect.height;
+    let renderW = rect.width;
+    let renderH = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (boxAspect > videoAspect) {
+      renderW = rect.height * videoAspect;
+      offsetX = (rect.width - renderW) / 2;
+    } else {
+      renderH = rect.width / videoAspect;
+      offsetY = (rect.height - renderH) / 2;
+    }
+    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left - offsetX) / renderW));
+    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top - offsetY) / renderH));
+    return { nx, ny };
+  };
+
+  if (isMinimized) {
+    return (
+      <div className="fixed bottom-4 right-4 z-[90] flex items-center space-x-2 rounded-[6px] border border-[var(--apex-popup-border)] bg-[#1A1A1A] text-white px-3 py-2 shadow-2xl">
+        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+        <span className="text-[12px] font-medium max-w-[140px] truncate">{peerName}</span>
+        <button type="button" onClick={toggleMic} className="p-1.5 rounded hover:bg-white/10" title="Mute/Unmute">
+          {isMicMuted ? <MicOff size={14} className="text-red-400" /> : <Mic size={14} />}
+        </button>
+        <button type="button" onClick={toggleMinimize} className="p-1.5 rounded hover:bg-white/10" title="Expand">
+          <Maximize2 size={14} />
+        </button>
+        <button type="button" onClick={endCall} className="p-1.5 rounded bg-red-600 hover:bg-red-700" title="End Call">
+          <PhoneOff size={14} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none">
+      <div className="w-full max-w-[1100px] h-[85vh] bg-[#181818] text-white rounded-[6px] border border-[#3A3A3A] flex flex-col overflow-hidden shadow-2xl">
+        {/* Top Bar */}
+        <div className="h-12 px-4 border-b border-[#2E2E2E] flex items-center justify-between bg-[#202020] shrink-0">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <span className={`w-2.5 h-2.5 rounded-full ${status === 'connected' ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'}`} />
+            <span className="text-[13px] font-semibold truncate">{peerName}</span>
+            <span className="text-[11px] text-gray-400">
+              {status === 'calling' ? 'Calling...' : 'Connected'}
+            </span>
+            {rcControllingRemote && (
+              <span className="px-2 py-0.5 rounded bg-emerald-600/30 border border-emerald-500/50 text-[11px] text-emerald-300">
+                Remote Control Active {!rcRemoteDesktopCapable ? '(Pointer only — peer on Web)' : '(Esc to stop)'}
+              </span>
+            )}
+            {rcGrantedToRemote && (
+              <span className="px-2 py-0.5 rounded bg-amber-600/30 border border-amber-500/50 text-[11px] text-amber-300">
+                Remote User Controlling Screen (Esc to stop)
+              </span>
+            )}
+          </div>
+          <div className="flex items-center space-x-1.5">
+            {remoteIsSharingScreen && !rcControllingRemote && (
+              <button
+                type="button"
+                onClick={() => requestRemoteControl(currentUser.name)}
+                className="px-2.5 h-[30px] rounded-[4px] bg-blue-600 hover:bg-blue-700 text-[12px] font-medium flex items-center space-x-1.5"
+              >
+                <MousePointer2 size={14} />
+                <span>Request Control</span>
+              </button>
+            )}
+            {(rcControllingRemote || rcGrantedToRemote) && (
+              <button
+                type="button"
+                onClick={stopRemoteControl}
+                className="px-2.5 h-[30px] rounded-[4px] bg-red-600 hover:bg-red-700 text-[12px] font-medium flex items-center space-x-1"
+              >
+                <X size={14} />
+                <span>Stop Control</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleMinimize}
+              className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+              title="Minimize"
+            >
+              <Minimize2 size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Remote Control Request Banner for Sharer */}
+        {rcRequestPendingFrom && (
+          <div className="px-4 py-2 bg-blue-950/90 border-b border-blue-700 flex items-center justify-between text-[12px]">
+            <div className="flex items-center space-x-2">
+              <ShieldCheck size={16} className="text-blue-400" />
+              <span>
+                <b>{rcRequestPendingFrom}</b> is requesting remote control of your screen.
+              </span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                onClick={() => respondRemoteControl(false)}
+                className="px-3 h-[28px] rounded bg-white/10 hover:bg-white/20"
+              >
+                Deny
+              </button>
+              <button
+                type="button"
+                onClick={() => respondRemoteControl(true)}
+                className="px-3 h-[28px] rounded bg-emerald-600 hover:bg-emerald-700 font-medium"
+              >
+                Allow Control
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Main Video / Screen Stage */}
+        <div className="flex-1 relative bg-[#111111] flex items-center justify-center overflow-hidden">
+          {remoteStream && remoteStream.getTracks().length > 0 ? (
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              tabIndex={rcControllingRemote ? 0 : undefined}
+              onContextMenu={(e) => {
+                if (rcControllingRemote) e.preventDefault();
+              }}
+              onMouseMove={(e) => {
+                if (!rcControllingRemote) return;
+                const now = performance.now();
+                if (now - lastMoveSentRef.current < 30) return;
+                lastMoveSentRef.current = now;
+                const pt = getNormalizedCoords(e);
+                if (pt) sendRemoteControlInput({ type: 'move', nx: pt.nx, ny: pt.ny });
+              }}
+              onMouseDown={(e) => {
+                if (!rcControllingRemote) return;
+                const pt = getNormalizedCoords(e);
+                if (pt) sendRemoteControlInput({ type: 'down', nx: pt.nx, ny: pt.ny, button: e.button });
+              }}
+              onMouseUp={(e) => {
+                if (!rcControllingRemote) return;
+                const pt = getNormalizedCoords(e);
+                if (pt) sendRemoteControlInput({ type: 'up', nx: pt.nx, ny: pt.ny, button: e.button });
+              }}
+              onWheel={(e) => {
+                if (!rcControllingRemote) return;
+                sendRemoteControlInput({ type: 'wheel', deltaY: e.deltaY });
+              }}
+              onKeyDown={(e) => {
+                if (!rcControllingRemote || e.key === 'Escape') return;
+                e.preventDefault();
+                sendRemoteControlInput({ type: 'keydown', keyCode: e.keyCode });
+              }}
+              onKeyUp={(e) => {
+                if (!rcControllingRemote || e.key === 'Escape') return;
+                e.preventDefault();
+                sendRemoteControlInput({ type: 'keyup', keyCode: e.keyCode });
+              }}
+              className={`w-full h-full object-contain outline-none ${rcControllingRemote ? 'cursor-crosshair' : ''}`}
+            />
+          ) : (
+            <div className="text-center space-y-2 text-gray-400">
+              <div className="w-16 h-16 mx-auto rounded-full bg-[#2A2A2A] flex items-center justify-center text-xl font-bold text-white">
+                {(peerName || 'U').slice(0, 2).toUpperCase()}
+              </div>
+              <div className="text-sm font-medium text-white">{peerName}</div>
+              <div className="text-xs">{status === 'calling' ? 'Ringing...' : 'Audio connected'}</div>
+            </div>
+          )}
+
+          {/* Remote Pointer Overlay (useful when peer shares from browser) */}
+          {remotePointer?.active && isSharingScreen && (
+            <div
+              style={{ left: `${remotePointer.nx * 100}%`, top: `${remotePointer.ny * 100}%` }}
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-red-500/80 border-2 border-white shadow"
+            />
+          )}
+
+          {/* Local PiP Preview */}
+          {localStream && (isCameraOn || isSharingScreen) && (
+            <video
+              ref={localVideoRef}
+              autoPlay
+              muted
+              playsInline
+              className="absolute bottom-3 right-3 w-[200px] h-[120px] rounded-[4px] border border-[#444] bg-black object-cover shadow-lg"
+            />
+          )}
+        </div>
+
+        {/* Bottom Controls */}
+        <div className="h-16 px-4 border-t border-[#2E2E2E] bg-[#202020] flex items-center justify-center space-x-3 shrink-0">
+          <button
+            type="button"
+            onClick={toggleMic}
+            className={`w-10 h-10 rounded-full flex items-center justify-center ${
+              isMicMuted ? 'bg-red-600 text-white' : 'bg-[#323232] hover:bg-[#444]'
+            }`}
+            title={isMicMuted ? 'Unmute' : 'Mute'}
+          >
+            {isMicMuted ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+          <button
+            type="button"
+            onClick={toggleCamera}
+            className={`w-10 h-10 rounded-full flex items-center justify-center ${
+              isCameraOn ? 'bg-blue-600 text-white' : 'bg-[#323232] hover:bg-[#444]'
+            }`}
+            title={isCameraOn ? 'Turn Camera Off' : 'Turn Camera On'}
+          >
+            {isCameraOn ? <Video size={18} /> : <VideoOff size={18} />}
+          </button>
+          <button
+            type="button"
+            onClick={toggleScreenShare}
+            className={`px-3.5 h-10 rounded-full flex items-center space-x-2 text-[12px] font-medium ${
+              isSharingScreen ? 'bg-emerald-600 text-white' : 'bg-[#323232] hover:bg-[#444]'
+            }`}
+            title="Share Screen"
+          >
+            {isSharingScreen ? <MonitorOff size={18} /> : <Monitor size={18} />}
+            <span>{isSharingScreen ? 'Stop Share' : 'Share Screen'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={endCall}
+            className="w-12 h-10 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center"
+            title="End Call"
+          >
+            <PhoneOff size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

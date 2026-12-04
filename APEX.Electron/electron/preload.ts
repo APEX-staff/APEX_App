@@ -16,5 +16,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSystemUser: (): Promise<string> => {
     return ipcRenderer.invoke('get-system-user');
   },
+  sendRemoteControlEvent: (evt: any): void => {
+    ipcRenderer.send('remote-control-event', evt);
+  },
+  stopRemoteControl: (): void => {
+    ipcRenderer.send('remote-control-stop');
+  },
   isElectron: true
 });

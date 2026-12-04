@@ -1,6 +1,8 @@
 ﻿import React, { useEffect } from 'react';
 import { X, Bell, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { CallOverlay } from '@/components/messages/CallOverlay';
+import { useCallStore } from '@/services/callService';
 import { TaskView } from '@/components/tasks/TaskView';
 import { UserView } from '@/components/users/UserView';
 import { DashboardView } from '@/components/dashboard/DashboardView';
@@ -58,6 +60,11 @@ export const App: React.FC = () => {
       document.documentElement.classList.remove('dark');
     }
   }, [isDarkMode]);
+
+  useEffect(() => {
+    if (!currentUser?.id || authState !== 'authenticated') return;
+    return useCallStore.getState().initGlobalListener(currentUser.id);
+  }, [currentUser?.id, authState]);
 
   const renderActiveView = () => {
     switch (activeTab) {
@@ -191,6 +198,8 @@ export const App: React.FC = () => {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
         {renderActiveView()}
+
+        <CallOverlay />
 
         {/* Global Borrow Request Review Overlay */}
         {borrowReviewNotify && (
