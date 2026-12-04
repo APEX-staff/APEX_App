@@ -635,10 +635,14 @@ export const TimeSheetView: React.FC = () => {
 
     if (mailRes.sent) {
       pushToast('Sent', 'Timesheet submitted & emailed via Outlook.', 'success');
-    } else if (mailRes.reason === 'expired') {
-      pushToast('Sent', 'Timesheet saved, but Outlook mail token expired. Sign out & sign in again to send email.', 'info');
+    } else if (mailRes.reason === 'disabled') {
+      pushToast('Sent', 'Timesheet submitted (Mail is OFF in Setup).', 'info');
+    } else if (mailRes.reason === 'no_token' || mailRes.reason === 'expired') {
+      pushToast('Sent (No Mail)', 'Timesheet saved, but no Outlook mail token. Please Sign out & Sign in again.', 'info');
+    } else if (mailRes.reason === 'no_recipient') {
+      pushToast('Sent (No Mail)', 'Timesheet saved, but recipient email (Vu Do / Manager) is empty.', 'info');
     } else {
-      pushToast('Sent', 'Timesheet submitted.', 'success');
+      pushToast('Sent (Mail Failed)', `Timesheet saved, mail error: ${mailRes.error || mailRes.reason}`, 'error');
     }
   };
 
