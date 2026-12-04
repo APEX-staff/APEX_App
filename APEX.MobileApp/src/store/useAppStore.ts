@@ -252,7 +252,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { error } = await getSupabase().auth.signInWithOAuth({
       provider: 'azure',
       options: {
-        scopes: 'email profile openid',
+        scopes: 'email profile openid Mail.Send',
         redirectTo,
         queryParams: { prompt: 'select_account' },
       },
@@ -265,6 +265,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await getSupabase().auth.signOut().catch(() => {});
     if (typeof window !== 'undefined') {
       localStorage.removeItem('apex_current_user_id');
+      localStorage.removeItem('apex_ms_provider_token');
     }
     hasInitializedUser = false;
     set({
@@ -898,6 +899,10 @@ openNotification: async (item) => {
         const params = new URLSearchParams(window.location.search || window.location.hash.replace(/^#/, '?'));
         const oauthErr = params.get('error_description') || params.get('error');
         const { data: sessionData } = await getSupabase().auth.getSession();
+        const providerToken = (sessionData?.session as any)?.provider_token as string | undefined;
+        if (providerToken && typeof window !== 'undefined') {
+          localStorage.setItem('apex_ms_provider_token', providerToken);
+        }
         const sessionEmail = sessionData?.session?.user?.email?.trim() || '';
 
         if (!sessionEmail) {

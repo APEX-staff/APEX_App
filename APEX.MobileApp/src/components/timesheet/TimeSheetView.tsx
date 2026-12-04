@@ -5,6 +5,7 @@ import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/
 import { getIsoWeekInfo, getIsoWeekRange, workHours } from '@/utils/dateUtils';
 import { getTaskStatusName } from '@/utils/statusConstants';
 import { notifyService } from '@/services/notifyService';
+import { mailService, resolveUserEmail } from '@/services/mailService';
 import { getSupabase } from '@/services/supabase';
 import { ApexAvatar, ApexHoverTooltip, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
 
@@ -32,7 +33,7 @@ const defaultTypeForTeam = (team?: string, isApexVirtual?: boolean): string => {
 };
 
 export const TimeSheetView: React.FC = () => {
-  const { projects, users, tasks, currentUser, roles, userRoles, selectedRoleOverride, can, isAdminApp, pushToast } = useAppStore();
+  const { projects, users, tasks, currentUser, appSettings, roles, userRoles, selectedRoleOverride, can, isAdminApp, pushToast } = useAppStore();
 
   const initialWeek = useMemo(() => getIsoWeekInfo(new Date()), []);
   const [selectedYear, setSelectedYear] = useState<number>(initialWeek.year);
@@ -602,7 +603,43 @@ export const TimeSheetView: React.FC = () => {
         body: `${currentUser.name} submitted TimeSheet for Week ${selectedWeek}/${selectedYear}.`,
       });
     }
-    pushToast('Sent', 'Timesheet submitted.', 'success');
+
+    const vu =
+      users.find((u) => u.name.trim().toLowerCase() === 'vu do') ||
+      users.find((u) => u.id === currentUser.managerId);
+    const toEmail = resolveUserEmail(vu?.email, appSettings.email_domain);
+    const monUtc = weekDates[0]?.date;
+    const monday = monUtc
+      ? new Date(monUtc.getUTCFullYear(), monUtc.getUTCMonth(), monUtc.getUTCDate())
+      : new Date();
+    const mailRows = myRows
+      .filter((r) => Boolean(r.projectId))
+      .map((r) => {
+        const p = projects.find((x) => x.id === r.projectId);
+        return {
+          projectLabel: p ? (p.key ? `${p.key} - ${p.name}` : p.name) : r.projectId,
+          typeName: r.type || '',
+          days: [r.mon, r.tue, r.wed, r.thu, r.fri, r.sat, r.sun],
+        };
+      });
+
+    const mailRes = await mailService.sendTimesheet({
+      mailEnabled: appSettings.mail,
+      toEmail,
+      ownerName: currentUser.name || currentUser.email,
+      week: selectedWeek,
+      year: selectedYear,
+      monday,
+      rows: mailRows,
+    });
+
+    if (mailRes.sent) {
+      pushToast('Sent', 'Timesheet submitted & emailed via Outlook.', 'success');
+    } else if (mailRes.reason === 'expired') {
+      pushToast('Sent', 'Timesheet saved, but Outlook mail token expired. Sign out & sign in again to send email.', 'info');
+    } else {
+      pushToast('Sent', 'Timesheet submitted.', 'success');
+    }
   };
 
   const dayTotals = useMemo(() => {

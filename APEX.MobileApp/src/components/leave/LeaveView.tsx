@@ -20,6 +20,7 @@ import {
 import { useAppStore } from '@/store/useAppStore';
 import { leaveService, LeaveItem, LeaveSpanItem } from '@/services/leaveService';
 import { notifyService } from '@/services/notifyService';
+import { mailService, resolveUserEmail } from '@/services/mailService';
 import { ApexAvatar, ApexHoverTooltip, ApexProgressRing, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
 import { getSupabase } from '@/services/supabase';
 
@@ -112,7 +113,7 @@ const calcLeaveDays = (lv: LeaveItem): number =>
   Math.round(lv.spans.reduce((sum, sp) => sum + toUISpan(sp).dayWeight, 0) * 100) / 100;
 
 export const LeaveView: React.FC = () => {
-  const { users, currentUser, roles, userRoles, can, pushToast, refreshPendingLeaveCount } = useAppStore();
+  const { users, currentUser, appSettings, roles, userRoles, can, pushToast, refreshPendingLeaveCount } = useAppStore();
 
   const canInteract = can('interact');
   const canShowApproved = can('show_approved');
@@ -424,6 +425,24 @@ export const LeaveView: React.FC = () => {
             body: `${currentUser.name} requested ${leaveKind} leave: ${leaveReason.trim()}`,
           });
         }
+        const approverUser = users.find((u) => u.id === leaveApprover);
+        const toEmail = resolveUserEmail(approverUser?.email, appSettings.email_domain);
+        const ccEmails = leaveCcIds
+          .map((id) => resolveUserEmail(users.find((u) => u.id === id)?.email, appSettings.email_domain))
+          .filter(Boolean);
+        const kindLabel = LEAVE_KINDS.find((k) => k.value === leaveKind)?.label || leaveKind;
+        const whenText = spans.map((s) => `${s.date} (${s.startTime} - ${s.endTime})`).join(', ');
+        const hoursText = formatHoursText(spans);
+        mailService.sendLeaveRequest({
+          toEmail,
+          ccEmails,
+          applicantName: currentUser.name || currentUser.email,
+          approverName: approverUser?.name || 'Approver',
+          kind: kindLabel,
+          whenText,
+          hoursText,
+          reason: leaveReason.trim(),
+        }).catch(() => {});
       }
 
       pushToast(
@@ -451,6 +470,22 @@ export const LeaveView: React.FC = () => {
         body: `${currentUser.name} requested ${lv.type} leave: ${lv.reason}`,
       });
     }
+    const approverUser = users.find((u) => u.id === lv.approverId);
+    const toEmail = resolveUserEmail(approverUser?.email, appSettings.email_domain);
+    const ccEmails = (lv.ccIds || [])
+      .map((id) => resolveUserEmail(users.find((u) => u.id === id)?.email, appSettings.email_domain))
+      .filter(Boolean);
+    const kindLabel = LEAVE_KINDS.find((k) => k.value === lv.type)?.label || lv.type;
+    mailService.sendLeaveRequest({
+      toEmail,
+      ccEmails,
+      applicantName: currentUser.name || currentUser.email,
+      approverName: approverUser?.name || 'Approver',
+      kind: kindLabel,
+      whenText: lv.spans.map((s) => `${s.startAt.slice(0, 10)}`).join(', '),
+      hoursText: formatHoursText(lv.spans.map(toUISpan)),
+      reason: lv.reason || '',
+    }).catch(() => {});
     pushToast('Sent', 'Leave request sent for approval.', 'success');
     await loadLeaves();
   };
@@ -468,6 +503,22 @@ export const LeaveView: React.FC = () => {
           body: `${currentUser.name} approved leave request: ${lv.reason}`,
         });
       }
+      const applicantUser = users.find((u) => u.id === lv.userId);
+      const toEmail = resolveUserEmail(applicantUser?.email, appSettings.email_domain);
+      const ccEmails = (lv.ccIds || [])
+        .map((id) => resolveUserEmail(users.find((u) => u.id === id)?.email, appSettings.email_domain))
+        .filter(Boolean);
+      const kindLabel = LEAVE_KINDS.find((k) => k.value === lv.type)?.label || lv.type;
+      mailService.sendLeaveApproved({
+        toEmail,
+        ccEmails,
+        applicantName: applicantUser?.name || 'Employee',
+        approverName: currentUser.name || currentUser.email,
+        kind: kindLabel,
+        whenText: lv.spans.map((s) => `${s.startAt.slice(0, 10)}`).join(', '),
+        hoursText: formatHoursText(lv.spans.map(toUISpan)),
+        reason: lv.reason || '',
+      }).catch(() => {});
       pushToast('Approved', 'Leave request approved.', 'success');
       await loadLeaves();
     } catch (err) {
