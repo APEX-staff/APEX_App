@@ -317,7 +317,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentUser: DEFAULT_USER,
   users: [],
   setCurrentUser: (user) => {
-    set({ currentUser: user });
+    const { roles, userRoles } = get();
+    const myRoleIds = new Set(userRoles.filter((ur) => ur.user_id === user.id).map((ur) => ur.role_id));
+    const myRoles = roles.filter((r) => myRoleIds.has(r.id));
+    let nextRoleOverride: string | null = null;
+    if (myRoles.length > 1) {
+      const nonAdmin = myRoles.find(
+        (r) =>
+          (r.code || '').toLowerCase().replace(/\s+/g, '') !== 'adminapp' &&
+          r.name.toLowerCase().replace(/\s+/g, '') !== 'adminapp'
+      );
+      if (nonAdmin) nextRoleOverride = nonAdmin.name;
+    }
+    set({ currentUser: user, selectedRoleOverride: nextRoleOverride });
     if (typeof window !== 'undefined') {
       localStorage.setItem('apex_current_user_id', user.id);
     }
@@ -978,6 +990,21 @@ openNotification: async (item) => {
         current.email.toLowerCase() === 'khanh.nguyen@rincovitch.com.au' ||
         current.name.toLowerCase().includes('khanh');
 
+      // Default Permission: if user has >1 role, pick non-Admin-App role by default
+      let nextRoleOverride = get().selectedRoleOverride;
+      if (!nextRoleOverride) {
+        const myRoleIds = new Set(userRoles.filter((ur) => ur.user_id === current.id).map((ur) => ur.role_id));
+        const myRoles = roles.filter((r) => myRoleIds.has(r.id));
+        if (myRoles.length > 1) {
+          const nonAdmin = myRoles.find(
+            (r) =>
+              (r.code || '').toLowerCase().replace(/\s+/g, '') !== 'adminapp' &&
+              r.name.toLowerCase().replace(/\s+/g, '') !== 'adminapp'
+          );
+          if (nonAdmin) nextRoleOverride = nonAdmin.name;
+        }
+      }
+
       const seeDeleted = hasPermission(current.id, current.role, roles, userRoles, 'see_deleted');
       const [allUsers, allProjects, rawTasks] = await Promise.all([
         seeDeleted ? userService.fetchUsers(true).catch(() => users) : Promise.resolve(users),
@@ -1029,6 +1056,7 @@ openNotification: async (item) => {
         userRoles,
         appSettings,
         statusColors,
+        selectedRoleOverride: nextRoleOverride,
         currentUser: current,
         operatorIsAdminApp,
         tasks: hydrated,

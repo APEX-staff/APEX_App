@@ -13,6 +13,8 @@ import {
 import { useAppStore } from '@/store/useAppStore';
 import { TaskItem } from '@/types';
 import { taskService } from '@/services/taskService';
+import { setupService } from '@/services/setupService';
+import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { ApexProgressRing, ApexUserCard } from '@/components/ui/ApexControls';
 import {
@@ -52,6 +54,8 @@ export const TaskTable: React.FC<TaskTableProps> = ({
   const {
     tasks: allTasks,
     users,
+    projects,
+    appSettings,
     currentUser,
     isAssignedToMe,
     statusColors,
@@ -104,19 +108,21 @@ export const TaskTable: React.FC<TaskTableProps> = ({
   const handleRowFileDrop = async (e: React.DragEvent, task: TaskItem) => {
     e.preventDefault();
     const dropped = Array.from(e.dataTransfer.files || []);
-    if (dropped.length === 0 || !canInteract || task.isDeleted) return;
+    if (dropped.length === 0 || !canInteract || task.isDeleted || task.status === 0) return;
     try {
-      for (const f of dropped) {
-        const path = `${task.id}/${Date.now()}_${f.name}`;
-        const publicUrl = await storageService.uploadFile(BUCKETS.TASK_FILE, path, f);
-        await taskService.insertTaskFile(
-          task.id,
-          f.name,
-          publicUrl,
-          getTaskStatusName(normalizeTaskStatus(task.status))
-        );
-      }
-      pushToast('Uploaded', `Uploaded ${dropped.length} file(s) to "${task.name}".`, 'success');
+      const teams = await setupService.fetchTeams().catch(() => []);
+      const res = await uploadTaskFilesWithWorkflow({
+        task,
+        files: dropped,
+        currentUser,
+        projects,
+        users,
+        teams,
+        fallbackNasRoot: appSettings.nas_path,
+        nasEnabled: appSettings.nas,
+        updateTaskStatus,
+      });
+      pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
       await initData();
     } catch (err) {
       console.error('Drop file upload failed:', err);

@@ -509,6 +509,30 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 
   ipcMain.on('remote-control-stop', stopInputHelper);
   app.on('will-quit', stopInputHelper);
+
+  // 7. Copy dropped file to NAS folder (creates directory if missing)
+  ipcMain.handle('copy-to-nas', async (_event, payload: { folderPath: string; fileName: string; data: Uint8Array }): Promise<string> => {
+    try {
+      const folder = (payload?.folderPath || '').trim();
+      const name = (payload?.fileName || '').trim();
+      if (!folder || !name || !payload?.data) return 'Invalid payload';
+      fs.mkdirSync(folder, { recursive: true });
+      const destPath = path.join(folder, name);
+      try {
+        fs.writeFileSync(destPath, Buffer.from(payload.data));
+        return '';
+      } catch {
+        const ext = path.extname(name);
+        const base = path.basename(name, ext);
+        const ts = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(2, 14);
+        const fallback = path.join(folder, `${base}_${ts}${ext}`);
+        fs.writeFileSync(fallback, Buffer.from(payload.data));
+        return '';
+      }
+    } catch (err: any) {
+      return err?.message || String(err);
+    }
+  });
 }
 
 // Single instance lock

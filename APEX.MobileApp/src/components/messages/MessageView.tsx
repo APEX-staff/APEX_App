@@ -36,6 +36,9 @@ import { ApexFileViewerModal, ApexViewerItem, classifyViewerKind } from '../ui/A
 const isRoomUnread = (r: ChatRoom) =>
   Boolean(r.lastAt && (!r.lastReadAt || new Date(r.lastAt) > new Date(r.lastReadAt)));
 
+const messageRoomsCache = new Map<string, ChatRoom[]>();
+const messageRoomDataCache = new Map<string, { messages: ChatMessage[]; roomFiles: RoomFileItem[] }>();
+
 const formatShortTime = (iso?: string) => {
   if (!iso) return '';
   try {
@@ -139,10 +142,17 @@ export const MessageView: React.FC = () => {
   const reloadRooms = async () => {
     if (!currentUser?.id) return;
     const list = await messageService.fetchRooms(currentUser.id);
+    messageRoomsCache.set(currentUser.id, list);
     setRooms(list);
   };
 
   useEffect(() => {
+    if (!currentUser?.id) return;
+    const cachedRooms = messageRoomsCache.get(currentUser.id);
+    if (cachedRooms) {
+      setRooms(cachedRooms);
+      return;
+    }
     reloadRooms().catch(() => {});
   }, [currentUser?.id]);
 
@@ -168,19 +178,18 @@ export const MessageView: React.FC = () => {
       messageService.fetchMessages(targetRoomId),
       messageService.fetchRoomFiles(targetRoomId),
     ]);
-    setMessages(
-      lines.map((l) => ({
-        ...l,
-        senderName: users.find((u) => u.id === l.senderId)?.name || l.senderName,
-      }))
-    );
+    const mappedLines = lines.map((l) => ({
+      ...l,
+      senderName: users.find((u) => u.id === l.senderId)?.name || l.senderName,
+    }));
+    messageRoomDataCache.set(targetRoomId, { messages: mappedLines, roomFiles: files });
+    setMessages(mappedLines);
     setRoomFiles(files);
   };
 
   useEffect(() => {
     if (!currentUser?.id) return;
     let cancelled = false;
-    setLoadingChat(true);
 
     (async () => {
       try {
@@ -188,7 +197,8 @@ export const MessageView: React.FC = () => {
         if (selectedMode === 'room' && activeRoomId) {
           targetRoomId = activeRoomId;
         } else if (selectedMode === 'user' && activeUserId) {
-          targetRoomId = await messageService.findDirectRoom(currentUser.id, activeUserId);
+          const localDirect = rooms.find((r) => r.kind === 'direct' && r.memberIds.includes(activeUserId));
+          targetRoomId = localDirect ? localDirect.id : await messageService.findDirectRoom(currentUser.id, activeUserId);
           if (!cancelled) setActiveRoomId(targetRoomId);
         }
 
@@ -196,22 +206,36 @@ export const MessageView: React.FC = () => {
           if (!cancelled) {
             setMessages([]);
             setRoomFiles([]);
+            setLoadingChat(false);
           }
           return;
         }
 
+        const cached = messageRoomDataCache.get(targetRoomId);
+        if (cached) {
+          if (!cancelled) {
+            setMessages(cached.messages);
+            setRoomFiles(cached.roomFiles);
+            setLoadingChat(false);
+          }
+          messageService.markRoomRead(targetRoomId, currentUser.id).catch(() => {});
+          notifyService.markContextRead(currentUser.id, { roomId: targetRoomId }).catch(() => {});
+          return;
+        }
+
+        setLoadingChat(true);
         const [lines, files] = await Promise.all([
           messageService.fetchMessages(targetRoomId),
           messageService.fetchRoomFiles(targetRoomId),
         ]);
         if (cancelled) return;
 
-        setMessages(
-          lines.map((l) => ({
-            ...l,
-            senderName: users.find((u) => u.id === l.senderId)?.name || l.senderName,
-          }))
-        );
+        const mappedLines = lines.map((l) => ({
+          ...l,
+          senderName: users.find((u) => u.id === l.senderId)?.name || l.senderName,
+        }));
+        messageRoomDataCache.set(targetRoomId, { messages: mappedLines, roomFiles: files });
+        setMessages(mappedLines);
         setRoomFiles(files);
         await messageService.markRoomRead(targetRoomId, currentUser.id);
         notifyService.markContextRead(currentUser.id, { roomId: targetRoomId }).catch(() => {});

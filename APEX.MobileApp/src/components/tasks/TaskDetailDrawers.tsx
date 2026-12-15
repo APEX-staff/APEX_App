@@ -35,6 +35,7 @@ import { taskService, TaskFileRow } from '@/services/taskService';
 import { messageService, ChatMessage, RoomFileItem } from '@/services/messageService';
 import { notifyService } from '@/services/notifyService';
 import { setupService, SetupTeam } from '@/services/setupService';
+import { buildTaskNasFolder, uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { useAppStore } from '@/store/useAppStore';
 import { getTaskCapabilities } from '@/utils/taskPermissionUtils';
@@ -47,6 +48,8 @@ import {
   ApexViewerItem,
   classifyViewerKind,
 } from '@/components/ui/ApexControls';
+
+const taskChatCache = new Map<string, { roomId: string; messages: ChatMessage[]; roomFiles: RoomFileItem[] }>();
 
 interface TaskChatDrawerProps {
   task: TaskItem | null;
@@ -132,12 +135,14 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
     ]);
     setMessages(lines);
     setRoomFiles(files);
-  }, []);
+    if (task?.id) {
+      taskChatCache.set(task.id, { roomId: rId, messages: lines, roomFiles: files });
+    }
+  }, [task?.id]);
 
   useEffect(() => {
     if (!task) return;
     let cancelled = false;
-    setLoading(true);
     setReplyTo(null);
     setEditingMsg(null);
     setComposeFiles([]);
@@ -145,6 +150,17 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
     markTaskRead(task.id, 'chat');
     taskService.markTaskAsRead(currentUser.id, task.id, 'chat').catch(() => {});
 
+    const cached = taskChatCache.get(task.id);
+    if (cached) {
+      setRoomId(cached.roomId);
+      setMessages(cached.messages);
+      setRoomFiles(cached.roomFiles);
+      setLoading(false);
+      setTimeout(scrollToBottom, 30);
+      return;
+    }
+
+    setLoading(true);
     (async () => {
       try {
         const members = Array.from(
@@ -989,14 +1005,13 @@ interface TaskFilesDrawerProps {
 }
 
 export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose }) => {
-  const { currentUser, users, projects, appSettings, markTaskRead, pushToast } = useAppStore();
+  const { currentUser, users, projects, appSettings, markTaskRead, updateTaskStatus, initData, pushToast } = useAppStore();
   const [files, setFiles] = useState<TaskFileRow[]>([]);
   const [teams, setTeams] = useState<SetupTeam[]>([]);
-  const [filePathInput, setFilePathInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!task) return;
@@ -1047,43 +1062,6 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
   if (!task) return null;
 
   const isComplete = task.status === 0;
-  const fileGroupForStatus =
-    task.status === 3 ? 'Check_R1' : task.status === 4 ? 'Recheck_R1' : 'New';
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || isComplete) return;
-    setUploading(true);
-    try {
-      const storageKey = `${task.id}/${Date.now()}_${file.name}`;
-      await storageService.uploadFile(BUCKETS.TASK_FILE, storageKey, file);
-      await taskService.insertTaskFile(task.id, file.name, storageKey, fileGroupForStatus);
-      const updated = await taskService.fetchTaskFiles(task.id);
-      setFiles(updated);
-    } catch (err) {
-      console.error('Failed to upload task file:', err);
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
-
-  const handleAddFile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isComplete) return;
-    const val = filePathInput.trim();
-    if (!val) return;
-    const fileName = val.split(/[\\/]/).pop() || val;
-
-    try {
-      await taskService.insertTaskFile(task.id, fileName, val, fileGroupForStatus);
-      const updated = await taskService.fetchTaskFiles(task.id);
-      setFiles(updated);
-      setFilePathInput('');
-    } catch (err) {
-      console.error('Failed to add task file:', err);
-    }
-  };
 
   const handleDeleteFile = async (id: string) => {
     setFiles((prev) => prev.filter((f) => f.id !== id));
@@ -1094,60 +1072,56 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
     }
   };
 
-  const cleanNasSegment = (name: string) =>
-    name.replace(/[<>:"/\\|?*]/g, '_').trim().replace(/\.+$/, '') || '_';
-
-  const getProjectNasFolder = (projectKey?: string, projectName?: string) => {
-    const key = (projectKey || '').trim();
-    const name = (projectName || '').trim();
-    let folder = 'NoProject';
-    if (key && name) {
-      folder = name.toLowerCase().startsWith(`[${key.toLowerCase()}]`) ? name : `[${key}] ${name}`;
-    } else if (key) {
-      folder = `[${key}]`;
-    } else if (name) {
-      folder = name;
-    }
-    return cleanNasSegment(folder);
-  };
-
-  const formatYYMMDD = (iso?: string) => {
-    const d = iso ? new Date(iso) : new Date();
-    const valid = Number.isNaN(d.getTime()) ? new Date() : d;
-    const yy = String(valid.getFullYear()).slice(-2);
-    const mm = String(valid.getMonth() + 1).padStart(2, '0');
-    const dd = String(valid.getDate()).padStart(2, '0');
-    return `${yy}${mm}${dd}`;
-  };
-
   const openNasFolder = async (isDrawing: boolean) => {
-    const proj = projects.find((p) => p.id === task.projectId);
-    const assignee = users.find((u) => u.id === task.assignedToId);
-    const teamName = (assignee?.team || currentUser.team || '').trim();
-    const teamId = assignee?.teamId || currentUser.teamId || '';
-    const team = teams.find(
-      (t) =>
-        (teamId && t.id === teamId) ||
-        (teamName && t.name.toLowerCase() === teamName.toLowerCase())
-    );
-    const root = (team?.nasPath || appSettings.nas_path || '').trim();
-    if (!root) {
+    const fullPath = buildTaskNasFolder({
+      task,
+      isDrawing,
+      projects,
+      users,
+      teams,
+      fallbackNasRoot: appSettings.nas_path,
+      currentUser,
+    });
+    if (!fullPath) {
       pushToast('NAS Path', 'Team NAS path is empty in Setup.', 'error');
       return;
     }
-    const projectFolder = getProjectNasFolder(proj?.key || task.projectKey, proj?.name || task.projectName);
-    const stageFolder = isDrawing ? '01.WIP\\02.DRAWING' : '00.INPUT\\01.MARKUP';
-    const day = formatYYMMDD(isDrawing ? (task.checkedAt || task.createdAt) : task.createdAt);
-    const taskType = (task.folder || '').trim() || 'YYMMDD';
-    const baseRoot = root.replace(/[\\/]+$/, '');
-    const fullPath =
-      taskType.toUpperCase() === 'YYMMDD'
-        ? `${baseRoot}\\${projectFolder}\\${stageFolder}\\${day}`
-        : `${baseRoot}\\${projectFolder}\\${stageFolder}\\${cleanNasSegment(taskType)}\\${day}`;
-
     if (window.electronAPI?.openPath) {
       const err = await window.electronAPI.openPath(fullPath);
       if (err) pushToast('NAS Path', `${err} (${fullPath})`, 'error');
+    }
+  };
+
+  const handleDropFiles = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (isComplete || uploading) return;
+    const dropped = Array.from(e.dataTransfer?.files || []);
+    if (dropped.length === 0) return;
+    setUploading(true);
+    try {
+      const res = await uploadTaskFilesWithWorkflow({
+        task,
+        files: dropped,
+        currentUser,
+        projects,
+        users,
+        teams,
+        fallbackNasRoot: appSettings.nas_path,
+        nasEnabled: appSettings.nas,
+        existingFiles: files,
+        updateTaskStatus,
+      });
+      const updated = await taskService.fetchTaskFiles(task.id);
+      setFiles(updated);
+      pushToast('Uploaded', `Uploaded ${res.count} file(s) to ${res.group}.`, 'success');
+      initData().catch(() => {});
+    } catch (err) {
+      console.error('Failed to upload dropped task files:', err);
+      pushToast('Upload Failed', 'Could not upload file(s).', 'error');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -1175,32 +1149,29 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[390px] h-full max-w-full bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] border-l border-[var(--apex-base-border)] flex flex-col p-4"
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!isComplete) setIsDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragging(false);
+        }}
+        onDrop={handleDropFiles}
+        className={`relative w-[390px] h-full max-w-full bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] border-l ${
+          isDragging ? 'border-[var(--apex-theme-action-bg)] ring-2 ring-[var(--apex-theme-action-bg)]/30' : 'border-[var(--apex-base-border)]'
+        } flex flex-col p-4`}
       >
-      {/* Header (Dialog.xaml:616-640) */}
+      {/* Header (Dialog.xaml:616-640, Add File hidden — drag & drop to upload) */}
       <div className="flex items-center justify-between mb-2 shrink-0">
-        <div className="text-[15px] font-semibold">Files</div>
-        <div className="flex items-center space-x-1">
-          {!isComplete && (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              className="apex-icon-btn"
-              title="Add File"
-            >
-              <Plus size={18} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="apex-icon-btn"
-            title="Close"
-          >
-            <X size={18} />
-          </button>
-        </div>
+        <div className="text-[15px] font-semibold">Files {uploading ? '(Uploading...)' : ''}</div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="apex-icon-btn"
+          title="Close"
+        >
+          <X size={18} />
+        </button>
       </div>
 
       {/* Action buttons right-aligned (Dialog.xaml:641-657) */}
@@ -1291,24 +1262,6 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
         )}
       </div>
 
-      {!isComplete && (
-        <form onSubmit={handleAddFile} className="pt-2.5 mt-2 border-t border-[var(--apex-base-border)] flex items-center space-x-1.5 shrink-0">
-          <input ref={fileInputRef} type="file" onChange={handleFileUpload} className="hidden" />
-          <input
-            type="text"
-            value={filePathInput}
-            onChange={(e) => setFilePathInput(e.target.value)}
-            placeholder="Paste URL/path..."
-            className="flex-1 h-[28px] px-2.5 border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] rounded-[4px] text-[12px] focus:outline-none min-w-0"
-          />
-          <button
-            type="submit"
-            className="px-3 h-[28px] rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] text-[12px] font-medium shrink-0"
-          >
-            Attach
-          </button>
-        </form>
-      )}
       <ApexFileViewerModal
         items={fileViewerItems}
         index={viewerIndex}

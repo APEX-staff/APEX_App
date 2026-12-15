@@ -319,19 +319,17 @@ export const Sidebar: React.FC = () => {
                   />
                 </div>
 
-                {/* Permission */}
-                <div>
-                  <span className="block text-[10px] text-[#9A9A9A] font-medium mb-1">{t(language, 'Permission')}</span>
-                  <ApexSelect
-                    value={selectedRoleOverride || currentUser.role || ''}
-                    onChange={(val) => setSelectedRoleOverride(val || null)}
-                    options={
-                      currentUserRoles.length > 0
-                        ? currentUserRoles.map((r) => ({ value: r.name, label: r.name }))
-                        : [{ value: '', label: currentUser.role || 'User' }]
-                    }
-                  />
-                </div>
+                {/* Permission (only show when user has > 1 role) */}
+                {currentUserRoles.length > 1 && (
+                  <div>
+                    <span className="block text-[10px] text-[#9A9A9A] font-medium mb-1">{t(language, 'Permission')}</span>
+                    <ApexSelect
+                      value={selectedRoleOverride || currentUser.role || ''}
+                      onChange={(val) => setSelectedRoleOverride(val || null)}
+                      options={currentUserRoles.map((r) => ({ value: r.name, label: r.name }))}
+                    />
+                  </div>
+                )}
               </>
             )}
 
@@ -425,7 +423,7 @@ export const Sidebar: React.FC = () => {
                 setShowSettingsPopup(false);
                 useAppStore.getState().signOutWeb();
               }}
-              className="w-full h-[30px] rounded border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/30 text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
+              className="mt-2.5 w-full h-[30px] rounded border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/30 text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
             >
               Sign out (Switch Outlook)
             </button>

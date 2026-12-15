@@ -22,5 +22,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   stopRemoteControl: (): void => {
     ipcRenderer.send('remote-control-stop');
   },
+  copyToNas: (payload: { folderPath: string; fileName: string; data: Uint8Array }): Promise<string> => {
+    return ipcRenderer.invoke('copy-to-nas', payload);
+  },
   isElectron: true
 });

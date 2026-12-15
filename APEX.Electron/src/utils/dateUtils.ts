@@ -87,6 +87,45 @@ export function addWorkHours(startIso: string | Date, hoursToAdd: number, includ
 }
 
 /**
+ * Subtracts working hours from an end timestamp, skipping lunch breaks and weekends.
+ */
+export function subtractWorkHours(endIso: string | Date, hoursToSubtract: number, includeWeekend = false): Date {
+  let remMin = Math.round(hoursToSubtract * 60);
+  const result = new Date(endIso);
+  if (isNaN(result.getTime()) || remMin <= 0) return result;
+
+  const cur = new Date(result.getFullYear(), result.getMonth(), result.getDate());
+  let cursorMin = (result.getTime() - cur.getTime()) / 60000;
+
+  let safety = 0;
+  while (remMin > 0 && safety < 1000) {
+    safety++;
+    if (includeWeekend || !isWeekendDate(cur)) {
+      const windows: [number, number][] = [
+        [AFTERNOON_START_MIN, AFTERNOON_END_MIN],
+        [MORNING_START_MIN, MORNING_END_MIN],
+      ];
+      for (const [wStart, wEnd] of windows) {
+        if (cursorMin > wStart) {
+          const effEnd = Math.min(cursorMin, wEnd);
+          const avail = effEnd - wStart;
+          if (avail > 0) {
+            if (remMin <= avail) {
+              return new Date(cur.getTime() + (effEnd - remMin) * 60000);
+            }
+            remMin -= avail;
+          }
+        }
+      }
+    }
+    cur.setDate(cur.getDate() - 1);
+    cursorMin = 24 * 60;
+  }
+
+  return result;
+}
+
+/**
  * Computes end date from startDate + dayCount skipping weekends when !includeWeekend (matching F_Date.EndDay).
  */
 export function endDay(startDate: Date, dayCount: number, includeWeekend = false): Date {

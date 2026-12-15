@@ -13,6 +13,7 @@ export interface ElectronAPI {
     keyCode?: number;
   }) => void;
   stopRemoteControl?: () => void;
+  copyToNas?: (payload: { folderPath: string; fileName: string; data: Uint8Array }) => Promise<string>;
   isElectron: boolean;
 }
 
