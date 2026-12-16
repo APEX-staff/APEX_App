@@ -160,17 +160,48 @@ function formatProjectGroupTitle(p: Project): string {
   return base || 'General Project';
 }
 
-function hydrateTasks(rawTasks: TaskItem[], projects: Project[], users: User[]): TaskItem[] {
+function findRootTask(task: TaskItem, byId: Map<string, TaskItem>): TaskItem {
+  let cur = task;
+  const seen = new Set<string>([cur.id]);
+  while (cur.parentId) {
+    if (seen.has(cur.parentId)) break;
+    const parent = byId.get(cur.parentId);
+    if (!parent) break;
+    seen.add(parent.id);
+    cur = parent;
+  }
+  return cur;
+}
+
+function computeTaskHoursReport(task: TaskItem, root: TaskItem, holdHrs: number): number {
+  const normStatus = normalizeTaskStatus(task.status);
+  if (normStatus === TASK_STATUS.COMPLETE) {
+    return Math.max(0, (task.hoursComplete ?? 0) - holdHrs);
+  }
+  return task.checkOnly ? (root.hoursPlanned ?? task.hoursPlanned ?? 0) : (task.hoursPlanned ?? 0);
+}
+
+function hydrateTasks(
+  rawTasks: TaskItem[],
+  projects: Project[],
+  users: User[],
+  holdsMap?: Record<string, number>
+): TaskItem[] {
   const pMap = new Map(projects.map((p) => [p.id, p]));
   const uMap = new Map(users.map((u) => [u.id, u]));
+  const byId = new Map(rawTasks.map((t) => [t.id, t]));
 
   return rawTasks.map((t) => {
     const proj = pMap.get(t.projectId);
     const assignedUser = t.assignedToId ? uMap.get(t.assignedToId) : undefined;
     const assignedByUser = t.assignedById ? uMap.get(t.assignedById) : undefined;
+    const root = findRootTask(t, byId);
+    const holdHrs = holdsMap ? (holdsMap[t.id] || 0) : (t.holdHoursTotal || 0);
 
     return {
       ...t,
+      rootId: root.id,
+      hoursReport: computeTaskHoursReport(t, root, holdHrs),
       projectName: proj ? formatProjectGroupTitle(proj) : t.projectName || 'General Project',
       projectKey: proj ? proj.key : t.projectKey || 'APEX',
       assignedToName: assignedUser ? assignedUser.name : t.assignedToName || '-',
@@ -563,8 +594,20 @@ export const useAppStore = create<AppState>((set, get) => ({
         createdAt: new Date().toISOString(),
       };
 
-      const hydrated = hydrateTasks([rawTask], get().projects, get().users)[0];
-      set((state) => ({ tasks: [hydrated, ...state.tasks] }));
+      const existingById = new Map(get().tasks.map((t) => [t.id, t]));
+      existingById.set(rawTask.id, rawTask);
+      const rootForNew = findRootTask(rawTask, existingById);
+      const [hydrated] = hydrateTasks(
+        [{ ...rawTask, rootId: rootForNew.id, hoursReport: computeTaskHoursReport(rawTask, rootForNew, 0) }],
+        get().projects,
+        get().users
+      );
+      set((state) => ({
+        tasks: [
+          { ...hydrated, rootId: rootForNew.id, hoursReport: computeTaskHoursReport(hydrated, rootForNew, 0) },
+          ...state.tasks,
+        ],
+      }));
       broadcastTaskSync({ op: 'insert', task: hydrated });
 
       if (rawTask.assignedToId && rawTask.assignedToId !== currentUser.id) {
@@ -1101,7 +1144,7 @@ openNotification: async (item) => {
         taskService.fetchTaskHolds(taskIds).catch(() => ({} as Record<string, number>)),
       ]);
 
-      const hydrated = hydrateTasks(rawTasks, allProjects, allUsers).map((t) => {
+      const hydrated = hydrateTasks(rawTasks, allProjects, allUsers, holdsMap).map((t) => {
         const holdHrs = holdsMap[t.id] || 0;
         const isComplete = t.status === TASK_STATUS.COMPLETE;
         const perf = isComplete
@@ -1111,7 +1154,6 @@ openNotification: async (item) => {
           ...t,
           holdHoursTotal: holdHrs,
           performance: perf,
-          hoursReport: isComplete ? Math.max(0, (t.hoursComplete ?? 0) - holdHrs) : t.hoursPlanned ?? 0,
           fileCount: meta.fileCounts[t.id] ?? 0,
           chatCount: meta.chatCounts[t.id] ?? 0,
           hasLike: meta.likedTaskIds.has(t.id),
@@ -1189,7 +1231,7 @@ openNotification: async (item) => {
           taskService.fetchTaskMeta(taskIds, get().currentUser.id),
           taskService.fetchTaskHolds(taskIds),
         ]);
-        const hydrated = hydrateTasks(rawTasks, get().projects, get().users).map((t) => {
+        const hydrated = hydrateTasks(rawTasks, get().projects, get().users, holdsMap).map((t) => {
           const holdHrs = holdsMap[t.id] || 0;
           const isComplete = t.status === TASK_STATUS.COMPLETE;
           return {
@@ -1198,7 +1240,6 @@ openNotification: async (item) => {
             performance: isComplete
               ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
               : 0,
-            hoursReport: isComplete ? Math.max(0, (t.hoursComplete ?? 0) - holdHrs) : t.hoursPlanned ?? 0,
             fileCount: meta.fileCounts[t.id] ?? 0,
             chatCount: meta.chatCounts[t.id] ?? 0,
             hasLike: meta.likedTaskIds.has(t.id),
@@ -1233,6 +1274,15 @@ openNotification: async (item) => {
       const startedAt = row.started_at !== undefined ? row.started_at : prev.startedAt;
       const completedAt = row.completed_at !== undefined ? row.completed_at : prev.completedAt;
       const hoursPlanned = row.hours_planned !== undefined ? Number(row.hours_planned) : prev.hoursPlanned;
+      const byId = new Map(existing.map((t) => [t.id, t]));
+      const rootForMerged = findRootTask(
+        {
+          ...prev,
+          parentId: row.parent_id !== undefined ? row.parent_id : prev.parentId,
+          hoursPlanned,
+        },
+        byId
+      );
       const merged: TaskItem = {
         ...prev,
         name: row.name !== undefined ? row.name : prev.name,
@@ -1258,12 +1308,15 @@ openNotification: async (item) => {
         area: row.area !== undefined ? row.area : prev.area,
         reviewComment: row.review_comment !== undefined ? row.review_comment : prev.reviewComment,
         isDeleted: row.layout !== undefined ? String(row.layout).toLowerCase() === 'delete' : prev.isDeleted,
+        rootId: rootForMerged.id,
         performance: isComplete
           ? calcTaskPerformance(plannedStart, plannedEnd, startedAt, completedAt, holdHrs)
           : 0,
-        hoursReport: isComplete ? Math.max(0, (hoursComplete ?? 0) - holdHrs) : hoursPlanned ?? 0,
       };
+      merged.hoursReport = computeTaskHoursReport(merged, rootForMerged, holdHrs);
       const [rehydrated] = hydrateTasks([merged], get().projects, get().users);
+      rehydrated.rootId = rootForMerged.id;
+      rehydrated.hoursReport = merged.hoursReport;
       set((s) => ({
         tasks: s.tasks.map((t) => (t.id === row.id ? rehydrated : t)),
       }));
