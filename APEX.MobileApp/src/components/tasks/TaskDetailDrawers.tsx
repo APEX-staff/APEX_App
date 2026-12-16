@@ -1495,7 +1495,7 @@ export const ShareTaskDialog: React.FC<ShareTaskDialogProps> = ({ task, onClose 
           <button
             type="button"
             onClick={handleSave}
-            className="px-5 h-[30px] rounded-[4px] bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white text-xs font-medium"
+            className="px-5 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium transition-colors"
           >
             Share
           </button>
@@ -1558,7 +1558,7 @@ export const ProgressPopupDialog: React.FC<ProgressPopupDialogProps> = ({ task, 
               await initData();
               onClose();
             }}
-            className="px-4 h-[30px] rounded-[4px] bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F] text-xs font-medium"
+            className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium transition-colors"
           >
             Save
           </button>
@@ -1624,7 +1624,7 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
                 await initData();
                 onClose();
               }}
-              className="px-4 h-[30px] rounded-[4px] bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F] text-xs font-medium disabled:opacity-40"
+              className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium disabled:opacity-40 transition-colors"
             >
               Save
             </button>

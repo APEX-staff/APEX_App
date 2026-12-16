@@ -754,7 +754,7 @@ export const TimeSheetView: React.FC = () => {
             <button
               onClick={handleSendTimesheet}
               disabled={isSaving}
-              className="px-4 h-[30px] bg-[#1A1A1A] hover:bg-black text-white rounded-[4px] text-xs font-medium flex items-center space-x-1"
+              className="px-4 h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded-[4px] text-xs font-medium flex items-center space-x-1 transition-colors"
             >
               <Send size={13} />
               <span>Send</span>

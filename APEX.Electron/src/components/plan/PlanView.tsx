@@ -306,7 +306,7 @@ export const PlanView: React.FC = () => {
                 setDuplicatingTask(null);
                 setIsNewTaskOpen(true);
               }}
-              className="w-[100px] h-[30px] bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors shadow-sm"
+              className="w-[100px] h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors shadow-sm"
             >
               New Task
             </button>

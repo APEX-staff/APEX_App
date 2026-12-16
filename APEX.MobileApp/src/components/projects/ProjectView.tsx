@@ -240,7 +240,7 @@ export const ProjectView: React.FC = () => {
           {can('project_add') && (
             <button
               onClick={openNewProject}
-              className="w-[100px] h-[30px] bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white text-[12px] font-medium rounded-[4px] flex items-center justify-center"
+              className="w-[100px] h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors"
             >
               Add Project
             </button>
@@ -578,7 +578,7 @@ export const ProjectView: React.FC = () => {
                   <button
                     type="submit"
                     disabled={!projName.trim() || !projKey.trim() || isSaving}
-                    className="px-5 h-[30px] rounded-[4px] bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F] text-[12px] font-medium disabled:opacity-40"
+                    className="px-5 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-40 transition-colors"
                   >
                     {isSaving ? 'Saving...' : 'Save'}
                   </button>

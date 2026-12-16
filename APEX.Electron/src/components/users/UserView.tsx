@@ -95,7 +95,7 @@ export const UserView: React.FC = () => {
           {can('user_add') && (
             <button
               onClick={handleAddUser}
-              className="w-[100px] h-[30px] bg-[#1A1A1A] dark:bg-white hover:bg-[#2A2A2A] dark:hover:bg-[#F5F5F5] text-white dark:text-[#1F1F1F] text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors"
+              className="w-[100px] h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors"
             >
               Add User
             </button>

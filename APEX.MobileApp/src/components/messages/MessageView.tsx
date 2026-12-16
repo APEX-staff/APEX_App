@@ -1144,7 +1144,7 @@ export const MessageView: React.FC = () => {
             <button
               type="submit"
               disabled={!inputText.trim() && draftFiles.length === 0}
-              className="px-4 h-[30px] bg-[#1A1A1A] hover:bg-black text-white rounded-[4px] text-xs font-medium flex items-center space-x-1 disabled:opacity-40"
+              className="px-4 h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded-[4px] text-xs font-medium flex items-center space-x-1 disabled:opacity-40 transition-colors"
             >
               <Send size={14} />
             </button>
@@ -1351,7 +1351,7 @@ export const MessageView: React.FC = () => {
             </div>
             <div className="flex justify-end space-x-2">
               <button onClick={() => setIsNewGroupOpen(false)} className="px-3 py-1.5 border rounded text-xs">Cancel</button>
-              <button onClick={handleCreateGroup} className="px-4 py-1.5 bg-[#1A1A1A] text-white rounded text-xs">Create</button>
+              <button onClick={handleCreateGroup} className="px-4 py-1.5 bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded text-xs transition-colors">Create</button>
             </div>
           </div>
         </div>
@@ -1454,7 +1454,7 @@ export const MessageView: React.FC = () => {
                   await reloadRooms();
                   setIsEditGroupOpen(false);
                 }}
-                className="px-4 py-1.5 bg-[#1A1A1A] text-white rounded text-xs"
+                className="px-4 py-1.5 bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded text-xs transition-colors"
               >
                 Save
               </button>
@@ -1545,7 +1545,7 @@ export const MessageView: React.FC = () => {
               <button
                 onClick={handleForwardSubmit}
                 disabled={forwardTargetIds.length === 0}
-                className="px-4 py-1.5 bg-[#1A1A1A] text-white rounded text-xs disabled:opacity-40"
+                className="px-4 py-1.5 bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded text-xs disabled:opacity-40 transition-colors"
               >
                 Forward ({forwardTargetIds.length})
               </button>

@@ -318,7 +318,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, isOpen, onCl
               <button
                 type="submit"
                 disabled={!name.trim() || !email.trim() || isSaving}
-                className="px-4 h-[30px] rounded-[4px] bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F] text-[12px] font-medium disabled:opacity-40"
+                className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-40 transition-colors"
               >
                 {isSaving ? 'Saving...' : 'Save'}
               </button>

@@ -695,7 +695,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   type="button"
                   disabled={!pickedBorrowUserId || isBorrowPending || !borrowReason.trim()}
                   onClick={handleBorrowPersonClick}
-                  className="px-3 h-[30px] rounded-[4px] bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F] text-[12px] font-medium disabled:opacity-35"
+                  className="px-3 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-35 transition-colors"
                 >
                   {isBorrowPending ? 'Waiting...' : 'Borrow person'}
                 </button>
@@ -1049,7 +1049,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="px-3 h-[30px] rounded-[4px] bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F] text-xs font-medium"
+                          className="px-3 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium transition-colors"
                         >
                           Add
                         </button>
@@ -1072,7 +1072,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   disabled={!name.trim() || isSaving}
                   className={`px-5 h-[30px] rounded-[4px] text-[12px] font-medium transition-colors ${
                     name.trim() && !isSaving
-                      ? 'bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white shadow-sm'
+                      ? 'bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] shadow-sm'
                       : 'bg-gray-200 text-gray-400 cursor-not-allowed'
                   }`}
                 >
