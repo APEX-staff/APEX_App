@@ -1140,20 +1140,39 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
 };
 
 /* ------------------------------------------------------------------ */
-/* Newton's Cradle / Kinetic Colliding Dots Loader                    */
+/* Circular Orbital Chasing Dots Loader                               */
 /* ------------------------------------------------------------------ */
 export const ApexDotsLoader: React.FC<{ dotSize?: number; className?: string }> = ({
   dotSize = 10,
   className = '',
 }) => {
-  const style: React.CSSProperties = { width: dotSize, height: dotSize };
+  const ringSize = Math.round(dotSize * 3.8);
+  const d = Math.max(5, Math.round(dotSize * 0.65));
+  const delays = [0, -0.14, -0.28, -0.42, -0.56];
   return (
-    <div className={`apex-dots-loader ${className}`} role="progressbar" aria-busy="true">
-      <span className="apex-dots-loader__dot apex-dots-loader__dot--first" style={style} />
-      <span className="apex-dots-loader__dot apex-dots-loader__dot--mid-1" style={style} />
-      <span className="apex-dots-loader__dot apex-dots-loader__dot--mid-2" style={style} />
-      <span className="apex-dots-loader__dot apex-dots-loader__dot--mid-3" style={style} />
-      <span className="apex-dots-loader__dot apex-dots-loader__dot--last" style={style} />
+    <div
+      className={`apex-dots-loader ${className}`}
+      style={{ width: ringSize, height: ringSize }}
+      role="progressbar"
+      aria-busy="true"
+    >
+      <span className="apex-dots-loader__track" />
+      {delays.map((delay, i) => (
+        <span
+          key={i}
+          className="apex-dots-loader__orbit"
+          style={{ animationDelay: `${delay}s` }}
+        >
+          <span
+            className="apex-dots-loader__dot"
+            style={{
+              width: d,
+              height: d,
+              opacity: 1 - i * 0.14,
+            }}
+          />
+        </span>
+      ))}
     </div>
   );
 };
