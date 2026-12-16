@@ -30,7 +30,7 @@ import {
   MoreVertical,
 } from 'lucide-react';
 import { TaskItem } from '@/types';
-import { TASK_STATUS } from '@/utils/statusConstants';
+import { getTaskStatusColor, TASK_STATUS } from '@/utils/statusConstants';
 import { taskService, TaskFileRow } from '@/services/taskService';
 import { messageService, ChatMessage, RoomFileItem } from '@/services/messageService';
 import { notifyService } from '@/services/notifyService';
@@ -39,6 +39,7 @@ import { buildTaskNasFolder, uploadTaskFilesWithWorkflow } from '@/services/task
 import { storageService, BUCKETS } from '@/services/storageService';
 import { useAppStore } from '@/store/useAppStore';
 import { getTaskCapabilities } from '@/utils/taskPermissionUtils';
+import { isEngineerTeam } from '@/utils/permissionUtils';
 import { getSupabase } from '@/services/supabase';
 import {
   ApexAvatar,
@@ -1008,7 +1009,7 @@ interface TaskFilesDrawerProps {
 }
 
 export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose }) => {
-  const { currentUser, users, projects, appSettings, markTaskRead, updateTaskStatus, initData, pushToast } = useAppStore();
+  const { currentUser, users, projects, appSettings, statusColors, markTaskRead, updateTaskStatus, initData, pushToast } = useAppStore();
   const [files, setFiles] = useState<TaskFileRow[]>([]);
   const [teams, setTeams] = useState<SetupTeam[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1076,12 +1077,17 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
   };
 
   const openNasFolder = async (isDrawing: boolean) => {
+    let activeTeams = teams;
+    if (activeTeams.length === 0) {
+      activeTeams = await setupService.fetchTeams().catch(() => []);
+      if (activeTeams.length > 0) setTeams(activeTeams);
+    }
     const fullPath = buildTaskNasFolder({
       task,
       isDrawing,
       projects,
       users,
-      teams,
+      teams: activeTeams,
       fallbackNasRoot: appSettings.nas_path,
       currentUser,
     });
@@ -1092,6 +1098,9 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
     if (window.electronAPI?.openPath) {
       const err = await window.electronAPI.openPath(fullPath);
       if (err) pushToast('NAS Path', `${err} (${fullPath})`, 'error');
+    } else {
+      navigator.clipboard?.writeText(fullPath).catch(() => {});
+      pushToast('NAS Path', `Copied path (Desktop app required to open): ${fullPath}`, 'info');
     }
   };
 
@@ -1138,11 +1147,15 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
 
   const projInfo = projects.find((p) => p.id === task.projectId);
   const groupColor = (g: string) => {
-    const lower = g.toLowerCase();
-    if (lower.startsWith('check')) return '#D97706';
-    if (lower.startsWith('recheck')) return '#7C3AED';
-    if (lower === 'queue') return '#6B7280';
-    return '#2563EB';
+    const lower = g.trim().toLowerCase();
+    if (lower.startsWith('recheck')) return getTaskStatusColor(4, statusColors);
+    if (lower.startsWith('check')) return getTaskStatusColor(3, statusColors);
+    if (lower.startsWith('new')) return getTaskStatusColor(1, statusColors);
+    if (lower.startsWith('start')) return getTaskStatusColor(2, statusColors);
+    if (lower.startsWith('complete')) return getTaskStatusColor(0, statusColors);
+    if (lower.startsWith('hold')) return getTaskStatusColor(5, statusColors);
+    if (lower === 'queue') return '#9CA3AF';
+    return getTaskStatusColor(1, statusColors);
   };
 
   return (
@@ -1640,7 +1653,13 @@ export const TaskActionMenu: React.FC<TaskActionMenuProps> = ({
   onDelete,
 }) => {
   const { currentUser, can, isAdminApp } = useAppStore();
-  const caps = getTaskCapabilities(task, currentUser.id, can('interact'), can('can_assign'), isAdminApp());
+  const caps = getTaskCapabilities(
+    task,
+    currentUser.id,
+    can('interact'),
+    can('can_assign') || isEngineerTeam(currentUser.team),
+    isAdminApp()
+  );
 
   return (
     <>
@@ -1727,7 +1746,13 @@ export const TaskActionButtons: React.FC<TaskActionButtonsProps> = ({
 }) => {
   const { currentUser, can, isAdminApp, updateTaskStatus, toggleTaskLike, toggleTaskHold } = useAppStore();
   const [menuOpen, setMenuOpen] = useState(false);
-  const caps = getTaskCapabilities(task, currentUser.id, can('interact'), can('can_assign'), isAdminApp());
+  const caps = getTaskCapabilities(
+    task,
+    currentUser.id,
+    can('interact'),
+    can('can_assign') || isEngineerTeam(currentUser.team),
+    isAdminApp()
+  );
 
   const statusButtons = (
     <>

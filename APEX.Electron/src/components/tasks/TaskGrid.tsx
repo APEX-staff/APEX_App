@@ -30,6 +30,7 @@ import {
   formatTaskHours,
   buildTaskTooltip,
 } from '@/utils/taskPermissionUtils';
+import { isEngineerTeam } from '@/utils/permissionUtils';
 import {
   TaskChatDrawer,
   TaskFilesDrawer,
@@ -87,7 +88,7 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
   }, [activeChatTaskId, tasks, allTasks]);
 
   const canInteract = can('interact');
-  const canAssign = can('can_assign');
+  const canAssign = can('can_assign') || isEngineerTeam(currentUser.team);
   const canPurge = can('can_purge');
   const adminApp = isAdminApp();
 

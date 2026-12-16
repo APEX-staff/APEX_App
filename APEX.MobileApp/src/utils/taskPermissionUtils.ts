@@ -46,8 +46,11 @@ export function getTaskCapabilities(
   const hasEmptyTime = !task.plannedStart && !task.plannedEnd;
   const canEdit = canAct && !isComplete && isBy && hasEmptyTime;
   const canShare = canAct && !isComplete && (isBy || isCreate);
-  const canDuplicate = canAct && !isComplete && canAssign && (isTo || isBy);
-  const canDelete = canInteract && !readOnly && (isDeleted ? canPurge || isAdminApp : isBy || isCreate || isSelf || isAdminApp);
+  const canDuplicate = canAct && canAssign && (isTo || isBy);
+  const canDelete =
+    canInteract &&
+    !readOnly &&
+    (isDeleted ? canPurge || isAdminApp : !isComplete && (isBy || isCreate || isSelf || isAdminApp));
 
   return {
     isTo,

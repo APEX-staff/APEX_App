@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { TASK_STATUS_META } from '@/utils/statusConstants';
+import { isEngineerTeam } from '@/utils/permissionUtils';
 import { ApexAvatar, ApexSegmentedToggle, ApexTextBox } from '@/components/ui/ApexControls';
 
 interface TaskFilterBarProps {
@@ -39,7 +40,9 @@ export const TaskFilterBar: React.FC<TaskFilterBarProps> = ({ onOpenNewTask }) =
     initData,
     isLoadingData,
     can,
+    currentUser,
   } = useAppStore();
+  const canAssignTask = can('can_assign') || isEngineerTeam(currentUser.team);
 
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
   const [isProjectDropdownOpen, setIsProjectDropdownOpen] = useState(false);
@@ -94,8 +97,8 @@ export const TaskFilterBar: React.FC<TaskFilterBarProps> = ({ onOpenNewTask }) =
           className="w-[220px]"
         />
 
-        {/* AssignedByMe / AssignedToMe Toggle (visible when CanAssign) */}
-        {can('can_assign') && (
+        {/* AssignedByMe / AssignedToMe Toggle (visible when CanAssign or Engineer team) */}
+        {canAssignTask && (
           <ApexSegmentedToggle
             leftLabel="AssignedByMe"
             rightLabel="AssignedToMe"
@@ -269,8 +272,8 @@ export const TaskFilterBar: React.FC<TaskFilterBarProps> = ({ onOpenNewTask }) =
           )}
         </div>
 
-        {/* New Task Button (visible when CanAssign) */}
-        {can('can_assign') && (
+        {/* New Task Button (visible when CanAssign or Engineer team) */}
+        {canAssignTask && (
           <button
             onClick={onOpenNewTask}
             className="w-[100px] h-[30px] bg-[#1A1A1A] dark:bg-white hover:bg-[#2A2A2A] dark:hover:bg-[#F5F5F5] text-white dark:text-[#1F1F1F] text-[12px] font-medium rounded-[4px] flex items-center justify-center transition-colors"

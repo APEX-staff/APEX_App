@@ -4,6 +4,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { TaskItem } from '@/types';
 import { workHours, endDay, addWorkHours, subtractWorkHours } from '@/utils/dateUtils';
 import { getTaskStatusColor, getTaskStatusName, USER_STATUS_COLORS } from '@/utils/statusConstants';
+import { isEngineerTeam, isPtReoTeam } from '@/utils/permissionUtils';
 import { setupService } from '@/services/setupService';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
@@ -53,7 +54,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   duplicateFrom,
   lockAssignedToSelf = false,
 }) => {
-  const { projects, users, roles, userRoles, statusColors, currentUser, tasks, addTask, initData, toggleTaskHold, isAdminApp, pushToast } = useAppStore();
+  const { projects, users, roles, userRoles, statusColors, currentUser, tasks, addTask, initData, toggleTaskHold, isAdminApp, can, pushToast } = useAppStore();
 
   const selectableProjects = useMemo(
     () => projects.filter((p) => p.layout !== 'timesheet'),
@@ -141,7 +142,11 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setOnlyCheck(true);
       setName('');
       setProjectId(selectableProjects[0]?.id || '');
-      setAssignedToId(currentUser.id);
+      const engMemberOnly = isEngineerTeam(currentUser.team) && !can('can_assign') && !isAdminApp();
+      const firstPtReo = engMemberOnly
+        ? users.find((u) => (u.layout || '').toLowerCase() !== 'delete' && isPtReoTeam(u.team))
+        : undefined;
+      setAssignedToId(firstPtReo?.id || currentUser.id);
       setBorrowPerson(false);
       setBorrowReason('');
       setTaskType('YYMMDD');
@@ -343,25 +348,31 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   const assignableUsers = useMemo(() => {
     if (lockAssignedToSelf) return [currentUser];
     const admin = isAdminApp();
-    let pool = users.filter(
-      (u) =>
-        (u.layout || '').toLowerCase() !== 'delete' &&
-        (admin ||
-          !currentUser.team ||
-          u.team === currentUser.team ||
-          u.id === currentUser.id ||
-          sessionBorrowedIds.includes(u.id))
-    );
+    const canAssignAll = can('can_assign');
+    const engTeam = isEngineerTeam(currentUser.team);
+    let pool = users.filter((u) => {
+      if ((u.layout || '').toLowerCase() === 'delete') return false;
+      if (admin || !currentUser.team) return true;
+      if (engTeam && !canAssignAll) {
+        return isPtReoTeam(u.team) || sessionBorrowedIds.includes(u.id);
+      }
+      return (
+        u.team === currentUser.team ||
+        (engTeam && isPtReoTeam(u.team)) ||
+        u.id === currentUser.id ||
+        sessionBorrowedIds.includes(u.id)
+      );
+    });
     if (projectMemberIds && projectMemberIds.length > 0) {
       const set = new Set(projectMemberIds);
-      set.add(currentUser.id);
+      if (!engTeam || canAssignAll || admin) set.add(currentUser.id);
       if (assignedToId) set.add(assignedToId);
       sessionBorrowedIds.forEach((id) => set.add(id));
       const filtered = pool.filter((u) => set.has(u.id));
       if (filtered.length > 0) pool = filtered;
     }
     return pool;
-  }, [lockAssignedToSelf, sessionBorrowedIds, projectMemberIds, users, currentUser, assignedToId, isAdminApp]);
+  }, [lockAssignedToSelf, sessionBorrowedIds, projectMemberIds, users, currentUser, assignedToId, isAdminApp, can]);
 
   const buildDate = (dateStr: string, hStr: string, mStr: string, defH: number, defM: number): Date | null => {
     if (!dateStr.trim()) return null;

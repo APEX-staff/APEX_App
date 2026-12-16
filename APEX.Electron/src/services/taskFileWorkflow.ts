@@ -31,6 +31,20 @@ export function formatYYMMDD(iso?: string): string {
   return `${yy}${mm}${dd}`;
 }
 
+export function extractBackdraftRevision(task: TaskItem): string | null {
+  const sources = [task.name, task.detail, task.folder].filter(Boolean) as string[];
+  for (const src of sources) {
+    const rMatch = src.match(/(?:^|[\s_\-\[(])(R\d{1,5})(?=$|[\s_\-\])])/i);
+    if (rMatch) return rMatch[1].toUpperCase();
+  }
+  for (const src of sources) {
+    const bdNumMatch = src.match(/backdraft(?:ing)?\s*#?\s*(\d{1,5})/i);
+    if (bdNumMatch) return `R${bdNumMatch[1]}`;
+    if (/backdraft(?:ing)?/i.test(src)) return 'R1';
+  }
+  return null;
+}
+
 export function buildTaskNasFolder(params: {
   task: TaskItem;
   isDrawing: boolean;
@@ -58,6 +72,7 @@ export function buildTaskNasFolder(params: {
   const day = formatYYMMDD(isDrawing ? (task.checkedAt || task.createdAt) : task.createdAt);
   const taskType = (task.folder || '').trim() || 'YYMMDD';
   const assigneeFolder = cleanNasSegment(assignee?.name || task.assignedToName || currentUser?.name || 'User');
+  const rFolder = extractBackdraftRevision(task);
   const baseRoot = root.replace(/[\\/]+$/, '');
 
   const dateFolder =
@@ -65,7 +80,7 @@ export function buildTaskNasFolder(params: {
       ? `${baseRoot}\\${projectFolder}\\${stageFolder}\\${day}`
       : `${baseRoot}\\${projectFolder}\\${stageFolder}\\${cleanNasSegment(taskType)}\\${day}`;
 
-  return `${dateFolder}\\${assigneeFolder}`;
+  return rFolder ? `${dateFolder}\\${rFolder}\\${assigneeFolder}` : `${dateFolder}\\${assigneeFolder}`;
 }
 
 function getLatestCheckVersion(existingFiles: TaskFileRow[]): number {

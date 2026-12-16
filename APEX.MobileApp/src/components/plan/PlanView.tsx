@@ -13,6 +13,7 @@ import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
 import { taskService } from '@/services/taskService';
 import { filterTasks, sortTasks } from '@/utils/taskFilterUtils';
 import { TASK_STATUS_LIST } from '@/utils/statusConstants';
+import { isEngineerTeam } from '@/utils/permissionUtils';
 import { ApexAvatar, ApexSegmentedToggle, ApexTextBox } from '@/components/ui/ApexControls';
 import { TaskItem } from '@/types';
 
@@ -120,7 +121,7 @@ export const PlanView: React.FC = () => {
     setSelectedStatuses(next);
   };
 
-  const canAssign = can('can_assign');
+  const canAssign = can('can_assign') || isEngineerTeam(currentUser.team);
   const statusLabel =
     selectedStatuses.length === 0 || selectedStatuses.length === TASK_STATUS_LIST.length
       ? 'Status (All)'

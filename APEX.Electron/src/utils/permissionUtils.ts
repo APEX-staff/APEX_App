@@ -86,3 +86,11 @@ export function hasPermission(
   }
   return flag === 'interact';
 }
+
+export function isEngineerTeam(team?: string | null): boolean {
+  return Boolean(team && team.toLowerCase().includes('engineer'));
+}
+
+export function isPtReoTeam(team?: string | null): boolean {
+  return Boolean(team && /pt\s*&\s*reo/i.test(team));
+}

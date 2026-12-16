@@ -862,8 +862,18 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
   onChangeIndex,
 }) => {
   const [textPreview, setTextPreview] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const panStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const viewerContainerRef = useRef<HTMLDivElement>(null);
   const current = index !== null && index >= 0 && index < items.length ? items[index] : null;
   const kind = current ? current.kind || classifyViewerKind(current.name || current.url) : 'other';
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [index, current?.url]);
 
   useEffect(() => {
     if (index === null) return;
@@ -871,10 +881,48 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
       if (e.key === 'Escape') onChangeIndex(null);
       else if (e.key === 'ArrowLeft') onChangeIndex(index > 0 ? index - 1 : index);
       else if (e.key === 'ArrowRight') onChangeIndex(index < items.length - 1 ? index + 1 : index);
+      else if (e.key === '+' || e.key === '=') {
+        setZoom((z) => Math.min(5, +(z + 0.25).toFixed(2)));
+      } else if (e.key === '-') {
+        setZoom((z) => {
+          const next = Math.max(0.25, +(z - 0.25).toFixed(2));
+          if (next <= 1) setPan({ x: 0, y: 0 });
+          return next;
+        });
+      } else if (e.key === '0') {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      }
+    };
+    const onWindowWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('wheel', onWindowWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('wheel', onWindowWheel);
+    };
   }, [index, items.length, onChangeIndex]);
+
+  useEffect(() => {
+    const el = viewerContainerRef.current;
+    if (!el || index === null || (kind !== 'image' && kind !== 'text')) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const step = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom((z) => {
+        const next = Math.min(5, Math.max(0.25, +(z + step).toFixed(2)));
+        if (next <= 1) setPan({ x: 0, y: 0 });
+        return next;
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [index, kind]);
 
   useEffect(() => {
     setTextPreview(null);
@@ -922,6 +970,43 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
           </span>
         </div>
         <div className="flex items-center space-x-2 shrink-0">
+          {(kind === 'image' || kind === 'text') && (
+            <div className="flex items-center space-x-1 mr-1 bg-white/10 rounded-[4px] px-1 h-[30px]">
+              <button
+                type="button"
+                onClick={() =>
+                  setZoom((z) => {
+                    const next = Math.max(0.25, +(z - 0.25).toFixed(2));
+                    if (next <= 1) setPan({ x: 0, y: 0 });
+                    return next;
+                  })
+                }
+                className="w-6 h-6 rounded hover:bg-white/15 text-white text-[13px] font-semibold flex items-center justify-center"
+                title="Zoom out (-)"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                className="px-1.5 h-6 rounded hover:bg-white/15 text-white text-[11px] font-medium min-w-[42px] text-center"
+                title="Reset zoom (0)"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(5, +(z + 0.25).toFixed(2)))}
+                className="w-6 h-6 rounded hover:bg-white/15 text-white text-[13px] font-semibold flex items-center justify-center"
+                title="Zoom in (+)"
+              >
+                +
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={triggerDownload}
@@ -957,13 +1042,53 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
       )}
 
       <div
+        ref={viewerContainerRef}
         onClick={(e) => e.stopPropagation()}
-        className={`flex items-center justify-center mt-10 ${
-          kind === 'pdf' ? 'w-[calc(100vw-32px)] h-[calc(100vh-64px)]' : 'max-w-[92vw] max-h-[calc(100vh-72px)]'
+        onPointerDown={(e) => {
+          if (kind !== 'image' || zoom <= 1) return;
+          e.preventDefault();
+          setIsPanning(true);
+          panStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
+        }}
+        onPointerMove={(e) => {
+          if (!isPanning || !panStartRef.current) return;
+          setPan({
+            x: panStartRef.current.panX + (e.clientX - panStartRef.current.x),
+            y: panStartRef.current.panY + (e.clientY - panStartRef.current.y),
+          });
+        }}
+        onPointerUp={() => {
+          setIsPanning(false);
+          panStartRef.current = null;
+        }}
+        onPointerCancel={() => {
+          setIsPanning(false);
+          panStartRef.current = null;
+        }}
+        className={`flex items-center justify-center mt-10 overflow-hidden ${
+          kind === 'pdf' ? 'w-[calc(100vw-32px)] h-[calc(100vh-64px)]' : 'w-[92vw] h-[calc(100vh-72px)]'
         }`}
       >
         {kind === 'image' ? (
-          <img src={current.url} alt={current.name} className="max-w-[90vw] max-h-[calc(100vh-76px)] object-contain rounded-[4px]" />
+          <img
+            src={current.url}
+            alt={current.name}
+            draggable={false}
+            onDoubleClick={() => {
+              if (zoom > 1) {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              } else {
+                setZoom(2);
+              }
+            }}
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transition: isPanning ? 'none' : 'transform 120ms ease-out',
+              cursor: zoom > 1 ? (isPanning ? 'grabbing' : 'grab') : 'zoom-in',
+            }}
+            className="max-w-[90vw] max-h-[calc(100vh-76px)] object-contain rounded-[4px]"
+          />
         ) : kind === 'video' ? (
           <video src={current.url} controls autoPlay className="max-w-[90vw] max-h-[calc(100vh-76px)] rounded-[4px]" />
         ) : kind === 'audio' ? (
@@ -974,7 +1099,10 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
         ) : kind === 'pdf' ? (
           <iframe src={current.url} title={current.name} className="w-full h-full bg-white rounded-[4px]" />
         ) : kind === 'text' ? (
-          <pre className="w-[86vw] max-w-[1000px] h-[calc(100vh-84px)] overflow-auto p-4 rounded-[4px] bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-base-border)] text-[12px] font-mono whitespace-pre-wrap select-text">
+          <pre
+            style={{ fontSize: `${Math.round(12 * zoom)}px` }}
+            className="w-[86vw] max-w-[1000px] h-[calc(100vh-84px)] overflow-auto p-4 rounded-[4px] bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-base-border)] font-mono whitespace-pre-wrap select-text"
+          >
             {textPreview === null ? 'Loading preview...' : textPreview}
           </pre>
         ) : (

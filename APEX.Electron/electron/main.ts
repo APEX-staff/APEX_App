@@ -320,26 +320,27 @@ function setupIpcHandlers() {
       }
 
       // Windows filesystem or NAS UNC path
-      if (fs.existsSync(trimmed)) {
-        const stat = fs.statSync(trimmed);
+      const winPath = trimmed.replace(/\//g, '\\');
+      if (fs.existsSync(winPath)) {
+        const stat = fs.statSync(winPath);
         if (stat.isDirectory()) {
-          const err = await shell.openPath(trimmed);
+          const err = await shell.openPath(winPath);
           return err;
         } else {
-          shell.showItemInFolder(trimmed);
+          shell.showItemInFolder(winPath);
           return '';
         }
       } else {
         // Match F_Nas.FolderAsync: ensure target directory exists before opening Explorer
-        const hasExt = /\.[a-z0-9]{2,6}$/i.test(trimmed);
+        const hasExt = /\.[a-z0-9]{2,6}$/i.test(winPath);
         if (!hasExt) {
           try {
-            fs.mkdirSync(trimmed, { recursive: true });
+            fs.mkdirSync(winPath, { recursive: true });
           } catch {
             // ignore if parent share is unreachable; shell.openPath will report error
           }
         }
-        const err = await shell.openPath(trimmed);
+        const err = await shell.openPath(winPath);
         return err;
       }
     } catch (err: any) {
