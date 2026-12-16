@@ -11,6 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let mainWindow: BrowserWindow | null = null;
+let quickReviewWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 
 // Determine preload script location
@@ -201,7 +202,74 @@ function createMainWindow(): BrowserWindow {
     console.error('Tray init error (non-fatal):', trayErr);
   }
 
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
   return mainWindow;
+}
+
+function createQuickReviewWindow(): BrowserWindow {
+  if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+    if (quickReviewWindow.isMinimized()) quickReviewWindow.restore();
+    quickReviewWindow.show();
+    quickReviewWindow.focus();
+    return quickReviewWindow;
+  }
+
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const winWidth = 300;
+  const winHeight = Math.min(800, Math.max(400, workArea.height - 24));
+  const x = workArea.x + workArea.width - winWidth - 8;
+  const y = workArea.y + Math.max(8, Math.floor((workArea.height - winHeight) / 2));
+
+  quickReviewWindow = new BrowserWindow({
+    width: winWidth,
+    height: winHeight,
+    minWidth: winWidth,
+    maxWidth: winWidth,
+    minHeight: 320,
+    maxHeight: 2400,
+    x,
+    y,
+    resizable: true,
+    frame: false,
+    alwaysOnTop: true,
+    title: 'APEX Quick Review',
+    icon: getAppIcon(),
+    backgroundColor: '#F3F3F3',
+    webPreferences: {
+      preload: getPreloadPath(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL || (process.env.NODE_ENV === 'development' ? 'http://localhost:5173' : undefined);
+  if (devUrl) {
+    const sep = devUrl.includes('?') ? '&' : '?';
+    quickReviewWindow.loadURL(`${devUrl}${sep}mode=quick-review`);
+  } else {
+    const indexPath = path.join(__dirname, '../dist/index.html');
+    quickReviewWindow.loadFile(indexPath, { query: { mode: 'quick-review' } });
+  }
+
+  quickReviewWindow.show();
+  quickReviewWindow.focus();
+
+  quickReviewWindow.webContents.on('did-finish-load', () => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.show();
+      quickReviewWindow.focus();
+    }
+  });
+
+  quickReviewWindow.on('closed', () => {
+    quickReviewWindow = null;
+  });
+
+  return quickReviewWindow;
 }
 
 // Create System Tray with Show/Hide/Exit menu
@@ -213,6 +281,13 @@ function createSystemTray(win: BrowserWindow) {
   tray.setToolTip('APEX Collaboration Platform');
 
   const contextMenu = Menu.buildFromTemplate([
+    {
+      label: 'Quick Review (300px)',
+      click: () => {
+        createQuickReviewWindow();
+      }
+    },
+    { type: 'separator' },
     {
       label: 'Show APEX',
       click: () => {
@@ -245,6 +320,44 @@ function createSystemTray(win: BrowserWindow) {
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
+    }
+  });
+
+  // 8. Quick Review Desktop Widget
+  ipcMain.on('open-quick-review', () => {
+    createQuickReviewWindow();
+  });
+
+  ipcMain.on('close-quick-review', () => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.close();
+    }
+  });
+
+  ipcMain.on('set-quick-review-opacity', (_event, opacity: number) => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      const clamped = Math.min(1, Math.max(0.25, Number(opacity) || 1));
+      quickReviewWindow.setOpacity(clamped);
+    }
+  });
+
+  ipcMain.on('set-quick-review-pin', (_event, pinned: boolean) => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.setAlwaysOnTop(Boolean(pinned));
+    }
+  });
+
+  ipcMain.on('focus-main-window', (_event, tab?: string) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createMainWindow();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      if (tab) {
+        mainWindow.webContents.send('navigate-tab', tab);
+      }
     }
   });
 }
@@ -534,6 +647,44 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       return err?.message || String(err);
     }
   });
+
+  // 8. Quick Review Desktop Widget
+  ipcMain.on('open-quick-review', () => {
+    createQuickReviewWindow();
+  });
+
+  ipcMain.on('close-quick-review', () => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.close();
+    }
+  });
+
+  ipcMain.on('set-quick-review-opacity', (_event, opacity: number) => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      const clamped = Math.min(1, Math.max(0.25, Number(opacity) || 1));
+      quickReviewWindow.setOpacity(clamped);
+    }
+  });
+
+  ipcMain.on('set-quick-review-pin', (_event, pinned: boolean) => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.setAlwaysOnTop(Boolean(pinned));
+    }
+  });
+
+  ipcMain.on('focus-main-window', (_event, tab?: string) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createMainWindow();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      if (tab) {
+        mainWindow.webContents.send('navigate-tab', tab);
+      }
+    }
+  });
 }
 
 // Single instance lock
@@ -544,7 +695,11 @@ if (!gotTheLock) {
   app.quit();
 } else {
   if (!isDev) {
-    app.on('second-instance', () => {
+    app.on('second-instance', (_event, argv) => {
+      if (argv.includes('--quick-review')) {
+        createQuickReviewWindow();
+        return;
+      }
       if (mainWindow) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         if (!mainWindow.isVisible()) mainWindow.show();
@@ -572,10 +727,78 @@ if (!gotTheLock) {
           callback({});
         }
       });
-      createMainWindow();
+      if (process.argv.includes('--quick-review')) {
+        createQuickReviewWindow();
+      } else {
+        createMainWindow();
+      }
       setupIpcHandlers();
+
+      // Auto-close & relaunch immediately whenever local dist build updates
+      const watchedIndex = path.join(__dirname, '../dist/index.html');
+      const watchedMain = path.join(__dirname, 'main.js');
+      if (!process.env.VITE_DEV_SERVER_URL && fs.existsSync(watchedIndex)) {
+        const initialIndexMtime = fs.statSync(watchedIndex).mtimeMs;
+        const initialMainMtime = fs.existsSync(watchedMain) ? fs.statSync(watchedMain).mtimeMs : 0;
+        let relaunchScheduled = false;
+        const watchTimer = setInterval(() => {
+          if (relaunchScheduled) return;
+          try {
+            const curIndex = fs.existsSync(watchedIndex) ? fs.statSync(watchedIndex).mtimeMs : initialIndexMtime;
+            const curMain = fs.existsSync(watchedMain) ? fs.statSync(watchedMain).mtimeMs : initialMainMtime;
+            if (curIndex > initialIndexMtime || curMain > initialMainMtime) {
+              relaunchScheduled = true;
+              clearInterval(watchTimer);
+              setTimeout(() => {
+                app.relaunch({ args: process.argv.slice(1) });
+                app.exit(0);
+              }, 1200);
+            }
+          } catch {
+            // ignore transient file-write errors during rebuild
+          }
+        }, 2000);
+      }
     } catch (err) {
       console.error('Error creating window or IPC:', err);
+    }
+  });
+
+  // 8. Quick Review Desktop Widget
+  ipcMain.on('open-quick-review', () => {
+    createQuickReviewWindow();
+  });
+
+  ipcMain.on('close-quick-review', () => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.close();
+    }
+  });
+
+  ipcMain.on('set-quick-review-opacity', (_event, opacity: number) => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      const clamped = Math.min(1, Math.max(0.25, Number(opacity) || 1));
+      quickReviewWindow.setOpacity(clamped);
+    }
+  });
+
+  ipcMain.on('set-quick-review-pin', (_event, pinned: boolean) => {
+    if (quickReviewWindow && !quickReviewWindow.isDestroyed()) {
+      quickReviewWindow.setAlwaysOnTop(Boolean(pinned));
+    }
+  });
+
+  ipcMain.on('focus-main-window', (_event, tab?: string) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createMainWindow();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      if (tab) {
+        mainWindow.webContents.send('navigate-tab', tab);
+      }
     }
   });
 }

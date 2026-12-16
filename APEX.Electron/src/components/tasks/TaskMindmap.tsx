@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { TaskItem } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
+import { setupService } from '@/services/setupService';
+import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
 import { MindmapNodeCard } from './MindmapNodeCard';
 import {
   TaskChatDrawer,
@@ -40,13 +42,40 @@ interface TaskMindmapProps {
 }
 
 export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onDuplicateTask }) => {
-  const { updateTaskStatus, deleteTask } = useAppStore();
+  const { updateTaskStatus, deleteTask, projects, users, currentUser, appSettings, can, initData, pushToast } = useAppStore();
+  const canInteract = can('interact');
   const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('vertical');
   const [chatTask, setChatTask] = useState<TaskItem | null>(null);
   const [filesTask, setFilesTask] = useState<TaskItem | null>(null);
   const [completeTask, setCompleteTask] = useState<TaskItem | null>(null);
   const [shareTask, setShareTask] = useState<TaskItem | null>(null);
   const [confirmDeleteTask, setConfirmDeleteTask] = useState<TaskItem | null>(null);
+
+  const handleNodeFileDrop = useCallback(
+    async (task: TaskItem, files: File[]) => {
+      if (files.length === 0 || !canInteract || task.isDeleted || task.status === 0) return;
+      try {
+        const teams = await setupService.fetchTeams().catch(() => []);
+        const res = await uploadTaskFilesWithWorkflow({
+          task,
+          files,
+          currentUser,
+          projects,
+          users,
+          teams,
+          fallbackNasRoot: appSettings.nas_path,
+          nasEnabled: appSettings.nas,
+          updateTaskStatus,
+        });
+        pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
+        await initData();
+      } catch (err) {
+        console.error('Drop file upload failed:', err);
+        pushToast('Upload Failed', 'Could not upload dropped file(s).', 'error');
+      }
+    },
+    [canInteract, currentUser, projects, users, appSettings.nas_path, appSettings.nas, updateTaskStatus, pushToast, initData]
+  );
 
   // Compute hierarchical layout
   const { initialNodes, initialEdges } = useMemo(() => {
@@ -124,6 +153,7 @@ export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onD
           onShare: setShareTask,
           onDuplicate: (t: TaskItem) => onDuplicateTask?.(t),
           onDelete: setConfirmDeleteTask,
+          onDropFile: handleNodeFileDrop,
         },
       });
 

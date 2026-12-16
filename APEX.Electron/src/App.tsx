@@ -13,6 +13,7 @@ import { NotifyView } from '@/components/notifications/NotifyView';
 import { LeaveView } from '@/components/leave/LeaveView';
 import { SetupView } from '@/components/setup/SetupView';
 import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
+import { QuickReviewView } from '@/components/quick/QuickReviewView';
 import { useAppStore } from '@/store/useAppStore';
 import { ApexDotsLoader } from '@/components/ui/ApexControls';
 import { getSupabase } from '@/services/supabase';
@@ -71,6 +72,13 @@ export const App: React.FC = () => {
     if (!currentUser?.id || authState !== 'authenticated') return;
     return useCallStore.getState().initGlobalListener(currentUser.id);
   }, [currentUser?.id, authState]);
+
+  useEffect(() => {
+    if (!window.electronAPI?.onNavigateTab) return;
+    return window.electronAPI.onNavigateTab((tab) => {
+      useAppStore.getState().setActiveTab(tab as any);
+    });
+  }, []);
 
   const renderActiveView = () => {
     switch (activeTab) {
@@ -192,6 +200,18 @@ export const App: React.FC = () => {
             </>
           )}
         </div>
+      </div>
+    );
+  }
+
+  const isQuickReview =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('mode') === 'quick-review';
+
+  if (isQuickReview) {
+    return (
+      <div className={themeShellClass}>
+        <QuickReviewView />
       </div>
     );
   }

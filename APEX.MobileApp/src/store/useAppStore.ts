@@ -192,10 +192,23 @@ type FastTaskSyncPayload =
   | { op: 'patch'; ids: string[]; patch: Partial<TaskItem> }
   | { op: 'delete'; ids: string[] };
 
+type FastNotifySyncPayload =
+  | { op: 'read_all'; userId: string }
+  | { op: 'read_one'; userId: string; id: string };
+
 export function broadcastTaskSync(payload: FastTaskSyncPayload) {
   if (!activeFastChannel) return;
   try {
     activeFastChannel.send({ type: 'broadcast', event: 'task_sync', payload }).catch(() => {});
+  } catch {
+    // ignore broadcast send errors
+  }
+}
+
+export function broadcastNotifySync(payload: FastNotifySyncPayload) {
+  if (!activeFastChannel) return;
+  try {
+    activeFastChannel.send({ type: 'broadcast', event: 'notify_sync', payload }).catch(() => {});
   } catch {
     // ignore broadcast send errors
   }
@@ -755,6 +768,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       notifications: notifications.map((n) => ({ ...n, isRead: true })),
       unreadNotifyCount: 0,
     });
+    if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+      window.electronAPI.setBadge(0);
+    }
+    broadcastNotifySync({ op: 'read_all', userId: currentUser.id });
     try {
       await notifyService.markAllAsRead(currentUser.id);
     } catch (err) {
@@ -766,10 +783,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { notifications, currentUser } = get();
     const target = notifications.find((n) => n.id === id);
     const updated = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    const unread = updated.filter((n) => !n.isRead).length;
     set({
       notifications: updated,
-      unreadNotifyCount: updated.filter((n) => !n.isRead).length,
+      unreadNotifyCount: unread,
     });
+    if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+      window.electronAPI.setBadge(unread);
+    }
+    broadcastNotifySync({ op: 'read_one', userId: currentUser.id, id });
     try {
       await notifyService.markAsRead(id);
       if (
@@ -1146,8 +1168,17 @@ openNotification: async (item) => {
     const { currentUser } = get();
     let disposed = false;
     let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    let notifyRefetchTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let lastFocusSyncAt = 0;
+
+    const scheduleRefreshNotifications = (delayMs = 250) => {
+      if (notifyRefetchTimer) clearTimeout(notifyRefetchTimer);
+      notifyRefetchTimer = setTimeout(() => {
+        notifyRefetchTimer = null;
+        if (!disposed) get().refreshNotifications();
+      }, delayMs);
+    };
 
     const refetchTasksWithMeta = async () => {
       if (disposed) return;
@@ -1260,6 +1291,29 @@ openNotification: async (item) => {
           set((s) => ({ tasks: s.tasks.filter((t) => !idSet.has(t.id)) }));
         }
       })
+      .on('broadcast', { event: 'notify_sync' }, ({ payload }: { payload: FastNotifySyncPayload }) => {
+        if (disposed || !payload || payload.userId !== get().currentUser.id) return;
+        if (payload.op === 'read_all') {
+          set((s) => ({
+            notifications: s.notifications.map((n) => ({ ...n, isRead: true })),
+            unreadNotifyCount: 0,
+          }));
+          if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+            window.electronAPI.setBadge(0);
+          }
+        } else if (payload.op === 'read_one') {
+          set((s) => {
+            const updated = s.notifications.map((n) =>
+              n.id === payload.id ? { ...n, isRead: true } : n
+            );
+            const unread = updated.filter((n) => !n.isRead).length;
+            if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+              window.electronAPI.setBadge(unread);
+            }
+            return { notifications: updated, unreadNotifyCount: unread };
+          });
+        }
+      })
       .subscribe();
     activeFastChannel = fastChannel;
 
@@ -1341,7 +1395,7 @@ openNotification: async (item) => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Notify' }, (payload: any) => {
         const { currentUser: activeUser, users, activeChatTaskId } = get();
         if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
-          get().refreshNotifications();
+          scheduleRefreshNotifications(250);
           return;
         }
         if (payload.new && payload.new.send_to_id === activeUser.id) {
@@ -1430,6 +1484,7 @@ openNotification: async (item) => {
     return () => {
       disposed = true;
       if (refetchTimer) clearTimeout(refetchTimer);
+      if (notifyRefetchTimer) clearTimeout(notifyRefetchTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (activeFastChannel === fastChannel) activeFastChannel = null;
       if (typeof window !== 'undefined') {

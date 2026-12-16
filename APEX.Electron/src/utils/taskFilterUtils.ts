@@ -25,6 +25,53 @@ function toLocalDay(d: Date): Date {
 }
 
 /**
+ * A task belongs to "Today" if any of its planned or actual execution times relate to today:
+ * - Still active (not Complete): started/planned on or before today (runs into today).
+ * - Complete: its span (from earliest plan/start/created to latest planEnd/completedAt/checkedAt) covers today.
+ */
+export function isTaskToday(task: TaskItem, refDate: Date = new Date()): boolean {
+  const todayDay = toLocalDay(refDate);
+  const normStatus = normalizeTaskStatus(task.status);
+  const parseDay = (iso?: string): Date | null => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? null : toLocalDay(d);
+  };
+
+  const startCandidates = [
+    parseDay(task.plannedStart),
+    parseDay(task.startedAt),
+    parseDay(task.createdAt),
+  ].filter((d): d is Date => d !== null);
+
+  const endCandidates = [
+    parseDay(task.plannedEnd),
+    parseDay(task.completedAt),
+    parseDay(task.checkedAt),
+    parseDay(task.startedAt),
+    parseDay(task.plannedStart),
+    parseDay(task.createdAt),
+  ].filter((d): d is Date => d !== null);
+
+  if (startCandidates.length === 0) return false;
+
+  const sDay = new Date(Math.min(...startCandidates.map((d) => d.getTime())));
+  const maxEnd =
+    endCandidates.length > 0
+      ? new Date(Math.max(...endCandidates.map((d) => d.getTime())))
+      : sDay;
+
+  if (normStatus !== 0) {
+    // Active / running task: belongs to today as long as it started/was planned on or before today
+    return sDay <= todayDay;
+  }
+
+  // Completed task: belongs to today if today falls within [sDay, maxEnd]
+  const spanEnd = maxEnd < sDay ? sDay : maxEnd;
+  return todayDay >= sDay && todayDay <= spanEnd;
+}
+
+/**
  * Shared filter logic matching APEXApp TaskViewModel.cs & F_TaskCalendar.cs.
  */
 export function filterTasks(tasks: TaskItem[], criteria: TaskFilterCriteria): TaskItem[] {
@@ -54,7 +101,6 @@ export function filterTasks(tasks: TaskItem[], criteria: TaskFilterCriteria): Ta
   const hasCalendar = filterToday || hasWeek || !isNaN(yr) || !isNaN(mo);
 
   const now = new Date();
-  const todayDay = toLocalDay(now);
   const effectiveWeekYear = !isNaN(yr) ? yr : getIsoWeekInfo(now).year;
 
   return tasks.filter((task) => {
@@ -105,33 +151,35 @@ export function filterTasks(tasks: TaskItem[], criteria: TaskFilterCriteria): Ta
       }
     }
 
-    // Continuous span overlap matching F_TaskCalendar.cs
-    const startRaw = task.plannedStart || task.createdAt;
-    const endRaw = task.plannedEnd || task.plannedStart || task.createdAt;
-    if (hasCalendar && (!startRaw || !endRaw)) return false;
+    if (filterToday) {
+      if (!isTaskToday(task, now)) return false;
+    } else {
+      // Continuous span overlap matching F_TaskCalendar.cs for Week/Month/Year
+      const startRaw = task.plannedStart || task.createdAt;
+      const endRaw = task.plannedEnd || task.plannedStart || task.createdAt;
+      if (hasCalendar && (!startRaw || !endRaw)) return false;
 
-    if (startRaw && endRaw) {
-      const sDate = new Date(startRaw);
-      const eDate = new Date(endRaw);
-      if (!isNaN(sDate.getTime()) && !isNaN(eDate.getTime())) {
-        const sDay = toLocalDay(sDate);
-        const eDay = toLocalDay(eDate);
-        const spanEnd = eDay < sDay ? sDay : eDay;
+      if (startRaw && endRaw) {
+        const sDate = new Date(startRaw);
+        const eDate = new Date(endRaw);
+        if (!isNaN(sDate.getTime()) && !isNaN(eDate.getTime())) {
+          const sDay = toLocalDay(sDate);
+          const eDay = toLocalDay(eDate);
+          const spanEnd = eDay < sDay ? sDay : eDay;
 
-        if (filterToday) {
-          if (todayDay < sDay || todayDay > spanEnd) return false;
-        } else if (hasWeek) {
-          if (isNaN(wk) || wk < 1 || wk > 53) return false;
-          const { monday, sunday } = getIsoWeekRange(effectiveWeekYear, wk);
-          const monLocal = new Date(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate());
-          const sunLocal = new Date(sunday.getUTCFullYear(), sunday.getUTCMonth(), sunday.getUTCDate());
-          if (spanEnd < monLocal || sDay > sunLocal) return false;
-        } else {
-          if (!isNaN(yr)) {
-            if (sDay.getFullYear() !== yr && spanEnd.getFullYear() !== yr) return false;
-          }
-          if (!isNaN(mo)) {
-            if (sDay.getMonth() + 1 !== mo && spanEnd.getMonth() + 1 !== mo) return false;
+          if (hasWeek) {
+            if (isNaN(wk) || wk < 1 || wk > 53) return false;
+            const { monday, sunday } = getIsoWeekRange(effectiveWeekYear, wk);
+            const monLocal = new Date(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate());
+            const sunLocal = new Date(sunday.getUTCFullYear(), sunday.getUTCMonth(), sunday.getUTCDate());
+            if (spanEnd < monLocal || sDay > sunLocal) return false;
+          } else {
+            if (!isNaN(yr)) {
+              if (sDay.getFullYear() !== yr && spanEnd.getFullYear() !== yr) return false;
+            }
+            if (!isNaN(mo)) {
+              if (sDay.getMonth() + 1 !== mo && spanEnd.getMonth() + 1 !== mo) return false;
+            }
           }
         }
       }

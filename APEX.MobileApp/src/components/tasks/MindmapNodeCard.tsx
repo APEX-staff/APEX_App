@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import {
   FolderGit2,
@@ -25,10 +25,12 @@ export interface MindmapNodeData {
   onShare?: (task: TaskItem) => void;
   onDuplicate?: (task: TaskItem) => void;
   onDelete?: (task: TaskItem) => void;
+  onDropFile?: (task: TaskItem, files: File[]) => void;
 }
 
 export const MindmapNodeCard: React.FC<NodeProps> = memo((props) => {
   const { statusColors } = useAppStore();
+  const [isDragOver, setIsDragOver] = useState(false);
   const data = props.data as unknown as MindmapNodeData;
   const task = data.task;
   const isHorizontal = data.orientation !== 'vertical';
@@ -56,8 +58,26 @@ export const MindmapNodeCard: React.FC<NodeProps> = memo((props) => {
 
   return (
     <div
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          if (!task.isDeleted && task.status !== 0) setIsDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragOver(false);
+      }}
+      onDrop={(e) => {
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        if (dropped.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsDragOver(false);
+          data.onDropFile?.(task, dropped);
+        }
+      }}
       className={`w-72 bg-white dark:bg-slate-900 rounded-xl shadow-lg border border-slate-200/90 dark:border-slate-800 border-l-[5px] p-3 text-slate-800 dark:text-slate-100 transition-all duration-150 hover:shadow-xl hover:scale-[1.02] cursor-pointer ${
-        isRoot ? 'ring-2 ring-blue-500/30' : ''
+        isDragOver ? 'ring-2 ring-blue-500 border-blue-500' : isRoot ? 'ring-2 ring-blue-500/30' : ''
       }`}
       style={{ borderLeftColor: statusColor }}
     >
