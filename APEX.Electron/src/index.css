@@ -134,34 +134,23 @@
     --apex-spinner-accent: #EA580C;
   }
 
-  [data-theme="Winter Dark"] {
-    --color-bg-primary: #0F172A;
-    --color-bg-secondary: #1E293B;
-    --color-border: #334155;
-    --color-text-primary: #F1F5F9;
-    --color-text-secondary: #94A3B8;
-    --apex-base-bg: #0F172A;
-    --apex-base-fg: #F1F5F9;
-    --apex-base-border: #334155;
-    --apex-popup-border: #475569;
-    --apex-table-row-bg: #1E293B;
-    --apex-control-bg: #1E293B;
-    --apex-control-fg: #F1F5F9;
-    --apex-control-border: #334155;
-    --apex-control-hover-bg: #334155;
-    --apex-control-hover-fg: #FFFFFF;
-    --apex-control-hover-border: #64748B;
-    --apex-control-disabled-bg: #172033;
-    --apex-control-disabled-fg: #64748B;
-    --apex-control-checked-bg: #1E3A5F;
-    --apex-control-checked-border: #38BDF8;
-    --apex-theme-action-bg: #38BDF8;
-    --apex-theme-action-fg: #0F172A;
-    --apex-theme-action-border: #38BDF8;
-    --apex-theme-action-hover-bg: #7DD3FC;
-    --apex-badge-bg: #38BDF8;
-    --apex-badge-fg: #0F172A;
-    --apex-spinner-accent: #38BDF8;
+  [data-theme="Winter"] {
+    --color-bg-primary: #F0F7FF;
+    --color-bg-secondary: #FFFFFF;
+    --color-border: #CBD5E1;
+    --apex-base-bg: #F0F7FF;
+    --apex-base-border: #CBD5E1;
+    --apex-popup-border: #94A3B8;
+    --apex-control-hover-bg: #DBEAFE;
+    --apex-control-hover-border: #60A5FA;
+    --apex-control-checked-bg: #DBEAFE;
+    --apex-control-checked-border: #3B82F6;
+    --apex-theme-action-bg: #0284C7;
+    --apex-theme-action-fg: #FFFFFF;
+    --apex-theme-action-border: #0284C7;
+    --apex-theme-action-hover-bg: #0369A1;
+    --apex-badge-bg: #0284C7;
+    --apex-spinner-accent: #0284C7;
   }
 
   * {

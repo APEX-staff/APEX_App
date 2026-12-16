@@ -283,7 +283,7 @@ export const Sidebar: React.FC = () => {
                   { value: 'Spring', label: 'Spring' },
                   { value: 'Summer', label: 'Summer' },
                   { value: 'Autumn', label: 'Autumn' },
-                  { value: 'Winter Dark', label: 'Winter Dark' },
+                  { value: 'Winter', label: 'Winter' },
                 ]}
               />
             </div>

@@ -214,17 +214,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (tab === 'settings') normalized = 'Setup';
     set({ activeTab: normalized });
   },
-  themeName: (typeof window !== 'undefined' && localStorage.getItem('apex_theme')) || 'Light',
+  themeName:
+    (typeof window !== 'undefined' &&
+      (localStorage.getItem('apex_theme') === 'Winter Dark' ? 'Winter' : localStorage.getItem('apex_theme'))) ||
+    'Light',
   setThemeName: (themeName) => {
-    const isDark = themeName === 'Dark' || themeName === 'Winter Dark';
+    const normalized = themeName === 'Winter Dark' ? 'Winter' : themeName;
+    const isDark = normalized === 'Dark';
     if (typeof window !== 'undefined') {
-      localStorage.setItem('apex_theme', themeName);
+      localStorage.setItem('apex_theme', normalized);
     }
-    set({ themeName, isDarkMode: isDark });
+    set({ themeName: normalized, isDarkMode: isDark });
   },
   isDarkMode:
-    typeof window !== 'undefined' &&
-    (localStorage.getItem('apex_theme') === 'Dark' || localStorage.getItem('apex_theme') === 'Winter Dark'),
+    typeof window !== 'undefined' && localStorage.getItem('apex_theme') === 'Dark',
   toggleDarkMode: () =>
     set((state) => {
       const next = !state.isDarkMode;

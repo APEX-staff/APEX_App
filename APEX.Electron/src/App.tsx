@@ -48,7 +48,9 @@ export const App: React.FC = () => {
     initData();
     if (typeof window !== 'undefined' && !window.electronAPI?.getSystemUser) {
       const { data } = getSupabase().auth.onAuthStateChange((event) => {
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') {
+        if (event === 'SIGNED_OUT') {
+          initData();
+        } else if (event === 'SIGNED_IN' && useAppStore.getState().authState !== 'authenticated') {
           initData();
         }
       });
@@ -112,8 +114,8 @@ export const App: React.FC = () => {
       ? 'bg-[#FFFDF5] text-[#1F1F1F]'
       : themeName === 'Autumn'
       ? 'bg-[#FAF5F0] text-[#1F1F1F]'
-      : themeName === 'Winter Dark'
-      ? 'dark bg-[#0F172A] text-[#F1F5F9]'
+      : themeName === 'Winter'
+      ? 'bg-[#F0F7FF] text-[#0F172A]'
       : isDarkMode
       ? 'dark bg-[#3A3A3A] text-[#F3F3F3]'
       : 'bg-[#F3F3F3] text-[#1F1F1F]';
