@@ -355,7 +355,9 @@ export const DashboardView: React.FC = () => {
               <ChevronDown size={14} className="text-gray-500" />
             </button>
             {isStatusOpen && (
-              <div className="absolute right-0 mt-1 w-[160px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 z-30 text-xs">
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setIsStatusOpen(false)} />
+                <div className="absolute right-0 mt-1 w-[160px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 z-30 text-xs">
                 <label className="flex items-center space-x-2 px-3 py-1.5 border-b border-gray-100 dark:border-[#4E4E4E] hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer font-medium">
                   <input
                     type="checkbox"
@@ -378,6 +380,7 @@ export const DashboardView: React.FC = () => {
                   </label>
                 ))}
               </div>
+              </>
             )}
           </div>
 
@@ -392,7 +395,9 @@ export const DashboardView: React.FC = () => {
               <ChevronDown size={14} className="text-gray-500 shrink-0" />
             </button>
             {isProjectOpen && (
-              <div className="absolute right-0 mt-1 w-[220px] max-h-64 overflow-y-auto bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 z-30 text-xs">
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setIsProjectOpen(false)} />
+                <div className="absolute right-0 mt-1 w-[220px] max-h-64 overflow-y-auto bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 z-30 text-xs">
                 <button
                   onClick={() => { setSelectedProjectId('all'); setIsProjectOpen(false); }}
                   className="w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800 font-medium"
@@ -416,6 +421,7 @@ export const DashboardView: React.FC = () => {
                   </button>
                 ))}
               </div>
+              </>
             )}
           </div>
         </div>

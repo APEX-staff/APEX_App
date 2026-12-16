@@ -303,10 +303,18 @@ export const ProjectView: React.FC = () => {
                         ) : null;
                       })()}
                       {openMenuId === p.id && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute right-4 top-10 z-30 w-36 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 text-xs"
-                        >
+                        <>
+                          <div
+                            className="fixed inset-0 z-20"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuId(null);
+                            }}
+                          />
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute right-4 top-10 z-30 w-36 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 text-xs"
+                          >
                           {(p.layout || '').toLowerCase() !== 'delete' && can('project_edit') && (
                             <button
                               onClick={() => {
@@ -332,6 +340,7 @@ export const ProjectView: React.FC = () => {
                             </button>
                           )}
                         </div>
+                        </>
                       )}
                     </div>
                   ))}
@@ -425,10 +434,18 @@ export const ProjectView: React.FC = () => {
                                 <MoreVertical size={16} />
                               </button>
                               {openMenuId === p.id && (
-                                <div
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="absolute right-6 top-8 z-30 w-36 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 text-xs"
-                                >
+                                <>
+                                  <div
+                                    className="fixed inset-0 z-20"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenMenuId(null);
+                                    }}
+                                  />
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute right-6 top-8 z-30 w-36 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 text-xs"
+                                  >
                                   {!isDeleted && can('project_edit') && (
                                     <button
                                       onClick={() => {
@@ -454,6 +471,7 @@ export const ProjectView: React.FC = () => {
                                     </button>
                                   )}
                                 </div>
+                                </>
                               )}
                             </>
                           ) : null;

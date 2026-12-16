@@ -211,7 +211,7 @@ export function ApexSelect<T extends string = string>({
 
   useEffect(() => {
     if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
+    const onDocPointerDown = (e: PointerEvent) => {
       const t = e.target as Node;
       if (
         containerRef.current &&
@@ -221,8 +221,15 @@ export function ApexSelect<T extends string = string>({
         setOpen(false);
       }
     };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDocPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDocPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [open]);
 
   const selected = options.find((o) => o.value === value);
@@ -370,7 +377,7 @@ export const ApexMultiSelect: React.FC<ApexMultiSelectProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
+    const onDocPointerDown = (e: PointerEvent) => {
       const t = e.target as Node;
       if (
         containerRef.current &&
@@ -380,8 +387,15 @@ export const ApexMultiSelect: React.FC<ApexMultiSelectProps> = ({
         setOpen(false);
       }
     };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDocPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDocPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [open]);
 
   const displayText = options
