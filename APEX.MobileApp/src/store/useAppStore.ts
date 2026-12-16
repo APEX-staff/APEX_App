@@ -184,7 +184,22 @@ function hydrateTasks(rawTasks: TaskItem[], projects: Project[], users: User[]):
 }
 
 let activeRealtimeCleanup: (() => void) | null = null;
+let activeFastChannel: ReturnType<ReturnType<typeof getSupabase>['channel']> | null = null;
 let hasInitializedUser = false;
+
+type FastTaskSyncPayload =
+  | { op: 'insert'; task: TaskItem }
+  | { op: 'patch'; ids: string[]; patch: Partial<TaskItem> }
+  | { op: 'delete'; ids: string[] };
+
+export function broadcastTaskSync(payload: FastTaskSyncPayload) {
+  if (!activeFastChannel) return;
+  try {
+    activeFastChannel.send({ type: 'broadcast', event: 'task_sync', payload }).catch(() => {});
+  } catch {
+    // ignore broadcast send errors
+  }
+}
 
 export const useAppStore = create<AppState>((set, get) => ({
   activeTab: 'Task',
@@ -534,6 +549,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       const hydrated = hydrateTasks([rawTask], get().projects, get().users)[0];
       set((state) => ({ tasks: [hydrated, ...state.tasks] }));
+      broadcastTaskSync({ op: 'insert', task: hydrated });
 
       if (rawTask.assignedToId && rawTask.assignedToId !== currentUser.id) {
         notifyService
@@ -580,30 +596,50 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
-    set({
-      tasks: tasks.map((t) => {
-        if (t.id !== taskId && !childIds.has(t.id)) return t;
-        const isComp = norm === TASK_STATUS.COMPLETE;
-        const startRef = t.startedAt || t.plannedStart || t.createdAt || nowIso;
-        const hrsComp = isComp ? workHours(startRef, nowIso) : t.hoursComplete;
-        const hrsOt = isComp ? overtimeHours(startRef, nowIso) : t.hoursOt;
-        const perf = isComp ? calcTaskPerformance(t.plannedStart, t.plannedEnd, startRef, nowIso, t.holdHoursTotal || 0) : t.performance;
-        return {
-          ...t,
+    const updatedTasks = tasks.map((t) => {
+      if (t.id !== taskId && !childIds.has(t.id)) return t;
+      const isComp = norm === TASK_STATUS.COMPLETE;
+      const startRef = t.startedAt || t.plannedStart || t.createdAt || nowIso;
+      const hrsComp = isComp ? workHours(startRef, nowIso) : t.hoursComplete;
+      const hrsOt = isComp ? overtimeHours(startRef, nowIso) : t.hoursOt;
+      const perf = isComp ? calcTaskPerformance(t.plannedStart, t.plannedEnd, startRef, nowIso, t.holdHoursTotal || 0) : t.performance;
+      return {
+        ...t,
+        status: norm,
+        statusName,
+        isHeld: norm === TASK_STATUS.HOLD,
+        progress: isComp ? 100 : t.progress,
+        completedAt: isComp ? nowIso : t.completedAt,
+        hoursComplete: hrsComp,
+        hoursReport: isComp ? Math.max(0, (hrsComp || 0) - (t.holdHoursTotal || 0)) : t.hoursReport,
+        hoursOt: hrsOt,
+        performance: perf,
+        reviewComment: comment !== undefined ? comment : t.reviewComment,
+        hasLike: false,
+      };
+    });
+    set({ tasks: updatedTasks });
+
+    const primaryUpdated = updatedTasks.find((t) => t.id === taskId);
+    if (primaryUpdated) {
+      broadcastTaskSync({
+        op: 'patch',
+        ids: [taskId, ...childIds],
+        patch: {
           status: norm,
           statusName,
           isHeld: norm === TASK_STATUS.HOLD,
-          progress: isComp ? 100 : t.progress,
-          completedAt: isComp ? nowIso : t.completedAt,
-          hoursComplete: hrsComp,
-          hoursReport: isComp ? Math.max(0, (hrsComp || 0) - (t.holdHoursTotal || 0)) : t.hoursReport,
-          hoursOt: hrsOt,
-          performance: perf,
-          reviewComment: comment !== undefined ? comment : t.reviewComment,
+          progress: primaryUpdated.progress,
+          completedAt: primaryUpdated.completedAt,
+          hoursComplete: primaryUpdated.hoursComplete,
+          hoursReport: primaryUpdated.hoursReport,
+          hoursOt: primaryUpdated.hoursOt,
+          performance: primaryUpdated.performance,
+          reviewComment: primaryUpdated.reviewComment,
           hasLike: false,
-        };
-      }),
-    });
+        },
+      });
+    }
 
     try {
       await taskService.updateTaskStatus(target, norm, currentUser.id, comment);
@@ -671,6 +707,15 @@ export const useAppStore = create<AppState>((set, get) => ({
             : t
         ),
       });
+      broadcastTaskSync({
+        op: 'patch',
+        ids: [taskId],
+        patch: {
+          status: nextStatus,
+          statusName: getTaskStatusName(nextStatus),
+          isHeld: nextStatus === TASK_STATUS.HOLD,
+        },
+      });
     } catch (err) {
       console.error('Failed to toggle task hold on Supabase:', err);
       get().pushToast('Failed to toggle hold');
@@ -689,6 +734,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const deleteSet = new Set(toDelete);
     set({ tasks: tasks.filter((t) => !deleteSet.has(t.id)) });
+    broadcastTaskSync({ op: 'delete', ids: toDelete });
     try {
       await taskService.deleteTaskTree(toDelete);
       get().pushToast('Task deleted');
@@ -1095,8 +1141,13 @@ openNotification: async (item) => {
   subscribeRealtime: () => {
     const supabase = getSupabase();
     const { currentUser } = get();
+    let disposed = false;
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastFocusSyncAt = 0;
 
     const refetchTasksWithMeta = async () => {
+      if (disposed) return;
       try {
         const rawTasks = await taskService.fetchTasks(get().can('see_deleted'));
         const taskIds = rawTasks.map((t) => t.id);
@@ -1119,11 +1170,95 @@ openNotification: async (item) => {
             hasLike: meta.likedTaskIds.has(t.id),
           };
         });
-        set({ tasks: hydrated });
+        if (!disposed) set({ tasks: hydrated });
       } catch (e) {
         console.error('Error refetching tasks after realtime event:', e);
       }
     };
+
+    const scheduleRefetchTasks = (delayMs = 200) => {
+      if (refetchTimer) clearTimeout(refetchTimer);
+      refetchTimer = setTimeout(() => {
+        refetchTimer = null;
+        refetchTasksWithMeta();
+      }, delayMs);
+    };
+
+    const patchTaskFromDbRow = (row: any): boolean => {
+      if (!row?.id) return false;
+      const existing = get().tasks;
+      const idx = existing.findIndex((t) => t.id === row.id);
+      if (idx < 0) return false;
+      const prev = existing[idx];
+      const norm = row.status !== undefined ? normalizeTaskStatus(Number(row.status)) : prev.status;
+      const isComplete = norm === TASK_STATUS.COMPLETE;
+      const holdHrs = prev.holdHoursTotal || 0;
+      const hoursComplete = row.hours_complete !== undefined ? Number(row.hours_complete) : prev.hoursComplete;
+      const plannedStart = row.planned_start !== undefined ? row.planned_start : prev.plannedStart;
+      const plannedEnd = row.planned_end !== undefined ? row.planned_end : prev.plannedEnd;
+      const startedAt = row.started_at !== undefined ? row.started_at : prev.startedAt;
+      const completedAt = row.completed_at !== undefined ? row.completed_at : prev.completedAt;
+      const hoursPlanned = row.hours_planned !== undefined ? Number(row.hours_planned) : prev.hoursPlanned;
+      const merged: TaskItem = {
+        ...prev,
+        name: row.name !== undefined ? row.name : prev.name,
+        detail: row.detail !== undefined ? row.detail : prev.detail,
+        projectId: row.project_id !== undefined ? row.project_id : prev.projectId,
+        assignedToId: row.assigned_to_id !== undefined ? row.assigned_to_id : prev.assignedToId,
+        assignedById: row.assigned_by_id !== undefined ? row.assigned_by_id : prev.assignedById,
+        checkOnly: row.check_only !== undefined ? Boolean(row.check_only) : prev.checkOnly,
+        status: norm,
+        statusName: getTaskStatusName(norm),
+        isHeld: norm === TASK_STATUS.HOLD,
+        progress: row.progress !== undefined ? Number(row.progress) : isComplete ? 100 : prev.progress,
+        plannedStart,
+        plannedEnd,
+        startedAt,
+        checkedAt: row.checked_at !== undefined ? row.checked_at : prev.checkedAt,
+        completedAt,
+        hoursPlanned,
+        hoursComplete,
+        hoursOt: row.hours_ot !== undefined ? Number(row.hours_ot) : prev.hoursOt,
+        otNote: row.ot_note !== undefined ? row.ot_note : prev.otNote,
+        folder: row.folder !== undefined ? row.folder : prev.folder,
+        area: row.area !== undefined ? row.area : prev.area,
+        reviewComment: row.review_comment !== undefined ? row.review_comment : prev.reviewComment,
+        isDeleted: row.layout !== undefined ? String(row.layout).toLowerCase() === 'delete' : prev.isDeleted,
+        performance: isComplete
+          ? calcTaskPerformance(plannedStart, plannedEnd, startedAt, completedAt, holdHrs)
+          : 0,
+        hoursReport: isComplete ? Math.max(0, (hoursComplete ?? 0) - holdHrs) : hoursPlanned ?? 0,
+      };
+      const [rehydrated] = hydrateTasks([merged], get().projects, get().users);
+      set((s) => ({
+        tasks: s.tasks.map((t) => (t.id === row.id ? rehydrated : t)),
+      }));
+      return true;
+    };
+
+    // Ultra-fast Broadcast channel (<50ms, bypasses WAL/RLS latency)
+    const fastChannel = supabase
+      .channel('apex-sync-fast', { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'task_sync' }, ({ payload }: { payload: FastTaskSyncPayload }) => {
+        if (disposed || !payload) return;
+        if (payload.op === 'insert' && payload.task) {
+          set((s) => {
+            if (s.tasks.some((t) => t.id === payload.task.id)) return s;
+            const [hydrated] = hydrateTasks([payload.task], s.projects, s.users);
+            return { tasks: [hydrated, ...s.tasks] };
+          });
+        } else if (payload.op === 'patch' && payload.ids?.length) {
+          const idSet = new Set(payload.ids);
+          set((s) => ({
+            tasks: s.tasks.map((t) => (idSet.has(t.id) ? { ...t, ...payload.patch } : t)),
+          }));
+        } else if (payload.op === 'delete' && payload.ids?.length) {
+          const idSet = new Set(payload.ids);
+          set((s) => ({ tasks: s.tasks.filter((t) => !idSet.has(t.id)) }));
+        }
+      })
+      .subscribe();
+    activeFastChannel = fastChannel;
 
     const channel = supabase
       .channel('apex-live', {
@@ -1142,7 +1277,14 @@ openNotification: async (item) => {
         }));
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task' }, async (payload: any) => {
-        await refetchTasksWithMeta();
+        if (payload.eventType === 'UPDATE' && payload.new) {
+          if (patchTaskFromDbRow(payload.new)) return;
+        }
+        if (payload.eventType === 'DELETE' && payload.old?.id) {
+          set((s) => ({ tasks: s.tasks.filter((t) => t.id !== payload.old.id) }));
+          return;
+        }
+        scheduleRefetchTasks(120);
         if (payload.eventType === 'INSERT' && payload.new?.assigned_to_id === get().currentUser.id) {
           if (!document.hasFocus()) {
             sendDesktopAlert({
@@ -1153,10 +1295,10 @@ openNotification: async (item) => {
           }
         }
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Hold' }, refetchTasksWithMeta)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, refetchTasksWithMeta)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Reaction' }, refetchTasksWithMeta)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Read' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Hold' }, () => scheduleRefetchTasks())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, () => scheduleRefetchTasks())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Reaction' }, () => scheduleRefetchTasks())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Read' }, () => scheduleRefetchTasks())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User' }, async () => {
         try {
           const users = await userService.fetchUsers();
@@ -1191,8 +1333,8 @@ openNotification: async (item) => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Team' }, () => get().initData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => get().initData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project_User' }, () => get().initData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Borrow' }, refetchTasksWithMeta)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, refetchTasksWithMeta)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Borrow' }, () => scheduleRefetchTasks())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, () => scheduleRefetchTasks())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Notify' }, (payload: any) => {
         const { currentUser: activeUser, users, activeChatTaskId } = get();
         if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
@@ -1243,13 +1385,58 @@ openNotification: async (item) => {
         }
       })
       .subscribe(async (status) => {
-        set({ isRealtimeConnected: status === 'SUBSCRIBED' });
-        if (status === 'SUBSCRIBED' && get().currentUser.id) {
+        if (disposed) return;
+        const ok = status === 'SUBSCRIBED';
+        set({ isRealtimeConnected: ok });
+        if (ok && get().currentUser.id) {
           await channel.track({ user_id: get().currentUser.id, online_at: new Date().toISOString() });
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (disposed) return;
+              if (activeRealtimeCleanup) activeRealtimeCleanup();
+              activeRealtimeCleanup = get().subscribeRealtime();
+            }, 2000);
+          }
         }
       });
 
+    const onWakeSync = () => {
+      if (disposed) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastFocusSyncAt < 4000) return;
+      lastFocusSyncAt = now;
+      if (!get().isRealtimeConnected) {
+        if (activeRealtimeCleanup) activeRealtimeCleanup();
+        activeRealtimeCleanup = get().subscribeRealtime();
+      }
+      scheduleRefetchTasks(50);
+      get().refreshNotifications();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onWakeSync);
+      window.addEventListener('online', onWakeSync);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onWakeSync);
+    }
+
     return () => {
+      disposed = true;
+      if (refetchTimer) clearTimeout(refetchTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (activeFastChannel === fastChannel) activeFastChannel = null;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onWakeSync);
+        window.removeEventListener('online', onWakeSync);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onWakeSync);
+      }
+      supabase.removeChannel(fastChannel);
       supabase.removeChannel(channel);
     };
   },
