@@ -1405,13 +1405,13 @@ openNotification: async (item) => {
     const onWakeSync = () => {
       if (disposed) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      // Only reconnect & resync if the realtime socket actually dropped
+      if (get().isRealtimeConnected) return;
       const now = Date.now();
       if (now - lastFocusSyncAt < 4000) return;
       lastFocusSyncAt = now;
-      if (!get().isRealtimeConnected) {
-        if (activeRealtimeCleanup) activeRealtimeCleanup();
-        activeRealtimeCleanup = get().subscribeRealtime();
-      }
+      if (activeRealtimeCleanup) activeRealtimeCleanup();
+      activeRealtimeCleanup = get().subscribeRealtime();
       scheduleRefetchTasks(50);
       get().refreshNotifications();
     };

@@ -62,7 +62,8 @@ export const App: React.FC = () => {
     } else {
       document.documentElement.classList.remove('dark');
     }
-  }, [isDarkMode]);
+    document.documentElement.setAttribute('data-theme', themeName);
+  }, [isDarkMode, themeName]);
 
   useEffect(() => {
     if (!currentUser?.id || authState !== 'authenticated') return;
@@ -205,7 +206,7 @@ export const App: React.FC = () => {
         {(isLoadingData || isTabLoading) && (
           <div
             aria-label="Loading tab"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#F3F3F3]/85 dark:bg-[#2A2A2A]/85 backdrop-blur-[1px]"
+            className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none"
           >
             <ApexDotsLoader dotSize={11} />
           </div>

@@ -1146,9 +1146,9 @@ export const ApexDotsLoader: React.FC<{ dotSize?: number; className?: string }> 
   dotSize = 10,
   className = '',
 }) => {
-  const ringSize = Math.round(dotSize * 3.8);
-  const d = Math.max(5, Math.round(dotSize * 0.65));
-  const delays = [0, -0.14, -0.28, -0.42, -0.56];
+  const ringSize = Math.round(dotSize * 3.8 * 1.3);
+  const d = Math.max(7, Math.round(dotSize * 0.65 * 1.3));
+  const delays = [0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7];
   return (
     <div
       className={`apex-dots-loader ${className}`}
@@ -1156,7 +1156,6 @@ export const ApexDotsLoader: React.FC<{ dotSize?: number; className?: string }> 
       role="progressbar"
       aria-busy="true"
     >
-      <span className="apex-dots-loader__track" />
       {delays.map((delay, i) => (
         <span
           key={i}
@@ -1168,7 +1167,7 @@ export const ApexDotsLoader: React.FC<{ dotSize?: number; className?: string }> 
             style={{
               width: d,
               height: d,
-              opacity: 1 - i * 0.14,
+              opacity: Math.max(0.2, 1 - i * 0.1),
             }}
           />
         </span>
