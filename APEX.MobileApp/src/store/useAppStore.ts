@@ -13,7 +13,7 @@ import {
 import { sendDesktopAlert } from '@/services/desktopAlert';
 import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/utils/permissionUtils';
 import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
-import { calcTaskPerformance, overtimeHours, workHours } from '@/utils/dateUtils';
+import { calcNetWorkHours, calcTaskPerformance, overtimeHours } from '@/utils/dateUtils';
 import { leaveService } from '@/services/leaveService';
 
 export interface ToastMessage {
@@ -171,6 +171,24 @@ function findRootTask(task: TaskItem, byId: Map<string, TaskItem>): TaskItem {
     cur = parent;
   }
   return cur;
+}
+
+function computeNetTaskHoursComplete(
+  task: TaskItem,
+  allTasks: TaskItem[],
+  fallbackEndIso: string
+): number {
+  const startRef = task.startedAt || task.plannedStart || task.createdAt || fallbackEndIso;
+  const endRef = task.completedAt || fallbackEndIso;
+  const weekend = Boolean(task.otNote && task.otNote.trim().length > 0);
+  const checkSpans = allTasks
+    .filter((c) => !c.isDeleted && c.parentId === task.id && c.checkOnly)
+    .map((c) => ({
+      start: c.startedAt || c.plannedStart || c.createdAt || '',
+      end: c.completedAt || c.checkedAt || c.plannedEnd || fallbackEndIso,
+    }))
+    .filter((s) => Boolean(s.start) && Boolean(s.end));
+  return calcNetWorkHours(startRef, endRef, checkSpans, weekend);
 }
 
 function computeTaskHoursReport(task: TaskItem, root: TaskItem, holdHrs: number): number {
@@ -655,11 +673,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
-    const updatedTasks = tasks.map((t) => {
+    let updatedTasks = tasks.map((t) => {
       if (t.id !== taskId && !childIds.has(t.id)) return t;
       const isComp = norm === TASK_STATUS.COMPLETE;
       const startRef = t.startedAt || t.plannedStart || t.createdAt || nowIso;
-      const hrsComp = isComp ? workHours(startRef, nowIso) : t.hoursComplete;
+      const hrsComp = isComp
+        ? computeNetTaskHoursComplete({ ...t, completedAt: nowIso }, tasks, nowIso)
+        : t.hoursComplete;
       const hrsOt = isComp ? overtimeHours(startRef, nowIso) : t.hoursOt;
       const perf = isComp ? calcTaskPerformance(t.plannedStart, t.plannedEnd, startRef, nowIso, t.holdHoursTotal || 0) : t.performance;
       return {
@@ -677,6 +697,23 @@ export const useAppStore = create<AppState>((set, get) => ({
         hasLike: false,
       };
     });
+
+    // If a checkOnly child was completed/updated while its parent is already Complete, recalculate parent's net hours_complete
+    let updatedParent: TaskItem | undefined;
+    if (norm === TASK_STATUS.COMPLETE && target.checkOnly && target.parentId) {
+      const parentTask = updatedTasks.find((t) => t.id === target.parentId);
+      if (parentTask && normalizeTaskStatus(parentTask.status) === TASK_STATUS.COMPLETE) {
+        const netParentHrs = computeNetTaskHoursComplete(parentTask, updatedTasks, nowIso);
+        const holdHrs = parentTask.holdHoursTotal || 0;
+        updatedParent = {
+          ...parentTask,
+          hoursComplete: netParentHrs,
+          hoursReport: Math.max(0, netParentHrs - holdHrs),
+        };
+        updatedTasks = updatedTasks.map((t) => (t.id === updatedParent!.id ? updatedParent! : t));
+      }
+    }
+
     set({ tasks: updatedTasks });
 
     const primaryUpdated = updatedTasks.find((t) => t.id === taskId);
@@ -699,12 +736,39 @@ export const useAppStore = create<AppState>((set, get) => ({
         },
       });
     }
+    if (updatedParent) {
+      broadcastTaskSync({
+        op: 'patch',
+        ids: [updatedParent.id],
+        patch: {
+          hoursComplete: updatedParent.hoursComplete,
+          hoursReport: updatedParent.hoursReport,
+        },
+      });
+    }
 
     try {
-      await taskService.updateTaskStatus(target, norm, currentUser.id, comment);
+      await taskService.updateTaskStatus(
+        target,
+        norm,
+        currentUser.id,
+        comment,
+        norm === TASK_STATUS.COMPLETE ? primaryUpdated?.hoursComplete : undefined
+      );
       for (const cid of childIds) {
-        const child = tasks.find((c) => c.id === cid);
-        if (child) await taskService.updateTaskStatus(child, norm, currentUser.id, comment);
+        const child = updatedTasks.find((c) => c.id === cid);
+        if (child) {
+          await taskService.updateTaskStatus(
+            child,
+            norm,
+            currentUser.id,
+            comment,
+            norm === TASK_STATUS.COMPLETE ? child.hoursComplete : undefined
+          );
+        }
+      }
+      if (updatedParent && updatedParent.hoursComplete !== undefined) {
+        await taskService.updateTaskHoursComplete(updatedParent.id, updatedParent.hoursComplete, currentUser.id);
       }
     } catch (err) {
       console.error('Failed to update task status on Supabase:', err);

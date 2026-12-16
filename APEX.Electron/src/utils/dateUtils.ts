@@ -48,6 +48,41 @@ export function workHours(startIso: string | Date, endIso: string | Date, includ
 }
 
 /**
+ * Computes net working hours between start and end timestamps after subtracting
+ * any overlapping excluded intervals (e.g. checkOnly child tasks).
+ */
+export function calcNetWorkHours(
+  startIso: string | Date,
+  endIso: string | Date,
+  excludeSpans: Array<{ start: string | Date; end: string | Date }>,
+  includeWeekend = false
+): number {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) return 0;
+
+  let intervals: Array<{ start: Date; end: Date }> = [{ start, end }];
+  for (const ex of excludeSpans) {
+    const cFrom = new Date(ex.start);
+    const cTo = new Date(ex.end);
+    if (isNaN(cFrom.getTime()) || isNaN(cTo.getTime()) || cTo <= cFrom) continue;
+    const next: Array<{ start: Date; end: Date }> = [];
+    for (const iv of intervals) {
+      if (cTo <= iv.start || cFrom >= iv.end) {
+        next.push(iv);
+      } else {
+        if (cFrom > iv.start) next.push({ start: iv.start, end: cFrom });
+        if (cTo < iv.end) next.push({ start: cTo, end: iv.end });
+      }
+    }
+    intervals = next;
+  }
+
+  const sum = intervals.reduce((acc, iv) => acc + workHours(iv.start, iv.end, includeWeekend), 0);
+  return Math.round(sum * 100) / 100;
+}
+
+/**
  * Adds working hours to a timestamp, skipping lunch breaks and weekends (matching F_Date.AddWorkHours).
  */
 export function addWorkHours(startIso: string | Date, hoursToAdd: number, includeWeekend = false): Date {

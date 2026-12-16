@@ -193,7 +193,8 @@ export const taskService = {
     task: TaskItem,
     status: TaskStatus,
     userId: string,
-    comment?: string
+    comment?: string,
+    overrideHoursComplete?: number
   ): Promise<void> {
     const supabase = getSupabase();
     const now = new Date().toISOString();
@@ -213,7 +214,7 @@ export const taskService = {
     } else if (norm === TASK_STATUS.COMPLETE) {
       const from = task.startedAt || task.plannedStart || now;
       const weekend = Boolean(task.otNote && task.otNote.trim().length > 0);
-      const hrs = workHours(from, now, weekend);
+      const hrs = overrideHoursComplete !== undefined ? overrideHoursComplete : workHours(from, now, weekend);
       const ot = weekend ? hrs : overtimeHours(from, now);
 
       updatePayload.completed_at = now;
@@ -240,6 +241,21 @@ export const taskService = {
       .delete()
       .eq('task_id', task.id)
       .eq('user_id', userId);
+  },
+
+  async updateTaskHoursComplete(taskId: string, hoursComplete: number, userId: string): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase
+      .from('APEX_Task')
+      .update({
+        hours_complete: hoursComplete,
+        update_at: new Date().toISOString(),
+        update_by_id: userId,
+      })
+      .eq('id', taskId);
+    if (error) {
+      console.error('Error updating task hours_complete:', error);
+    }
   },
 
   async updateTaskProgress(taskId: string, progress: number, userId: string): Promise<void> {
