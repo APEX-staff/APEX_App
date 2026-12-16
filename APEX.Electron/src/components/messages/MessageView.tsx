@@ -31,7 +31,7 @@ import { notifyService } from '@/services/notifyService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { useCallStore } from '@/services/callService';
 import { getSupabase } from '@/services/supabase';
-import { ApexFileViewerModal, ApexViewerItem, classifyViewerKind } from '../ui/ApexControls';
+import { ApexDotsLoader, ApexFileViewerModal, ApexViewerItem, classifyViewerKind } from '../ui/ApexControls';
 
 const isRoomUnread = (r: ChatRoom) =>
   Boolean(r.lastAt && (!r.lastReadAt || new Date(r.lastAt) > new Date(r.lastReadAt)));
@@ -878,7 +878,9 @@ export const MessageView: React.FC = () => {
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#F8F9FA] dark:bg-[#161616]">
           {loadingChat ? (
-            <div className="text-center text-xs text-gray-400 py-8">Loading messages...</div>
+            <div className="flex items-center justify-center py-10">
+              <ApexDotsLoader dotSize={8} />
+            </div>
           ) : visibleMessages.length === 0 ? (
             <div className="text-center text-xs text-gray-400 py-12">Say hello to start the conversation!</div>
           ) : (

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   RotateCw,
   Table as TableIcon,
@@ -147,8 +147,12 @@ export const LeaveView: React.FC = () => {
   const [rejectTarget, setRejectTarget] = useState<LeaveItem | null>(null);
   const [rejectReply, setRejectReply] = useState('');
 
-  const loadLeaves = useCallback(async () => {
+  const hasLoadedRef = useRef(false);
+
+  const loadLeaves = useCallback(async (showLoader = false) => {
     if (!currentUser?.id) return;
+    const setTabLoading = useAppStore.getState().setTabLoading;
+    if (showLoader) setTabLoading(true);
     try {
       const [mine, cov] = await Promise.all([
         leaveService.fetchLeavesForUser(currentUser.id),
@@ -159,19 +163,26 @@ export const LeaveView: React.FC = () => {
       refreshPendingLeaveCount();
     } catch (err) {
       console.error('Failed to load leaves:', err);
+    } finally {
+      if (showLoader) setTabLoading(false);
     }
   }, [currentUser?.id, refreshPendingLeaveCount]);
 
   useEffect(() => {
-    loadLeaves();
+    const first = !hasLoadedRef.current;
+    hasLoadedRef.current = true;
+    loadLeaves(first);
+    return () => {
+      if (first) useAppStore.getState().setTabLoading(false);
+    };
   }, [loadLeaves]);
 
   useEffect(() => {
     const supabase = getSupabase();
     const ch = supabase
       .channel('leave-view-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave' }, loadLeaves)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave_Span' }, loadLeaves)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave' }, () => loadLeaves(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave_Span' }, () => loadLeaves(false))
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
@@ -690,7 +701,7 @@ export const LeaveView: React.FC = () => {
         <div className="flex items-center">
           <button
             type="button"
-            onClick={loadLeaves}
+            onClick={() => loadLeaves(true)}
             className="apex-icon-btn mr-2.5"
             title="Refresh"
           >

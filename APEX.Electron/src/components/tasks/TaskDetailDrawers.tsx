@@ -42,6 +42,7 @@ import { getTaskCapabilities } from '@/utils/taskPermissionUtils';
 import { getSupabase } from '@/services/supabase';
 import {
   ApexAvatar,
+  ApexDotsLoader,
   ApexFileViewerModal,
   ApexTextBox,
   ApexUserCard,
@@ -511,7 +512,9 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
           className="h-full overflow-y-auto p-3 space-y-2"
         >
           {loading ? (
-            <div className="text-center text-xs text-[#9A9A9A] py-8">Loading chat...</div>
+            <div className="flex items-center justify-center py-10">
+              <ApexDotsLoader dotSize={8} />
+            </div>
           ) : messages.length === 0 ? (
             <div className="text-center text-xs text-[#9A9A9A] py-8">No messages yet.</div>
           ) : (
@@ -1201,7 +1204,9 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
       {/* Grouped File List (Dialog.xaml:670-765) */}
       <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
         {loading ? (
-          <div className="text-center text-xs text-[#9A9A9A] py-8">Loading files...</div>
+          <div className="flex items-center justify-center py-10">
+            <ApexDotsLoader dotSize={8} />
+          </div>
         ) : files.length === 0 ? (
           <div className="text-center text-xs text-[#9A9A9A] py-8">No files attached.</div>
         ) : (

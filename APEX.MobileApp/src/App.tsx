@@ -14,6 +14,7 @@ import { LeaveView } from '@/components/leave/LeaveView';
 import { SetupView } from '@/components/setup/SetupView';
 import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
 import { useAppStore } from '@/store/useAppStore';
+import { ApexDotsLoader } from '@/components/ui/ApexControls';
 import { getSupabase } from '@/services/supabase';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
@@ -39,6 +40,8 @@ export const App: React.FC = () => {
     currentUser,
     refreshNotifications,
     pushToast,
+    isLoadingData,
+    isTabLoading,
   } = useAppStore();
 
   useEffect(() => {
@@ -198,6 +201,15 @@ export const App: React.FC = () => {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
         {renderActiveView()}
+
+        {(isLoadingData || isTabLoading) && (
+          <div
+            aria-label="Loading tab"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[#F3F3F3]/85 dark:bg-[#2A2A2A]/85 backdrop-blur-[1px]"
+          >
+            <ApexDotsLoader dotSize={11} />
+          </div>
+        )}
 
         <CallOverlay />
 

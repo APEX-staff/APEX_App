@@ -205,3 +205,99 @@
     transform: translateY(0);
   }
 }
+
+/* Newton's Cradle / Kinetic Colliding Dots Loader */
+.apex-dots-loader {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 24px;
+}
+
+.apex-dots-loader__dot {
+  border-radius: 9999px;
+  background-color: var(--apex-spinner-accent, #2FD25F);
+  will-change: transform;
+}
+
+.apex-dots-loader__dot--first {
+  animation: apexDotSwingLeft 1.15s infinite;
+}
+
+.apex-dots-loader__dot--mid-1 {
+  animation: apexDotBumpRight 1.15s infinite;
+}
+
+.apex-dots-loader__dot--mid-2 {
+  animation: apexDotBumpCenter 1.15s infinite;
+}
+
+.apex-dots-loader__dot--mid-3 {
+  animation: apexDotBumpLeft 1.15s infinite;
+}
+
+.apex-dots-loader__dot--last {
+  animation: apexDotSwingRight 1.15s infinite;
+}
+
+@keyframes apexDotSwingLeft {
+  0% {
+    transform: translateX(0) scale(1);
+    animation-timing-function: cubic-bezier(0.22, 0.85, 0.36, 1);
+  }
+  25% {
+    transform: translateX(-18px) scale(0.92);
+    animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0.15);
+  }
+  50% {
+    transform: translateX(0) scale(1.04, 0.96);
+  }
+  54% {
+    transform: translateX(1.5px) scale(1);
+  }
+  60%, 100% {
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes apexDotSwingRight {
+  0%, 46% {
+    transform: translateX(0) scale(1);
+  }
+  50% {
+    transform: translateX(0) scale(1.04, 0.96);
+    animation-timing-function: cubic-bezier(0.22, 0.85, 0.36, 1);
+  }
+  75% {
+    transform: translateX(18px) scale(0.92);
+    animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0.15);
+  }
+  100% {
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes apexDotBumpRight {
+  0%, 48% { transform: translateX(0); }
+  52% { transform: translateX(2px); }
+  58%, 94% { transform: translateX(0); }
+  98% { transform: translateX(-1px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes apexDotBumpCenter {
+  0%, 50% { transform: translateX(0); }
+  54% { transform: translateX(1.5px); }
+  60%, 96% { transform: translateX(0); }
+  99% { transform: translateX(-1.5px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes apexDotBumpLeft {
+  0% { transform: translateX(-2px); }
+  6%, 51% { transform: translateX(0); }
+  55% { transform: translateX(1px); }
+  61%, 96% { transform: translateX(0); }
+  100% { transform: translateX(-2px); }
+}

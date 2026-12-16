@@ -40,6 +40,8 @@ interface AppState {
   isRealtimeConnected: boolean;
   setIsRealtimeConnected: (connected: boolean) => void;
   isLoadingData: boolean;
+  isTabLoading: boolean;
+  setTabLoading: (loading: boolean) => void;
 
   // Settings, Roles & Permissions
   roles: RoleGrant[];
@@ -230,6 +232,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   isRealtimeConnected: false,
   setIsRealtimeConnected: (connected) => set({ isRealtimeConnected: connected }),
   isLoadingData: false,
+  isTabLoading: false,
+  setTabLoading: (isTabLoading) => set({ isTabLoading }),
 
   roles: [],
   userRoles: [],
@@ -923,6 +927,8 @@ openNotification: async (item) => {
             authEmail: null,
             authError: oauthErr || get().authError,
             isLoadingData: false,
+  isTabLoading: false,
+  setTabLoading: (isTabLoading) => set({ isTabLoading }),
           });
           return;
         }
@@ -939,6 +945,8 @@ openNotification: async (item) => {
             authEmail: sessionEmail,
             authError: `No APEX user found for ${sessionEmail}. Please sign in with your company Outlook account.`,
             isLoadingData: false,
+  isTabLoading: false,
+  setTabLoading: (isTabLoading) => set({ isTabLoading }),
           });
           return;
         }
@@ -1063,6 +1071,8 @@ openNotification: async (item) => {
         notifications: enrichedNotifs,
         unreadNotifyCount: unreadCount,
         isLoadingData: false,
+  isTabLoading: false,
+  setTabLoading: (isTabLoading) => set({ isTabLoading }),
       });
 
       if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {

@@ -1010,3 +1010,22 @@ export const ApexFileViewerModal: React.FC<ApexFileViewerModalProps> = ({
     document.body
   );
 };
+
+/* ------------------------------------------------------------------ */
+/* Newton's Cradle / Kinetic Colliding Dots Loader                    */
+/* ------------------------------------------------------------------ */
+export const ApexDotsLoader: React.FC<{ dotSize?: number; className?: string }> = ({
+  dotSize = 10,
+  className = '',
+}) => {
+  const style: React.CSSProperties = { width: dotSize, height: dotSize };
+  return (
+    <div className={`apex-dots-loader ${className}`} role="progressbar" aria-busy="true">
+      <span className="apex-dots-loader__dot apex-dots-loader__dot--first" style={style} />
+      <span className="apex-dots-loader__dot apex-dots-loader__dot--mid-1" style={style} />
+      <span className="apex-dots-loader__dot apex-dots-loader__dot--mid-2" style={style} />
+      <span className="apex-dots-loader__dot apex-dots-loader__dot--mid-3" style={style} />
+      <span className="apex-dots-loader__dot apex-dots-loader__dot--last" style={style} />
+    </div>
+  );
+};

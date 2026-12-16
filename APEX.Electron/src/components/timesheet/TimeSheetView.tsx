@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { RotateCw, Plus, Trash2, Save, Send } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/timesheetService';
@@ -333,7 +333,11 @@ export const TimeSheetView: React.FC = () => {
     timesheetService.fetchTimeSheetTypes().then(setTypesItems).catch(console.error);
   }, []);
 
-  const loadSheets = useCallback(async () => {
+  const hasLoadedRef = useRef(false);
+
+  const loadSheets = useCallback(async (showLoader = false) => {
+    const setTabLoading = useAppStore.getState().setTabLoading;
+    if (showLoader) setTabLoading(true);
     try {
       const sheets = await timesheetService.fetchTimeSheets(
         selectedWeek,
@@ -425,18 +429,25 @@ export const TimeSheetView: React.FC = () => {
       setMyRows(merged);
     } catch (err) {
       console.error('Failed to load timesheets:', err);
+    } finally {
+      if (showLoader) setTabLoading(false);
     }
   }, [selectedWeek, selectedYear, isUserMode, currentUser.id, currentUser.team, typesMap, weekTaskProjectIds, projects]);
 
   useEffect(() => {
-    loadSheets();
+    const first = !hasLoadedRef.current;
+    hasLoadedRef.current = true;
+    loadSheets(first);
+    return () => {
+      if (first) useAppStore.getState().setTabLoading(false);
+    };
   }, [loadSheets]);
 
   useEffect(() => {
     const supabase = getSupabase();
     const ch = supabase
       .channel('ts-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, loadSheets)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => loadSheets(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheetType' }, () => {
         timesheetService.fetchTimeSheetTypes().then(setTypesItems).catch(console.error);
       })
@@ -682,7 +693,7 @@ export const TimeSheetView: React.FC = () => {
       <div className="flex items-center justify-between px-3 py-2 bg-[#F3F3F3] dark:bg-[#2A2A2A] border-b border-[#E5E5E5] dark:border-[#4E4E4E] text-[13px]">
         <div className="flex items-center space-x-2.5">
           <button
-            onClick={loadSheets}
+            onClick={() => loadSheets(true)}
             className="apex-icon-btn"
             title="Refresh"
           >
