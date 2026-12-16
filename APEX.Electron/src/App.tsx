@@ -208,7 +208,7 @@ export const App: React.FC = () => {
         {(isLoadingData || isTabLoading) && (
           <div
             aria-label="Loading tab"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[var(--apex-base-bg)]/55 backdrop-blur-sm"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[var(--apex-base-bg)]/45 backdrop-blur-md"
           >
             <ApexDotsLoader dotSize={11} />
           </div>
