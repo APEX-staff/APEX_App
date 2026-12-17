@@ -32,6 +32,13 @@ const defaultTypeForTeam = (team?: string, isApexVirtual?: boolean): string => {
   return 'DESIGN';
 };
 
+let cachedTimeSheetTypes: TimeSheetTypeOption[] | null = null;
+const timeSheetViewCache = new Map<string, { myRows?: UIRow[]; allWeekSheets?: TimeSheetRow[] }>();
+
+export function invalidateTimeSheetViewCache() {
+  timeSheetViewCache.clear();
+}
+
 export const TimeSheetView: React.FC = () => {
   const { projects, users, tasks, currentUser, appSettings, roles, userRoles, selectedRoleOverride, can, isAdminApp, pushToast } = useAppStore();
 
@@ -42,8 +49,9 @@ export const TimeSheetView: React.FC = () => {
   const [weekInput, setWeekInput] = useState<string>(String(initialWeek.week));
   const [isUserMode, setIsUserMode] = useState(false);
 
-  const [typesItems, setTypesItems] = useState<TimeSheetTypeOption[]>([]);
-  const [myRows, setMyRows] = useState<UIRow[]>([]);
+  const initialKey = `${currentUser.id}|${initialWeek.year}|${initialWeek.week}|me`;
+  const [typesItems, setTypesItems] = useState<TimeSheetTypeOption[]>(() => cachedTimeSheetTypes || []);
+  const [myRows, setMyRows] = useState<UIRow[]>(() => timeSheetViewCache.get(initialKey)?.myRows || []);
   const [deletedRowIds, setDeletedRowIds] = useState<string[]>([]);
   const [allWeekSheets, setAllWeekSheets] = useState<TimeSheetRow[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -330,10 +338,17 @@ export const TimeSheetView: React.FC = () => {
   }, [projects, weekTaskProjectIds, myRows]);
 
   useEffect(() => {
-    timesheetService.fetchTimeSheetTypes().then(setTypesItems).catch(console.error);
+    if (cachedTimeSheetTypes) return;
+    timesheetService
+      .fetchTimeSheetTypes()
+      .then((items) => {
+        cachedTimeSheetTypes = items;
+        setTypesItems(items);
+      })
+      .catch(console.error);
   }, []);
 
-  const hasLoadedRef = useRef(false);
+  const cacheKey = `${currentUser.id}|${selectedYear}|${selectedWeek}|${isUserMode ? 'user' : 'me'}`;
 
   const loadSheets = useCallback(async (showLoader = false) => {
     const setTabLoading = useAppStore.getState().setTabLoading;
@@ -346,6 +361,7 @@ export const TimeSheetView: React.FC = () => {
         typesMap
       );
       if (isUserMode) {
+        timeSheetViewCache.set(cacheKey, { allWeekSheets: sheets });
         setAllWeekSheets(sheets);
         return;
       }
@@ -426,22 +442,32 @@ export const TimeSheetView: React.FC = () => {
           sun: '',
         });
       }
+      timeSheetViewCache.set(cacheKey, { myRows: merged });
       setMyRows(merged);
     } catch (err) {
       console.error('Failed to load timesheets:', err);
     } finally {
       if (showLoader) setTabLoading(false);
     }
-  }, [selectedWeek, selectedYear, isUserMode, currentUser.id, currentUser.team, typesMap, weekTaskProjectIds, projects]);
+  }, [cacheKey, selectedWeek, selectedYear, isUserMode, currentUser.id, currentUser.team, typesMap, weekTaskProjectIds, projects]);
 
   useEffect(() => {
-    const first = !hasLoadedRef.current;
-    hasLoadedRef.current = true;
-    loadSheets(first);
+    const cached = timeSheetViewCache.get(cacheKey);
+    if (cached) {
+      if (isUserMode && cached.allWeekSheets) {
+        setAllWeekSheets(cached.allWeekSheets);
+        return;
+      }
+      if (!isUserMode && cached.myRows) {
+        setMyRows(cached.myRows);
+        return;
+      }
+    }
+    loadSheets(true);
     return () => {
-      if (first) useAppStore.getState().setTabLoading(false);
+      useAppStore.getState().setTabLoading(false);
     };
-  }, [loadSheets]);
+  }, [cacheKey, isUserMode, loadSheets]);
 
   useEffect(() => {
     const supabase = getSupabase();

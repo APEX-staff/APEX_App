@@ -112,6 +112,12 @@ const toUISpan = (sp: LeaveSpanItem): UISpan => {
 const calcLeaveDays = (lv: LeaveItem): number =>
   Math.round(lv.spans.reduce((sum, sp) => sum + toUISpan(sp).dayWeight, 0) * 100) / 100;
 
+const leaveViewCache = new Map<string, { allUserLeaves: LeaveItem[]; coverageLeaves: LeaveItem[] }>();
+
+export function invalidateLeaveViewCache() {
+  leaveViewCache.clear();
+}
+
 export const LeaveView: React.FC = () => {
   const { users, currentUser, appSettings, roles, userRoles, can, pushToast, refreshPendingLeaveCount } = useAppStore();
 
@@ -127,8 +133,12 @@ export const LeaveView: React.FC = () => {
   const [isLeaveLeftDrawerOpen, setIsLeaveLeftDrawerOpen] = useState(false);
   const [leaveLeftSearch, setLeaveLeftSearch] = useState('');
 
-  const [allUserLeaves, setAllUserLeaves] = useState<LeaveItem[]>([]);
-  const [coverageLeaves, setCoverageLeaves] = useState<LeaveItem[]>([]);
+  const [allUserLeaves, setAllUserLeaves] = useState<LeaveItem[]>(
+    () => (currentUser?.id ? leaveViewCache.get(currentUser.id)?.allUserLeaves || [] : [])
+  );
+  const [coverageLeaves, setCoverageLeaves] = useState<LeaveItem[]>(
+    () => (currentUser?.id ? leaveViewCache.get(currentUser.id)?.coverageLeaves || [] : [])
+  );
 
   // Modal state (New / Edit)
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -147,8 +157,6 @@ export const LeaveView: React.FC = () => {
   const [rejectTarget, setRejectTarget] = useState<LeaveItem | null>(null);
   const [rejectReply, setRejectReply] = useState('');
 
-  const hasLoadedRef = useRef(false);
-
   const loadLeaves = useCallback(async (showLoader = false) => {
     if (!currentUser?.id) return;
     const setTabLoading = useAppStore.getState().setTabLoading;
@@ -158,6 +166,7 @@ export const LeaveView: React.FC = () => {
         leaveService.fetchLeavesForUser(currentUser.id),
         leaveService.fetchCoverageLeaves(),
       ]);
+      leaveViewCache.set(currentUser.id, { allUserLeaves: mine, coverageLeaves: cov });
       setAllUserLeaves(mine);
       setCoverageLeaves(cov);
       refreshPendingLeaveCount();
@@ -169,13 +178,18 @@ export const LeaveView: React.FC = () => {
   }, [currentUser?.id, refreshPendingLeaveCount]);
 
   useEffect(() => {
-    const first = !hasLoadedRef.current;
-    hasLoadedRef.current = true;
-    loadLeaves(first);
+    if (!currentUser?.id) return;
+    const cached = leaveViewCache.get(currentUser.id);
+    if (cached) {
+      setAllUserLeaves(cached.allUserLeaves);
+      setCoverageLeaves(cached.coverageLeaves);
+      return;
+    }
+    loadLeaves(true);
     return () => {
-      if (first) useAppStore.getState().setTabLoading(false);
+      useAppStore.getState().setTabLoading(false);
     };
-  }, [loadLeaves]);
+  }, [currentUser?.id, loadLeaves]);
 
   useEffect(() => {
     const supabase = getSupabase();

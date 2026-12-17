@@ -15,6 +15,8 @@ import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/util
 import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
 import { calcNetWorkHours, calcTaskPerformance, overtimeHours } from '@/utils/dateUtils';
 import { leaveService } from '@/services/leaveService';
+import { invalidateLeaveViewCache } from '@/components/leave/LeaveView';
+import { invalidateTimeSheetViewCache } from '@/components/timesheet/TimeSheetView';
 
 export interface ToastMessage {
   id: string;
@@ -1502,7 +1504,11 @@ openNotification: async (item) => {
         set({ userRoles });
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave' }, () => {
+        invalidateLeaveViewCache();
         get().refreshPendingLeaveCount();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => {
+        invalidateTimeSheetViewCache();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Team' }, () => get().initData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => get().initData())
