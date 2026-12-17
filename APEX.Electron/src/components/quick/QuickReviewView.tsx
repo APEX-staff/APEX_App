@@ -92,6 +92,7 @@ export const QuickReviewView: React.FC = () => {
   } = useAppStore();
 
   const [tab, setTab] = useState<'tasks' | 'notify'>('tasks');
+  const [taskScope, setTaskScope] = useState<'to' | 'by'>('to');
   const [selectedStatuses, setSelectedStatuses] = useState<number[]>([...ACTIVE_STATUSES]);
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -177,14 +178,11 @@ export const QuickReviewView: React.FC = () => {
     );
   };
 
-  const activeTasks = useMemo(() => {
+  const baseFilteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {
       if (t.isDeleted) return false;
       const st = normalizeTaskStatus(t.status);
-      if (t.assignedToId !== currentUser.id && t.assignedById !== currentUser.id) {
-        return false;
-      }
       if (!selectedStatuses.includes(st)) {
         return false;
       }
@@ -197,7 +195,25 @@ export const QuickReviewView: React.FC = () => {
       }
       return true;
     });
-  }, [tasks, currentUser.id, selectedStatuses, search]);
+  }, [tasks, selectedStatuses, search]);
+
+  const toMeCount = useMemo(
+    () => baseFilteredTasks.filter((t) => t.assignedToId === currentUser.id).length,
+    [baseFilteredTasks, currentUser.id]
+  );
+
+  const byMeCount = useMemo(
+    () => baseFilteredTasks.filter((t) => t.assignedById === currentUser.id).length,
+    [baseFilteredTasks, currentUser.id]
+  );
+
+  const activeTasks = useMemo(() => {
+    return baseFilteredTasks.filter((t) =>
+      taskScope === 'to'
+        ? t.assignedToId === currentUser.id
+        : t.assignedById === currentUser.id
+    );
+  }, [baseFilteredTasks, taskScope, currentUser.id]);
 
   // Group vertically by Project
   const projectGroups = useMemo(() => {
@@ -376,8 +392,33 @@ export const QuickReviewView: React.FC = () => {
       {/* Body */}
       {tab === 'tasks' ? (
         <div className="flex-1 flex flex-col min-h-0">
-          {/* Search + Status Multi-Select Combobox */}
-          <div className="p-2 flex items-center space-x-1.5 border-b border-[var(--apex-base-border)] shrink-0">
+          {/* To Me / By Me Toggle + Search + Status Multi-Select Combobox */}
+          <div className="p-2 space-y-1.5 border-b border-[var(--apex-base-border)] shrink-0">
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)]">
+              <button
+                type="button"
+                onClick={() => setTaskScope('to')}
+                className={`h-[24px] rounded-[3px] text-[11px] font-medium transition-colors ${
+                  taskScope === 'to'
+                    ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
+                    : 'text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
+                }`}
+              >
+                To Me ({toMeCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskScope('by')}
+                className={`h-[24px] rounded-[3px] text-[11px] font-medium transition-colors ${
+                  taskScope === 'by'
+                    ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
+                    : 'text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
+                }`}
+              >
+                By Me ({byMeCount})
+              </button>
+            </div>
+            <div className="flex items-center space-x-1.5">
             <input
               type="text"
               value={search}
@@ -435,6 +476,7 @@ export const QuickReviewView: React.FC = () => {
                   </div>
                 </>
               )}
+            </div>
             </div>
           </div>
 
