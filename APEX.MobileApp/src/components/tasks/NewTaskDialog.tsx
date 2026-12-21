@@ -496,8 +496,6 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   const selectedProject = selectableProjects.find((p) => p.id === projectId) || selectableProjects[0] || projects[0];
   const newDesignOption = useMemo(
     () => selectedProject?.options?.find((o) => o.optionType === 'new_design'),
@@ -572,6 +570,8 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     if (selectedOption?.status === 'deactivate') return false;
     return true;
   }, [isSaving, selectedProject, finalTaskTitle, computedHours, isModeling, parsedEta, selectedOption?.status]);
+
+  if (!isOpen) return null;
 
   const assigneeCurrentTasks = tasks.filter((t) => t.assignedToId === assignedToId && t.status !== 0);
 
