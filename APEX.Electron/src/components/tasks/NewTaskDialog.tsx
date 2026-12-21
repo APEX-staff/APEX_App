@@ -4,7 +4,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { TaskItem } from '@/types';
 import { workHours, endDay, addWorkHours, subtractWorkHours } from '@/utils/dateUtils';
 import { getTaskStatusColor, getTaskStatusName, USER_STATUS_COLORS } from '@/utils/statusConstants';
-import { isEngineerTeam, isPtReoTeam } from '@/utils/permissionUtils';
+import { isEngineerTeam, isPtReoTeam, isModelingTeam } from '@/utils/permissionUtils';
 import { setupService } from '@/services/setupService';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
@@ -54,16 +54,31 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   duplicateFrom,
   lockAssignedToSelf = false,
 }) => {
-  const { projects, users, roles, userRoles, statusColors, currentUser, tasks, addTask, initData, toggleTaskHold, isAdminApp, can, pushToast } = useAppStore();
+  const { projects, users, roles, userRoles, statusColors, currentUser, tasks, addTask, initData, toggleTaskHold, recalcOptionBudget, isAdminApp, can, pushToast } = useAppStore();
+
+  const isModeling = useMemo(() => isModelingTeam(currentUser.team), [currentUser.team]);
 
   const selectableProjects = useMemo(
-    () => projects.filter((p) => p.layout !== 'timesheet'),
-    [projects]
+    () =>
+      projects.filter((p) => {
+        if (p.id === editTask?.projectId) return true;
+        if (p.layout === 'timesheet' || p.layout === 'delete') return false;
+        const st = (p.status || 'active').toLowerCase();
+        if (st === 'deactivate' || st === 'archive') return false;
+        return true;
+      }),
+    [projects, editTask?.projectId]
   );
 
   const [onlyCheck, setOnlyCheck] = useState(true);
   const [name, setName] = useState('');
+  const [zoneBuilding, setZoneBuilding] = useState('');
+  const [level, setLevel] = useState('');
   const [projectId, setProjectId] = useState(selectableProjects[0]?.id || '');
+  const [optionType, setOptionType] = useState<'new_design' | 'variation'>('new_design');
+  const [etaDate, setEtaDate] = useState('');
+  const [etaHour, setEtaHour] = useState('17');
+  const [etaMinute, setEtaMinute] = useState('30');
   const [assignedToId, setAssignedToId] = useState(currentUser.id);
   const [borrowPerson, setBorrowPerson] = useState(false);
   const [borrowReason, setBorrowReason] = useState('');
@@ -100,7 +115,29 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     if (src) {
       setOnlyCheck(duplicateFrom ? true : Boolean(src.checkOnly));
       setName(duplicateFrom ? `${src.name}_` : src.name);
-      setProjectId(src.projectId || selectableProjects[0]?.id || '');
+      setZoneBuilding(src.zoneBuilding || '');
+      setLevel(src.level || '');
+      const targetProjId = src.projectId || selectableProjects[0]?.id || '';
+      setProjectId(targetProjId);
+      const targetProj = projects.find((p) => p.id === targetProjId);
+      const matchedOpt = targetProj?.options?.find((o) => o.id === src.optionId);
+      setOptionType(matchedOpt?.optionType || 'new_design');
+      if (src.eta) {
+        const etaDt = new Date(src.eta);
+        if (!isNaN(etaDt.getTime())) {
+          setEtaDate(toInputDate(etaDt));
+          setEtaHour(pad2(etaDt.getHours()));
+          setEtaMinute(pad2(etaDt.getMinutes()));
+        } else {
+          setEtaDate('');
+          setEtaHour('17');
+          setEtaMinute('30');
+        }
+      } else {
+        setEtaDate('');
+        setEtaHour('17');
+        setEtaMinute('30');
+      }
       setAssignedToId(lockAssignedToSelf ? currentUser.id : (src.assignedToId || currentUser.id));
       setTaskType(src.folder || 'YYMMDD');
       setNote(src.detail || '');
@@ -141,7 +178,20 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setCountWeekend(now.getDay() === 0 || now.getDay() === 6);
       setOnlyCheck(true);
       setName('');
-      setProjectId(selectableProjects[0]?.id || '');
+      setZoneBuilding('');
+      setLevel('');
+      const firstProj = selectableProjects[0];
+      setProjectId(firstProj?.id || '');
+      const ndOpt = firstProj?.options?.find((o) => o.optionType === 'new_design');
+      const varOpt = firstProj?.options?.find((o) => o.optionType === 'variation');
+      if (ndOpt?.status === 'deactivate' && varOpt?.status !== 'deactivate') {
+        setOptionType('variation');
+      } else {
+        setOptionType('new_design');
+      }
+      setEtaDate('');
+      setEtaHour('17');
+      setEtaMinute('30');
       const engMemberOnly = isEngineerTeam(currentUser.team) && !can('can_assign') && !isAdminApp();
       const firstPtReo = engMemberOnly
         ? users.find((u) => (u.layout || '').toLowerCase() !== 'delete' && isPtReoTeam(u.team))
@@ -449,20 +499,97 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   if (!isOpen) return null;
 
   const selectedProject = selectableProjects.find((p) => p.id === projectId) || selectableProjects[0] || projects[0];
+  const newDesignOption = useMemo(
+    () => selectedProject?.options?.find((o) => o.optionType === 'new_design'),
+    [selectedProject]
+  );
+  const variationOption = useMemo(
+    () => selectedProject?.options?.find((o) => o.optionType === 'variation'),
+    [selectedProject]
+  );
+  const selectedOption = optionType === 'variation' ? variationOption : newDesignOption;
+
+  // Auto-switch optionType if the currently chosen option is deactivated on the newly selected project
+  useEffect(() => {
+    if (!isOpen || !selectedProject) return;
+    if (optionType === 'new_design' && newDesignOption?.status === 'deactivate' && variationOption?.status !== 'deactivate') {
+      setOptionType('variation');
+    } else if (optionType === 'variation' && variationOption?.status === 'deactivate' && newDesignOption?.status !== 'deactivate') {
+      setOptionType('new_design');
+    }
+  }, [isOpen, selectedProject, optionType, newDesignOption?.status, variationOption?.status]);
+
+  // Direct parent task (only when creating child via duplicateFrom or editing a direct child task)
+  const directParentTask = useMemo(() => {
+    if (duplicateFrom) return duplicateFrom;
+    if (editTask?.parentId) return tasks.find((t) => t.id === editTask.parentId) || null;
+    return null;
+  }, [duplicateFrom, editTask?.parentId, tasks]);
+
+  const parentBudgetInfo = useMemo(() => {
+    const parentBudget = directParentTask?.hoursPlanned ?? 0;
+    if (!directParentTask || parentBudget <= 0) return null;
+    const usedBySiblings = tasks
+      .filter((t) => !t.isDeleted && t.parentId === directParentTask.id && t.id !== editTask?.id)
+      .reduce((sum, t) => sum + (t.hoursPlanned || 0), 0);
+    const remainingBefore = Math.round((parentBudget - usedBySiblings) * 100) / 100;
+    const remainingAfter = Math.round((remainingBefore - computedHours) * 100) / 100;
+    return {
+      parentName: directParentTask.name,
+      budget: parentBudget,
+      remainingBefore,
+      remainingAfter,
+    };
+  }, [directParentTask, tasks, editTask?.id, computedHours]);
+
+  const newDesignBudgetInfo = useMemo(() => {
+    if (optionType !== 'new_design' || !newDesignOption || !(newDesignOption.budgetHours > 0)) return null;
+    const usedByTopLevel = tasks
+      .filter((t) => !t.isDeleted && !t.parentId && t.optionId === newDesignOption.id && t.id !== editTask?.id)
+      .reduce((sum, t) => sum + (t.hoursPlanned || 0), 0);
+    const remaining = Math.round((newDesignOption.budgetHours - usedByTopLevel) * 100) / 100;
+    return {
+      budget: newDesignOption.budgetHours,
+      remaining,
+    };
+  }, [optionType, newDesignOption, tasks, editTask?.id]);
+
+  const parsedEta = useMemo(
+    () => (isModeling ? null : buildDate(etaDate, etaHour, etaMinute, 17, 30)),
+    [isModeling, etaDate, etaHour, etaMinute]
+  );
+
+  const finalTaskTitle = useMemo(() => {
+    if (isModeling) return name.trim();
+    return [zoneBuilding.trim(), level.trim()].filter(Boolean).join(' - ');
+  }, [isModeling, name, zoneBuilding, level]);
+
+  const canSave = useMemo(() => {
+    if (isSaving || !selectedProject) return false;
+    if (!finalTaskTitle) return false;
+    if (computedHours <= 0) return false;
+    if (!isModeling && !parsedEta) return false;
+    if (selectedOption?.status === 'deactivate') return false;
+    return true;
+  }, [isSaving, selectedProject, finalTaskTitle, computedHours, isModeling, parsedEta, selectedOption?.status]);
+
   const assigneeCurrentTasks = tasks.filter((t) => t.assignedToId === assignedToId && t.status !== 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !selectedProject || isSaving) return;
+    if (!canSave || !selectedProject) return;
     setIsSaving(true);
 
     try {
       const areaNum = area.trim() ? parseFloat(area.trim()) : undefined;
       const plannedStartIso = parsedStart ? parsedStart.toISOString() : undefined;
       const plannedEndIso = parsedEnd ? parsedEnd.toISOString() : undefined;
+      const etaIso = !isModeling && parsedEta ? parsedEta.toISOString() : undefined;
       const deadlineText = parsedEnd
         ? `${pad2(parsedEnd.getHours())}:${pad2(parsedEnd.getMinutes())} ${pad2(parsedEnd.getDate())}/${pad2(parsedEnd.getMonth() + 1)}/${parsedEnd.getFullYear()}`
-        : '-';
+        : parsedEta
+          ? `ETA ${pad2(parsedEta.getHours())}:${pad2(parsedEta.getMinutes())} ${pad2(parsedEta.getDate())}/${pad2(parsedEta.getMonth() + 1)}/${parsedEta.getFullYear()}`
+          : '-';
       const isWeekend = parsedStart ? parsedStart.getDay() === 0 || parsedStart.getDay() === 6 : false;
 
       // Overlap busy check for non-OnlyCheck tasks when both Start & End are set
@@ -485,7 +612,11 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
 
       if (editTask) {
         await taskService.updateTask(editTask.id, {
-          name: name.trim(),
+          name: finalTaskTitle,
+          zone_building: !isModeling ? (zoneBuilding.trim() || undefined) : undefined,
+          level: !isModeling ? (level.trim() || undefined) : undefined,
+          eta: etaIso,
+          option_id: selectedOption?.id || undefined,
           detail: note.trim() || undefined,
           project_id: selectedProject.id,
           check_only: onlyCheck,
@@ -522,18 +653,26 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
             create_by_id: currentUser.id,
             kind: 'task_edit',
             title: 'Task Edited',
-            body: `${currentUser.name} edited task: ${name.trim()}`,
+            body: `${currentUser.name} edited task: ${finalTaskTitle}`,
             task_id: editTask.id,
           });
         }
         await initData();
-        pushToast('Updated', `Task "${name.trim()}" updated.`, 'success');
+        if (selectedOption?.id) await recalcOptionBudget(selectedOption.id);
+        if (editTask.optionId && editTask.optionId !== selectedOption?.id) {
+          await recalcOptionBudget(editTask.optionId);
+        }
+        pushToast('Updated', `Task "${finalTaskTitle}" updated.`, 'success');
         onClose();
         return;
       }
 
       const newTask: Omit<TaskItem, 'id'> = {
-        name: name.trim(),
+        name: finalTaskTitle,
+        zoneBuilding: !isModeling ? (zoneBuilding.trim() || undefined) : undefined,
+        level: !isModeling ? (level.trim() || undefined) : undefined,
+        eta: etaIso,
+        optionId: selectedOption?.id || undefined,
         detail: note.trim() || undefined,
         projectId: selectedProject.id,
         projectName: selectedProject.name,
@@ -735,16 +874,41 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
               <span className="text-[12px] text-gray-800 dark:text-gray-200">Only Check</span>
             </label>
 
-            <div>
-              <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Name</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                className="w-full h-[30px] px-2.5 border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[12px] focus:outline-none focus:border-gray-600 uppercase"
-              />
-            </div>
+            {isModeling ? (
+              <div>
+                <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Name</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  className="w-full h-[30px] px-2.5 border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[12px] focus:outline-none focus:border-gray-600 uppercase"
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Zone/building</label>
+                  <input
+                    type="text"
+                    value={zoneBuilding}
+                    onChange={(e) => setZoneBuilding(e.target.value)}
+                    placeholder="Zone / Building"
+                    className="w-full h-[30px] px-2.5 border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[12px] focus:outline-none focus:border-gray-600 uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Level</label>
+                  <input
+                    type="text"
+                    value={level}
+                    onChange={(e) => setLevel(e.target.value)}
+                    placeholder="Level"
+                    className="w-full h-[30px] px-2.5 border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[12px] focus:outline-none focus:border-gray-600 uppercase"
+                  />
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Project</label>
@@ -773,6 +937,57 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   );
                 }}
               />
+              {/* Project Option: New Design | Variation checkboxes */}
+              <div className="flex items-center justify-between mt-2 flex-wrap gap-1.5">
+                <div className="flex items-center space-x-4">
+                  <label className={`flex items-center space-x-1.5 text-[11px] ${newDesignOption?.status === 'deactivate' ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      checked={optionType === 'new_design'}
+                      disabled={newDesignOption?.status === 'deactivate'}
+                      onChange={() => setOptionType('new_design')}
+                      className="w-3.5 h-3.5 rounded border-gray-400 text-black"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200 font-medium">New Design</span>
+                  </label>
+                  <label className={`flex items-center space-x-1.5 text-[11px] ${variationOption?.status === 'deactivate' ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      checked={optionType === 'variation'}
+                      disabled={variationOption?.status === 'deactivate'}
+                      onChange={() => setOptionType('variation')}
+                      className="w-3.5 h-3.5 rounded border-gray-400 text-black"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200 font-medium">Variation</span>
+                  </label>
+                </div>
+                {newDesignBudgetInfo && (
+                  <span
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                      newDesignBudgetInfo.remaining < 0
+                        ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                        : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                    }`}
+                    title="New Design remaining budget (deducted from direct top-level tasks)"
+                  >
+                    Budget left: {newDesignBudgetInfo.remaining.toFixed(1)}h / {newDesignBudgetInfo.budget.toFixed(1)}h
+                  </span>
+                )}
+              </div>
+              {parentBudgetInfo && (
+                <div
+                  className={`mt-1.5 px-2 py-1 rounded text-[10px] font-medium flex items-center justify-between ${
+                    parentBudgetInfo.remainingAfter < 0
+                      ? 'bg-red-50 text-red-700 border border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800'
+                  }`}
+                >
+                  <span className="truncate pr-2">Parent remaining:</span>
+                  <span className="font-semibold shrink-0">
+                    {parentBudgetInfo.remainingBefore.toFixed(1)}h / {parentBudgetInfo.budget.toFixed(1)}h
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -955,14 +1170,16 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
 
                 <div className="relative min-w-0">
                   <span className="absolute -top-2 left-1.5 px-1 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">
-                    Hours
+                    Hours *
                   </span>
                   <input
                     type="text"
                     value={hoursInput}
                     onChange={(e) => handleHoursInputChange(e.target.value)}
                     placeholder="-"
-                    className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none focus:border-gray-600"
+                    className={`w-full min-w-0 h-[30px] px-1 text-center border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
+                      computedHours <= 0 ? 'border-amber-400 dark:border-amber-500' : 'border-gray-300 dark:border-[#6A6A6A]'
+                    }`}
                   />
                 </div>
 
@@ -995,6 +1212,44 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   </div>
                 </div>
               </div>
+
+              {!isModeling && (
+                <div className="mt-2.5">
+                  <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    ETA <span className="text-red-500">*</span>
+                  </label>
+                  <div className="grid grid-cols-[minmax(0,1fr)_56px_56px] gap-2 items-center">
+                    <input
+                      type="date"
+                      value={etaDate}
+                      onChange={(e) => setEtaDate(e.target.value)}
+                      className={`w-full min-w-0 h-[30px] px-1.5 border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
+                        !etaDate ? 'border-amber-400 dark:border-amber-500' : 'border-gray-300 dark:border-[#6A6A6A]'
+                      }`}
+                    />
+                    <div className="relative min-w-0">
+                      <span className="absolute -top-2 left-1.5 px-0.5 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">HH</span>
+                      <input
+                        type="text"
+                        value={etaHour}
+                        onChange={(e) => setEtaHour(e.target.value)}
+                        placeholder="17"
+                        className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
+                      />
+                    </div>
+                    <div className="relative min-w-0">
+                      <span className="absolute -top-2 left-1.5 px-0.5 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">MM</span>
+                      <input
+                        type="text"
+                        value={etaMinute}
+                        onChange={(e) => setEtaMinute(e.target.value)}
+                        placeholder="30"
+                        className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Bottom Form Actions */}
@@ -1069,9 +1324,9 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={!name.trim() || isSaving}
+                  disabled={!canSave}
                   className={`px-5 h-[30px] rounded-[4px] text-[12px] font-medium transition-colors ${
-                    name.trim() && !isSaving
+                    canSave
                       ? 'bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] shadow-sm'
                       : 'bg-gray-200 text-gray-400 cursor-not-allowed'
                   }`}

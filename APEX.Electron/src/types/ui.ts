@@ -46,6 +46,20 @@ export interface User {
   projectIds?: string[];
 }
 
+export type ProjectStatus = 'active' | 'deactivate' | 'archive';
+export type ProjectOptionType = 'new_design' | 'variation';
+
+export interface ProjectOption {
+  id: string;
+  projectId: string;
+  optionType: ProjectOptionType;
+  status: 'active' | 'deactivate';
+  budgetHours: number;
+  remainingHours: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -59,6 +73,8 @@ export interface Project {
   revitVersion?: string;
   image?: string;
   layout?: string;
+  status?: ProjectStatus;
+  options?: ProjectOption[];
   createdAt?: string;
   memberCount?: number;
   memberIds?: string[];
@@ -87,6 +103,10 @@ export interface TaskItem {
   checkOnly?: boolean;
   area?: number;
   folder?: string;
+  zoneBuilding?: string;
+  level?: string;
+  eta?: string;
+  optionId?: string | null;
   reviewComment?: string;
   borrowInfo?: string;
   layout?: string;

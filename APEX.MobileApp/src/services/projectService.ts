@@ -1,5 +1,5 @@
 import { getSupabase } from './supabase';
-import { Project } from '@/types';
+import { Project, ProjectOption, ProjectOptionType, ProjectStatus, TaskItem } from '@/types';
 
 export interface SupabaseProjectRow {
   id: string;
@@ -11,8 +11,20 @@ export interface SupabaseProjectRow {
   number?: string;
   image?: string;
   layout?: string;
+  status?: string;
   create_by_id?: string;
   update_by_id?: string;
+  created_at?: string;
+  update_at?: string;
+}
+
+export interface SupabaseProjectOptionRow {
+  id: string;
+  project_id: string;
+  option_type: ProjectOptionType;
+  status?: string;
+  budget_hours?: number;
+  remaining_hours?: number;
   created_at?: string;
   update_at?: string;
 }
@@ -43,9 +55,45 @@ export const projectService = {
       memberMap.set(m.project_id, list);
     });
 
+    // Fetch child APEX_Project_Option rows (safe fallback if migration not yet applied)
+    const optionMap = new Map<string, ProjectOption[]>();
+    try {
+      const { data: optRows, error: optErr } = await supabase
+        .from('APEX_Project_Option')
+        .select('*');
+      if (!optErr && optRows) {
+        (optRows as SupabaseProjectOptionRow[]).forEach((o) => {
+          const list = optionMap.get(o.project_id) || [];
+          list.push({
+            id: o.id,
+            projectId: o.project_id,
+            optionType: o.option_type === 'variation' ? 'variation' : 'new_design',
+            status: (o.status || '').toLowerCase() === 'deactivate' ? 'deactivate' : 'active',
+            budgetHours: Number(o.budget_hours ?? 0),
+            remainingHours: Number(o.remaining_hours ?? 0),
+            createdAt: o.created_at,
+            updatedAt: o.update_at,
+          });
+          optionMap.set(o.project_id, list);
+        });
+      }
+    } catch {
+      // ignore if table does not exist yet
+    }
+
     return (data || []).map((row: SupabaseProjectRow) => {
       const userIds = memberMap.get(row.id) || [];
       const revit = (row.revit_version || '').trim();
+      const rawStatus = (row.status || '').toLowerCase();
+      const status: ProjectStatus =
+        rawStatus === 'deactivate'
+          ? 'deactivate'
+          : rawStatus === 'archive'
+          ? 'archive'
+          : 'active';
+      const opts = (optionMap.get(row.id) || []).sort((a, b) =>
+        a.optionType === b.optionType ? 0 : a.optionType === 'new_design' ? -1 : 1
+      );
       return {
         id: row.id,
         name: row.name,
@@ -58,6 +106,8 @@ export const projectService = {
         description: row.description || '',
         image: row.image || undefined,
         layout: row.layout || undefined,
+        status,
+        options: opts,
         year: revit || '-',
         createdAt: row.created_at ? row.created_at.split('T')[0] : '-',
         memberCount: userIds.length,
@@ -92,7 +142,126 @@ export const projectService = {
         .insert(uniqueIds.map((uId) => ({ id: crypto.randomUUID(), project_id: data.id, user_id: uId })));
     }
 
+    // Automatically create the 2 child options (New Design & Variation)
+    try {
+      const nowIso = new Date().toISOString();
+      await supabase.from('APEX_Project_Option').upsert(
+        [
+          {
+            project_id: data.id,
+            option_type: 'new_design',
+            status: 'active',
+            budget_hours: 0,
+            remaining_hours: 0,
+            created_at: nowIso,
+            update_at: nowIso,
+          },
+          {
+            project_id: data.id,
+            option_type: 'variation',
+            status: 'active',
+            budget_hours: 0,
+            remaining_hours: 0,
+            created_at: nowIso,
+            update_at: nowIso,
+          },
+        ],
+        { onConflict: 'project_id,option_type' }
+      );
+    } catch {
+      // ignore if migration not yet applied
+    }
+
     return data.id;
+  },
+
+  async ensureProjectOptions(projectId: string): Promise<ProjectOption[]> {
+    const supabase = getSupabase();
+    const nowIso = new Date().toISOString();
+    await supabase.from('APEX_Project_Option').upsert(
+      [
+        {
+          project_id: projectId,
+          option_type: 'new_design',
+          status: 'active',
+          budget_hours: 0,
+          remaining_hours: 0,
+          created_at: nowIso,
+          update_at: nowIso,
+        },
+        {
+          project_id: projectId,
+          option_type: 'variation',
+          status: 'active',
+          budget_hours: 0,
+          remaining_hours: 0,
+          created_at: nowIso,
+          update_at: nowIso,
+        },
+      ],
+      { onConflict: 'project_id,option_type', ignoreDuplicates: true }
+    );
+    const { data } = await supabase
+      .from('APEX_Project_Option')
+      .select('*')
+      .eq('project_id', projectId);
+    return ((data || []) as SupabaseProjectOptionRow[])
+      .map((o) => ({
+        id: o.id,
+        projectId: o.project_id,
+        optionType: (o.option_type === 'variation' ? 'variation' : 'new_design') as ProjectOptionType,
+        status: ((o.status || '').toLowerCase() === 'deactivate' ? 'deactivate' : 'active') as 'active' | 'deactivate',
+        budgetHours: Number(o.budget_hours ?? 0),
+        remainingHours: Number(o.remaining_hours ?? 0),
+        createdAt: o.created_at,
+        updatedAt: o.update_at,
+      }))
+      .sort((a, b) => (a.optionType === b.optionType ? 0 : a.optionType === 'new_design' ? -1 : 1));
+  },
+
+  async updateProjectOption(
+    optionId: string,
+    updates: { status?: 'active' | 'deactivate'; budget_hours?: number; remaining_hours?: number }
+  ): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase
+      .from('APEX_Project_Option')
+      .update({ ...updates, update_at: new Date().toISOString() })
+      .eq('id', optionId);
+    if (error) {
+      console.error('Error updating APEX_Project_Option:', error);
+      throw error;
+    }
+  },
+
+  async recalcOptionBudget(option: ProjectOption, allTasks: TaskItem[]): Promise<{ budgetHours: number; remainingHours: number }> {
+    // Only direct top-level tasks of this option (!parentId && !isDeleted) using hoursPlanned
+    const directSum = allTasks
+      .filter((t) => !t.isDeleted && !t.parentId && t.optionId === option.id)
+      .reduce((acc, t) => acc + (Number(t.hoursPlanned) || 0), 0);
+    const roundedSum = Math.round(directSum * 100) / 100;
+
+    if (option.optionType === 'new_design') {
+      const remaining = Math.round((option.budgetHours - roundedSum) * 100) / 100;
+      await this.updateProjectOption(option.id, { remaining_hours: remaining }).catch(() => {});
+      return { budgetHours: option.budgetHours, remainingHours: remaining };
+    } else {
+      // Variation: budget accumulates from direct top-level tasks' planned hours
+      await this.updateProjectOption(option.id, { budget_hours: roundedSum, remaining_hours: 0 }).catch(() => {});
+      return { budgetHours: roundedSum, remainingHours: 0 };
+    }
+  },
+
+  async setProjectStatus(projectId: string, status: ProjectStatus): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase
+      .from('APEX_Project')
+      .update({ status, update_at: new Date().toISOString() })
+      .eq('id', projectId);
+    if (error) {
+      console.error('Error updating project status:', error);
+      throw error;
+    }
   },
 
   async updateProject(

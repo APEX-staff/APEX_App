@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { RotateCw, Plus, Trash2, Save, Send } from 'lucide-react';
+import { RotateCw, Plus, Trash2, Save, Send, FileSpreadsheet } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { useAppStore } from '@/store/useAppStore';
 import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/timesheetService';
 import { getIsoWeekInfo, getIsoWeekRange, workHours } from '@/utils/dateUtils';
+import { canExportTimeSheetExcel } from '@/utils/permissionUtils';
 import { getTaskStatusName } from '@/utils/statusConstants';
 import { notifyService } from '@/services/notifyService';
 import { mailService, resolveUserEmail } from '@/services/mailService';
@@ -55,6 +57,13 @@ export const TimeSheetView: React.FC = () => {
   const [deletedRowIds, setDeletedRowIds] = useState<string[]>([]);
   const [allWeekSheets, setAllWeekSheets] = useState<TimeSheetRow[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [exportByMonth, setExportByMonth] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+
+  const canExportExcel = useMemo(
+    () => canExportTimeSheetExcel(currentUser.name, isAdminApp()),
+    [currentUser.name, isAdminApp]
+  );
 
   const canViewAllUsers = useMemo(() => {
     if (can('can_setup') || isAdminApp()) return true;
@@ -683,6 +692,253 @@ export const TimeSheetView: React.FC = () => {
     }
   };
 
+  const handleExportExcel = async () => {
+    if (!canExportExcel || isExporting) return;
+    setIsExporting(true);
+    try {
+      const round2 = (v: number) => Math.round(v * 100) / 100;
+      const dayKeys: ('mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun')[] = [
+        'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun',
+      ];
+      const projectLabelMap = new Map<string, string>();
+      projects.forEach((p) => {
+        projectLabelMap.set(p.id, p.key ? `${p.key} - ${p.name}` : p.name);
+      });
+      const userMap = new Map<string, { name: string; team: string }>();
+      users.forEach((u) => {
+        userMap.set(u.id, { name: u.name, team: u.team || '-' });
+      });
+
+      const wb = XLSX.utils.book_new();
+
+      if (!exportByMonth) {
+        // Export by selected Week: Project => User => Time (Mon..Sun + Total)
+        const sheets = await timesheetService.fetchTimeSheets(selectedWeek, selectedYear, undefined, typesMap);
+        type DayAgg = { mon: number; tue: number; wed: number; thu: number; fri: number; sat: number; sun: number; total: number };
+        const projMap = new Map<string, Map<string, DayAgg>>();
+
+        sheets.forEach((row) => {
+          const pName = projectLabelMap.get(row.projectId) || 'Unknown Project';
+          const uInfo = userMap.get(row.userId);
+          const uKey = uInfo ? `${uInfo.name}|||${uInfo.team}` : `${row.userId}===-`;
+          if (!projMap.has(pName)) projMap.set(pName, new Map());
+          const uMap = projMap.get(pName)!;
+          const agg = uMap.get(uKey) || { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 0, sun: 0, total: 0 };
+          dayKeys.forEach((dk) => {
+            const val = Number(row[dk]) || 0;
+            agg[dk] += val;
+            agg.total += val;
+          });
+          uMap.set(uKey, agg);
+        });
+
+        const aoa: (string | number)[][] = [
+          [`APEX TimeSheet Summary — Week ${selectedWeek} (${selectedYear})`],
+          [`Period: ${weekDates[0]?.label || ''} to ${weekDates[6]?.label || ''}`, '', `Exported: ${new Date().toLocaleString()}`],
+          [],
+          ['Project', 'User', 'Team', ...weekDates.map((d) => d.label), 'Total (h)'],
+        ];
+
+        const grand: DayAgg = { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 0, sun: 0, total: 0 };
+        const sortedProjects = Array.from(projMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+        sortedProjects.forEach(([pName, uMap]) => {
+          const pSum: DayAgg = { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 0, sun: 0, total: 0 };
+          const userRows: (string | number)[][] = [];
+          Array.from(uMap.entries())
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .forEach(([uKey, agg]) => {
+              if (agg.total <= 0) return;
+              const [uName, uTeam] = uKey.includes('|||') ? uKey.split('|||') : [uKey, '-'];
+              dayKeys.forEach((dk) => {
+                pSum[dk] += agg[dk];
+                grand[dk] += agg[dk];
+              });
+              pSum.total += agg.total;
+              grand.total += agg.total;
+              userRows.push([
+                '',
+                uName,
+                uTeam,
+                ...dayKeys.map((dk) => (agg[dk] > 0 ? round2(agg[dk]) : '')),
+                round2(agg.total),
+              ]);
+            });
+          if (pSum.total > 0) {
+            aoa.push([
+              pName,
+              '(Project Total)',
+              '',
+              ...dayKeys.map((dk) => (pSum[dk] > 0 ? round2(pSum[dk]) : '')),
+              round2(pSum.total),
+            ]);
+            userRows.forEach((r) => aoa.push(r));
+          }
+        });
+
+        aoa.push([]);
+        aoa.push([
+          'GRAND TOTAL',
+          '',
+          '',
+          ...dayKeys.map((dk) => round2(grand[dk])),
+          round2(grand.total),
+        ]);
+
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [
+          { wch: 36 },
+          { wch: 24 },
+          { wch: 16 },
+          { wch: 11 },
+          { wch: 11 },
+          { wch: 11 },
+          { wch: 11 },
+          { wch: 11 },
+          { wch: 11 },
+          { wch: 11 },
+          { wch: 12 },
+        ];
+        XLSX.utils.book_append_sheet(wb, ws, `Week ${selectedWeek}`);
+        const fileName = `APEX_TimeSheet_W${String(selectedWeek).padStart(2, '0')}_${selectedYear}.xlsx`;
+        XLSX.writeFile(wb, fileName);
+        pushToast('Excel Exported', `Saved ${fileName}`, 'success');
+      } else {
+        // Export by current Month (auto current month/year at export time): Project => User => Time
+        const now = new Date();
+        const targetYear = now.getFullYear();
+        const targetMonth = now.getMonth(); // 0..11
+        const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+
+        const weekPairsMap = new Map<string, { year: number; week: number }>();
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dt = new Date(targetYear, targetMonth, day);
+          const info = getIsoWeekInfo(dt);
+          const key = `${info.year}-W${String(info.week).padStart(2, '0')}`;
+          if (!weekPairsMap.has(key)) weekPairsMap.set(key, info);
+        }
+        const weekPairs = Array.from(weekPairsMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        const weekKeys = weekPairs.map(([k]) => k);
+        const weekLabels = weekPairs.map(([, v]) => `W${String(v.week).padStart(2, '0')}`);
+
+        const weekResults = await Promise.all(
+          weekPairs.map(async ([wKey, info]) => {
+            const rows = await timesheetService.fetchTimeSheets(info.week, info.year, undefined, typesMap);
+            const { monday } = getIsoWeekRange(info.year, info.week);
+            return { wKey, monday, rows };
+          })
+        );
+
+        // Map: Project -> User -> { byWeek: Record<wKey, number>, total: number }
+        type MonthAgg = { byWeek: Record<string, number>; total: number };
+        const projMap = new Map<string, Map<string, MonthAgg>>();
+
+        weekResults.forEach(({ wKey, monday, rows }) => {
+          // Determine which day indices (0..6) fall inside (targetYear, targetMonth)
+          const validDayIdx = dayKeys.map((_, i) => {
+            const d = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + i));
+            return d.getUTCFullYear() === targetYear && d.getUTCMonth() === targetMonth;
+          });
+
+          rows.forEach((row) => {
+            let weekSum = 0;
+            dayKeys.forEach((dk, i) => {
+              if (validDayIdx[i]) weekSum += Number(row[dk]) || 0;
+            });
+            if (weekSum <= 0) return;
+
+            const pName = projectLabelMap.get(row.projectId) || 'Unknown Project';
+            const uInfo = userMap.get(row.userId);
+            const uKey = uInfo ? `${uInfo.name}|||${uInfo.team}` : `${row.userId}===-`;
+            if (!projMap.has(pName)) projMap.set(pName, new Map());
+            const uMap = projMap.get(pName)!;
+            const agg = uMap.get(uKey) || { byWeek: {}, total: 0 };
+            agg.byWeek[wKey] = (agg.byWeek[wKey] || 0) + weekSum;
+            agg.total += weekSum;
+            uMap.set(uKey, agg);
+          });
+        });
+
+        const monthLabel = `${String(targetMonth + 1).padStart(2, '0')}/${targetYear}`;
+        const aoa: (string | number)[][] = [
+          [`APEX TimeSheet Summary — Month ${monthLabel}`],
+          [`Exported: ${now.toLocaleString()}`],
+          [],
+          ['Project', 'User', 'Team', ...weekLabels, 'Total (h)'],
+        ];
+
+        const grandByWeek: Record<string, number> = {};
+        let grandTotal = 0;
+        const sortedProjects = Array.from(projMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+        sortedProjects.forEach(([pName, uMap]) => {
+          const pByWeek: Record<string, number> = {};
+          let pTotal = 0;
+          const userRows: (string | number)[][] = [];
+
+          Array.from(uMap.entries())
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .forEach(([uKey, agg]) => {
+              if (agg.total <= 0) return;
+              const [uName, uTeam] = uKey.includes('|||') ? uKey.split('|||') : [uKey, '-'];
+              weekKeys.forEach((wk) => {
+                const v = agg.byWeek[wk] || 0;
+                pByWeek[wk] = (pByWeek[wk] || 0) + v;
+                grandByWeek[wk] = (grandByWeek[wk] || 0) + v;
+              });
+              pTotal += agg.total;
+              grandTotal += agg.total;
+              userRows.push([
+                '',
+                uName,
+                uTeam,
+                ...weekKeys.map((wk) => ((agg.byWeek[wk] || 0) > 0 ? round2(agg.byWeek[wk]) : '')),
+                round2(agg.total),
+              ]);
+            });
+
+          if (pTotal > 0) {
+            aoa.push([
+              pName,
+              '(Project Total)',
+              '',
+              ...weekKeys.map((wk) => ((pByWeek[wk] || 0) > 0 ? round2(pByWeek[wk]) : '')),
+              round2(pTotal),
+            ]);
+            userRows.forEach((r) => aoa.push(r));
+          }
+        });
+
+        aoa.push([]);
+        aoa.push([
+          'GRAND TOTAL',
+          '',
+          '',
+          ...weekKeys.map((wk) => round2(grandByWeek[wk] || 0)),
+          round2(grandTotal),
+        ]);
+
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [
+          { wch: 36 },
+          { wch: 24 },
+          { wch: 16 },
+          ...weekKeys.map(() => ({ wch: 11 })),
+          { wch: 12 },
+        ];
+        XLSX.utils.book_append_sheet(wb, ws, `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`);
+        const fileName = `APEX_TimeSheet_${targetYear}_${String(targetMonth + 1).padStart(2, '0')}.xlsx`;
+        XLSX.writeFile(wb, fileName);
+        pushToast('Excel Exported', `Saved ${fileName}`, 'success');
+      }
+    } catch (err) {
+      console.error('Export TimeSheet Excel failed:', err);
+      pushToast('Export Failed', 'Could not export timesheet to Excel.', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const dayTotals = useMemo(() => {
     const keys: (keyof UIRow)[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
     return keys.map((k) => myRows.reduce((acc, r) => acc + (parseFloat(String(r[k])) || 0), 0));
@@ -760,33 +1016,61 @@ export const TimeSheetView: React.FC = () => {
           </span>
         </div>
 
-        {!isUserMode && (
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={handleAddRow}
-              className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100"
-            >
-              <Plus size={14} />
-              <span>Add Row</span>
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100"
-            >
-              <Save size={14} />
-              <span>{isSaving ? 'Saving...' : 'Save'}</span>
-            </button>
-            <button
-              onClick={handleSendTimesheet}
-              disabled={isSaving}
-              className="px-4 h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded-[4px] text-xs font-medium flex items-center space-x-1 transition-colors"
-            >
-              <Send size={13} />
-              <span>Send</span>
-            </button>
-          </div>
-        )}
+        <div className="flex items-center space-x-2">
+          {canExportExcel && (
+            <div className="flex items-center space-x-2 pr-2 border-r border-[#D4D4D4] dark:border-[#4E4E4E]">
+              <label
+                className="flex items-center space-x-1.5 text-xs text-gray-700 dark:text-gray-200 cursor-pointer"
+                title="Check to export current month automatically; uncheck to export selected week"
+              >
+                <input
+                  type="checkbox"
+                  checked={exportByMonth}
+                  onChange={(e) => setExportByMonth(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-gray-400 text-black cursor-pointer"
+                />
+                <span>By Month</span>
+              </label>
+              <button
+                onClick={handleExportExcel}
+                disabled={isExporting}
+                className="px-3 h-[30px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-[4px] text-xs font-medium flex items-center space-x-1.5 transition-colors disabled:opacity-50"
+                title={exportByMonth ? 'Export current month TimeSheet (Project => User => Time)' : 'Export selected week TimeSheet (Project => User => Time)'}
+              >
+                <FileSpreadsheet size={14} />
+                <span>{isExporting ? 'Exporting...' : 'Export Excel'}</span>
+              </button>
+            </div>
+          )}
+
+          {!isUserMode && (
+            <>
+              <button
+                onClick={handleAddRow}
+                className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100"
+              >
+                <Plus size={14} />
+                <span>Add Row</span>
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100"
+              >
+                <Save size={14} />
+                <span>{isSaving ? 'Saving...' : 'Save'}</span>
+              </button>
+              <button
+                onClick={handleSendTimesheet}
+                disabled={isSaving}
+                className="px-4 h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded-[4px] text-xs font-medium flex items-center space-x-1 transition-colors"
+              >
+                <Send size={13} />
+                <span>Send</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Table Content */}

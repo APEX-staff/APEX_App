@@ -133,6 +133,14 @@ interface AppState {
   projects: Project[];
   addProject: (project: Partial<Project>, memberIds?: string[]) => Promise<void>;
   updateProject: (id: string, updates: Partial<Project>, memberIds?: string[]) => Promise<void>;
+  updateProjectOption: (
+    projectId: string,
+    optionId: string,
+    updates: { status?: 'active' | 'deactivate'; budgetHours?: number }
+  ) => Promise<void>;
+  archiveProject: (id: string) => Promise<void>;
+  restoreProject: (id: string) => Promise<void>;
+  recalcOptionBudget: (optionId: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   purgeProject: (id: string) => Promise<void>;
 }
@@ -575,6 +583,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         ot_note: taskData.otNote || undefined,
         folder: taskData.folder || undefined,
         area: taskData.area,
+        zone_building: taskData.zoneBuilding || undefined,
+        level: taskData.level || undefined,
+        eta: taskData.eta || undefined,
+        option_id: taskData.optionId || undefined,
         parent_id: taskData.parentId || undefined,
         planned_start: taskData.plannedStart,
         planned_end: taskData.plannedEnd,
@@ -605,6 +617,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         otNote: taskData.otNote,
         folder: taskData.folder,
         area: taskData.area,
+        zoneBuilding: taskData.zoneBuilding,
+        level: taskData.level,
+        eta: taskData.eta,
+        optionId: taskData.optionId || null,
         progress: 0,
         performance: 0,
         fileCount: 0,
@@ -629,6 +645,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         ],
       }));
       broadcastTaskSync({ op: 'insert', task: hydrated });
+
+      if (rawTask.optionId && !rawTask.parentId) {
+        get().recalcOptionBudget(rawTask.optionId).catch(() => {});
+      }
 
       if (rawTask.assignedToId && rawTask.assignedToId !== currentUser.id) {
         notifyService
@@ -858,10 +878,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     collect(taskId);
 
     const deleteSet = new Set(toDelete);
+    const affectedOptionIds = Array.from(
+      new Set(
+        tasks
+          .filter((t) => deleteSet.has(t.id) && !t.parentId && t.optionId)
+          .map((t) => t.optionId!)
+      )
+    );
     set({ tasks: tasks.filter((t) => !deleteSet.has(t.id)) });
     broadcastTaskSync({ op: 'delete', ids: toDelete });
     try {
       await taskService.deleteTaskTree(toDelete);
+      for (const optId of affectedOptionIds) {
+        await get().recalcOptionBudget(optId);
+      }
       get().pushToast('Task deleted');
     } catch (err) {
       console.error('Failed to delete task on Supabase:', err);
@@ -1036,6 +1066,7 @@ openNotification: async (item) => {
           revit_version: updates.revitVersion ?? updates.year,
           description: updates.description,
           image: updates.image,
+          status: updates.status,
           update_by_id: get().currentUser.id || undefined,
         },
         memberIds
@@ -1044,6 +1075,106 @@ openNotification: async (item) => {
     } catch (err) {
       console.error('Failed to update project on Supabase:', err);
       get().pushToast('Failed to update project');
+    }
+  },
+
+  updateProjectOption: async (projectId, optionId, updates) => {
+    const allTasks = get().tasks;
+    let nextRemaining: number | undefined;
+    const proj = get().projects.find((p) => p.id === projectId);
+    const curOpt = proj?.options?.find((o) => o.id === optionId);
+    if (curOpt && curOpt.optionType === 'new_design' && updates.budgetHours !== undefined) {
+      const directSum = allTasks
+        .filter((t) => !t.isDeleted && !t.parentId && t.optionId === optionId)
+        .reduce((acc, t) => acc + (Number(t.hoursPlanned) || 0), 0);
+      nextRemaining = Math.round((updates.budgetHours - directSum) * 100) / 100;
+    }
+
+    set((state) => ({
+      projects: state.projects.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              options: (p.options || []).map((o) =>
+                o.id === optionId
+                  ? {
+                      ...o,
+                      status: updates.status ?? o.status,
+                      budgetHours: updates.budgetHours ?? o.budgetHours,
+                      remainingHours: nextRemaining ?? o.remainingHours,
+                    }
+                  : o
+              ),
+            }
+          : p
+      ),
+    }));
+
+    try {
+      const dbPayload: { status?: 'active' | 'deactivate'; budget_hours?: number; remaining_hours?: number } = {};
+      if (updates.status !== undefined) dbPayload.status = updates.status;
+      if (updates.budgetHours !== undefined) dbPayload.budget_hours = updates.budgetHours;
+      if (nextRemaining !== undefined) dbPayload.remaining_hours = nextRemaining;
+      await projectService.updateProjectOption(optionId, dbPayload);
+      get().pushToast('Project option updated');
+    } catch (err) {
+      console.error('Failed to update project option:', err);
+      get().pushToast('Failed to update project option', undefined, 'error');
+    }
+  },
+
+  recalcOptionBudget: async (optionId) => {
+    if (!optionId) return;
+    const { projects, tasks } = get();
+    let targetProjId = '';
+    let targetOpt: NonNullable<Project['options']>[number] | undefined;
+    for (const p of projects) {
+      const found = p.options?.find((o) => o.id === optionId);
+      if (found) {
+        targetProjId = p.id;
+        targetOpt = found;
+        break;
+      }
+    }
+    if (!targetOpt) return;
+    const { budgetHours, remainingHours } = await projectService.recalcOptionBudget(targetOpt, tasks);
+    set((state) => ({
+      projects: state.projects.map((p) =>
+        p.id === targetProjId
+          ? {
+              ...p,
+              options: (p.options || []).map((o) =>
+                o.id === optionId ? { ...o, budgetHours, remainingHours } : o
+              ),
+            }
+          : p
+      ),
+    }));
+  },
+
+  archiveProject: async (id) => {
+    set((state) => ({
+      projects: state.projects.map((p) => (p.id === id ? { ...p, status: 'archive' } : p)),
+    }));
+    try {
+      await projectService.setProjectStatus(id, 'archive');
+      get().pushToast('Project archived');
+    } catch (err) {
+      console.error('Failed to archive project:', err);
+      get().pushToast('Failed to archive project', undefined, 'error');
+    }
+  },
+
+  restoreProject: async (id) => {
+    set((state) => ({
+      projects: state.projects.map((p) => (p.id === id ? { ...p, status: 'active' } : p)),
+    }));
+    try {
+      await projectService.setProjectStatus(id, 'active');
+      get().pushToast('Project restored');
+    } catch (err) {
+      console.error('Failed to restore project:', err);
+      get().pushToast('Failed to restore project', undefined, 'error');
     }
   },
 
@@ -1372,6 +1503,10 @@ openNotification: async (item) => {
         otNote: row.ot_note !== undefined ? row.ot_note : prev.otNote,
         folder: row.folder !== undefined ? row.folder : prev.folder,
         area: row.area !== undefined ? row.area : prev.area,
+        zoneBuilding: row.zone_building !== undefined ? row.zone_building : prev.zoneBuilding,
+        level: row.level !== undefined ? row.level : prev.level,
+        eta: row.eta !== undefined ? row.eta : prev.eta,
+        optionId: row.option_id !== undefined ? row.option_id : prev.optionId,
         reviewComment: row.review_comment !== undefined ? row.review_comment : prev.reviewComment,
         isDeleted: row.layout !== undefined ? String(row.layout).toLowerCase() === 'delete' : prev.isDeleted,
         rootId: rootForMerged.id,
@@ -1485,10 +1620,18 @@ openNotification: async (item) => {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project' }, async () => {
         try {
-          const projects = await projectService.fetchProjects();
+          const projects = await projectService.fetchProjects(get().can('see_deleted'));
           set({ projects });
         } catch (e) {
           console.error('Error refetching projects:', e);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project_Option' }, async () => {
+        try {
+          const projects = await projectService.fetchProjects(get().can('see_deleted'));
+          set({ projects });
+        } catch (e) {
+          console.error('Error refetching project options:', e);
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Status_Color' }, async () => {

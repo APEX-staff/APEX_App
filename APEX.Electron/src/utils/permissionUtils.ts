@@ -94,3 +94,11 @@ export function isEngineerTeam(team?: string | null): boolean {
 export function isPtReoTeam(team?: string | null): boolean {
   return Boolean(team && /pt\s*&\s*reo/i.test(team));
 }
+
+export function isModelingTeam(team?: string | null): boolean {
+  return Boolean(team && /model/i.test(team));
+}
+
+export function canExportTimeSheetExcel(userName?: string | null, isAdminApp = false): boolean {
+  return Boolean(isAdminApp || (userName && /vu\s*do/i.test(userName)));
+}

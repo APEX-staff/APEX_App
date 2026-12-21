@@ -33,6 +33,10 @@ export interface SupabaseTaskRow {
   check_only?: boolean;
   folder?: string;
   area?: number;
+  zone_building?: string;
+  level?: string;
+  eta?: string;
+  option_id?: string | null;
   review_comment?: string;
   borrow_info?: string;
   parent_id?: string;
@@ -138,6 +142,10 @@ export const taskService = {
         chatCount: 0,
         folder: row.folder || '',
         area: row.area,
+        zoneBuilding: row.zone_building || '',
+        level: row.level || '',
+        eta: row.eta || '',
+        optionId: row.option_id || null,
         reviewComment: row.review_comment || '',
         borrowInfo: row.borrow_info || '',
         layout: row.layout || '',
