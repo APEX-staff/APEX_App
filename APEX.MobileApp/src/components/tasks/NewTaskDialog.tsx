@@ -169,7 +169,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       }
       if (validS && validE) {
         const hrs = workHours(validS, validE, countWeekend);
-        setHoursInput(hrs > 0 ? String(hrs) : '');
+        setHoursInput(src.hoursPlanned ? String(src.hoursPlanned) : '');
         setDayCount(String(Math.max(1, Math.round((hrs / 8) * 10) / 10)));
       } else {
         setHoursInput(src.hoursPlanned ? String(src.hoursPlanned) : '');
@@ -438,64 +438,20 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   const parsedEnd = useMemo(() => buildDate(endDate, hourEnd, minuteEnd, 17, 30), [endDate, hourEnd, minuteEnd]);
 
   const computedHours = useMemo(() => {
-    if (parsedStart && parsedEnd) return workHours(parsedStart, parsedEnd, countWeekend);
     const manual = parseFloat(hoursInput);
     return !isNaN(manual) && manual > 0 ? manual : 0;
-  }, [parsedStart, parsedEnd, countWeekend, hoursInput]);
-
-  const recalcHoursFromSpan = (s: Date | null, e: Date | null, wknd: boolean) => {
-    if (s && e && e > s) {
-      const hrs = workHours(s, e, wknd);
-      setHoursInput(hrs > 0 ? String(hrs) : '');
-      setDayCount(hrs > 0 ? String(Math.max(1, Math.round((hrs / 8) * 10) / 10)) : '');
-    }
-  };
+  }, [hoursInput]);
 
   const handleHoursInputChange = (val: string) => {
     setHoursInput(val);
-    const hrs = parseFloat(val);
-    if (isNaN(hrs) || hrs <= 0) return;
-    if (parsedStart) {
-      const calcEnd = addWorkHours(parsedStart, hrs, countWeekend);
-      setEndDate(toInputDate(calcEnd));
-      setHourEnd(pad2(calcEnd.getHours()));
-      setMinuteEnd(pad2(calcEnd.getMinutes()));
-      setDayCount(String(Math.max(1, Math.round((hrs / 8) * 10) / 10)));
-    } else if (parsedEnd) {
-      const calcStart = subtractWorkHours(parsedEnd, hrs, countWeekend);
-      setStartDate(toInputDate(calcStart));
-      setHourStart(pad2(calcStart.getHours()));
-      setMinuteStart(pad2(calcStart.getMinutes()));
-      setDayCount(String(Math.max(1, Math.round((hrs / 8) * 10) / 10)));
-    }
   };
 
-  const syncEndDateFromStart = (newStartStr: string, daysStr: string, wknd: boolean) => {
-    const num = parseFloat(daysStr);
-    const s = buildDate(newStartStr, hourStart, minuteStart, 8, 30);
-    if (s && !isNaN(num) && num > 0) {
-      const calculatedEnd = endDay(s, num, wknd);
-      setEndDate(toInputDate(calculatedEnd));
-      if (!hourEnd) setHourEnd('17');
-      if (!minuteEnd) setMinuteEnd('30');
-      const e = buildDate(toInputDate(calculatedEnd), hourEnd || '17', minuteEnd || '30', 17, 30);
-      recalcHoursFromSpan(s, e, wknd);
-    } else {
-      recalcHoursFromSpan(s, parsedEnd, wknd);
-    }
+  const syncEndDateFromStart = (_newStartStr: string, _daysStr: string, _wknd: boolean) => {
+    // Do not auto-fill missing Start/End or Hours
   };
 
   const handleDayCountChange = (val: string) => {
     setDayCount(val);
-    const num = parseFloat(val);
-    if (parsedStart && !isNaN(num) && num > 0) {
-      const calculatedEnd = endDay(parsedStart, num, countWeekend);
-      setEndDate(toInputDate(calculatedEnd));
-      if (!hourEnd) setHourEnd('17');
-      if (!minuteEnd) setMinuteEnd('30');
-      const e = buildDate(toInputDate(calculatedEnd), hourEnd || '17', minuteEnd || '30', 17, 30);
-      recalcHoursFromSpan(parsedStart, e, countWeekend);
-    }
   };
 
   const selectedProject = selectableProjects.find((p) => p.id === projectId) || selectableProjects[0] || projects[0];
@@ -1087,41 +1043,25 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   <span className="text-[10px] font-semibold text-blue-600">{computedHours.toFixed(1)}h</span>
                 </div>
               </div>
-              <div className="grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-2 items-center mb-2.5">
+              <div className={`grid ${compactVertical ? 'grid-cols-[minmax(0,1fr)_38px_minmax(0,1fr)] gap-1' : 'grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-2'} items-center mb-2.5`}>
                 <div className="relative min-w-0">
                   <input
                     type="date"
                     value={startDate}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setStartDate(val);
-                      if (dayCount && parseFloat(dayCount) > 0) {
-                        syncEndDateFromStart(val, dayCount, countWeekend);
-                      } else if (hoursInput && parseFloat(hoursInput) > 0 && val) {
-                        const s = buildDate(val, hourStart, minuteStart, 8, 30);
-                        if (s) {
-                          const ce = addWorkHours(s, parseFloat(hoursInput), countWeekend);
-                          setEndDate(toInputDate(ce));
-                          setHourEnd(pad2(ce.getHours()));
-                          setMinuteEnd(pad2(ce.getMinutes()));
-                        }
-                      } else {
-                        recalcHoursFromSpan(buildDate(val, hourStart, minuteStart, 8, 30), parsedEnd, countWeekend);
-                      }
-                    }}
-                    className="w-full min-w-0 h-[30px] px-1.5 border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none focus:border-gray-600"
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className={`w-full min-w-0 h-[30px] ${compactVertical ? 'px-1 text-[10px]' : 'px-1.5 text-[11px]'} border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] focus:outline-none focus:border-gray-600`}
                   />
                 </div>
                 <div className="relative min-w-0">
-                  <span className="absolute -top-2 left-2 px-1 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">
-                    Day *
+                  <span className="absolute -top-2 left-1.5 px-0.5 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">
+                    Day*
                   </span>
                   <input
                     type="text"
                     value={dayCount}
                     onChange={(e) => handleDayCountChange(e.target.value)}
                     placeholder="1"
-                    className={`w-full min-w-0 h-[30px] px-1 text-center border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
+                    className={`w-full min-w-0 h-[30px] px-0.5 text-center border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
                       parsedDayCount <= 0 ? 'border-amber-400 dark:border-amber-500' : 'border-gray-300 dark:border-[#6A6A6A]'
                     }`}
                   />
@@ -1130,35 +1070,20 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   <input
                     type="date"
                     value={endDate}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setEndDate(val);
-                      const eDt = buildDate(val, hourEnd, minuteEnd, 17, 30);
-                      if (!parsedStart && eDt && hoursInput && parseFloat(hoursInput) > 0) {
-                        const cs = subtractWorkHours(eDt, parseFloat(hoursInput), countWeekend);
-                        setStartDate(toInputDate(cs));
-                        setHourStart(pad2(cs.getHours()));
-                        setMinuteStart(pad2(cs.getMinutes()));
-                      } else {
-                        recalcHoursFromSpan(parsedStart, eDt, countWeekend);
-                      }
-                    }}
-                    className="w-full min-w-0 h-[30px] px-1.5 border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none focus:border-gray-600"
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className={`w-full min-w-0 h-[30px] ${compactVertical ? 'px-1 text-[10px]' : 'px-1.5 text-[11px]'} border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] focus:outline-none focus:border-gray-600`}
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-2 items-center">
-                <div className="grid grid-cols-2 gap-1.5 min-w-0">
+              <div className={`grid ${compactVertical ? 'grid-cols-[minmax(0,1fr)_38px_minmax(0,1fr)] gap-1' : 'grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-2'} items-center`}>
+                <div className="grid grid-cols-2 gap-1 min-w-0">
                   <div className="relative min-w-0">
                     <span className="absolute -top-2 left-1.5 px-0.5 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">HH</span>
                     <input
                       type="text"
                       value={hourStart}
-                      onChange={(e) => {
-                        setHourStart(e.target.value);
-                        recalcHoursFromSpan(buildDate(startDate, e.target.value, minuteStart, 8, 30), parsedEnd, countWeekend);
-                      }}
+                      onChange={(e) => setHourStart(e.target.value)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />
@@ -1168,10 +1093,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                     <input
                       type="text"
                       value={minuteStart}
-                      onChange={(e) => {
-                        setMinuteStart(e.target.value);
-                        recalcHoursFromSpan(buildDate(startDate, hourStart, e.target.value, 8, 30), parsedEnd, countWeekend);
-                      }}
+                      onChange={(e) => setMinuteStart(e.target.value)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />
@@ -1179,30 +1101,27 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                 </div>
 
                 <div className="relative min-w-0">
-                  <span className="absolute -top-2 left-1.5 px-1 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">
-                    Hours *
+                  <span className="absolute -top-2 left-1 px-0.5 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">
+                    {compactVertical ? 'Hrs*' : 'Hours *'}
                   </span>
                   <input
                     type="text"
                     value={hoursInput}
                     onChange={(e) => handleHoursInputChange(e.target.value)}
                     placeholder="-"
-                    className={`w-full min-w-0 h-[30px] px-1 text-center border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
+                    className={`w-full min-w-0 h-[30px] px-0.5 text-center border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
                       computedHours <= 0 ? 'border-amber-400 dark:border-amber-500' : 'border-gray-300 dark:border-[#6A6A6A]'
                     }`}
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 min-w-0">
+                <div className="grid grid-cols-2 gap-1 min-w-0">
                   <div className="relative min-w-0">
                     <span className="absolute -top-2 left-1.5 px-0.5 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">HH</span>
                     <input
                       type="text"
                       value={hourEnd}
-                      onChange={(e) => {
-                        setHourEnd(e.target.value);
-                        recalcHoursFromSpan(parsedStart, buildDate(endDate, e.target.value, minuteEnd, 17, 30), countWeekend);
-                      }}
+                      onChange={(e) => setHourEnd(e.target.value)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />
@@ -1212,10 +1131,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                     <input
                       type="text"
                       value={minuteEnd}
-                      onChange={(e) => {
-                        setMinuteEnd(e.target.value);
-                        recalcHoursFromSpan(parsedStart, buildDate(endDate, hourEnd, e.target.value, 17, 30), countWeekend);
-                      }}
+                      onChange={(e) => setMinuteEnd(e.target.value)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />

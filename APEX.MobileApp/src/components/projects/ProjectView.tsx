@@ -40,6 +40,8 @@ export const ProjectView: React.FC = () => {
     purgeProject,
     initData,
     isLoadingData,
+    projectViewMode,
+    setProjectViewMode,
     can,
     isAdminApp,
     pushToast,
@@ -47,6 +49,7 @@ export const ProjectView: React.FC = () => {
 
   const canSeeDeleted = can('see_deleted');
   const canPurge = can('can_purge');
+  const canSeeProjectMap = can('project_map') || isAdminApp();
   const canArchiveRestore = useMemo(() => {
     if (isAdminApp() || can('can_setup')) return true;
     if (selectedRoleOverride) {
@@ -58,7 +61,6 @@ export const ProjectView: React.FC = () => {
     return hasAdminRole || /^admin(_app)?$/i.test(currentUser.role || '');
   }, [isAdminApp, can, selectedRoleOverride, roles, userRoles, currentUser.id, currentUser.role]);
 
-  const [projectViewMode, setProjectViewMode] = useState<'table' | 'grid' | 'mindmap'>('table');
   const [showArchived, setShowArchived] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({});
@@ -376,20 +378,21 @@ export const ProjectView: React.FC = () => {
             </button>
           )}
           <button
-            onClick={() =>
-              setProjectViewMode((m) => {
-                if (canArchiveRestore) {
-                  return m === 'table' ? 'grid' : m === 'grid' ? 'mindmap' : 'table';
-                }
-                return m === 'table' ? 'grid' : 'table';
-              })
-            }
+            onClick={() => {
+              if (canSeeProjectMap) {
+                setProjectViewMode(
+                  projectViewMode === 'table' ? 'grid' : projectViewMode === 'grid' ? 'mindmap' : 'table'
+                );
+              } else {
+                setProjectViewMode(projectViewMode === 'table' ? 'grid' : 'table');
+              }
+            }}
             className="apex-icon-btn"
             title={`Switch View (${projectViewMode})`}
           >
             {projectViewMode === 'table' ? (
               <LayoutGrid size={18} />
-            ) : projectViewMode === 'grid' && canArchiveRestore ? (
+            ) : projectViewMode === 'grid' && canSeeProjectMap ? (
               <Network size={18} />
             ) : (
               <TableIcon size={18} />
@@ -399,7 +402,7 @@ export const ProjectView: React.FC = () => {
       </div>
 
       <div className="flex-1 overflow-auto flex flex-col">
-        {projectViewMode === 'mindmap' && canArchiveRestore ? (
+        {projectViewMode === 'mindmap' && canSeeProjectMap ? (
           <ProjectMindmap projects={visibleProjects} />
         ) : projectViewMode === 'grid' ? (
           <div className="flex space-x-6 h-full p-4 overflow-x-auto bg-[#F3F3F3] dark:bg-[#3A3A3A]">

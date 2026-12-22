@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, RotateCcw, Save, X, CheckCircle2, Ban, GripVertical } from 'lucide-react';
+import { ZoomIn, ZoomOut, RotateCcw, Save, X, GripVertical } from 'lucide-react';
 import { User } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { userService } from '@/services/userService';
@@ -94,6 +94,7 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ mx: 0, my: 0, px: 0, py: 0 });
+  const lastMiddleClickRef = useRef(0);
 
   const [pendingChanges, setPendingChanges] = useState<Record<string, PendingUserChange>>({});
   const [draggingUserId, setDraggingUserId] = useState<string | null>(null);
@@ -173,6 +174,18 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
   };
 
   const handleCanvasMouseDown = (e: React.MouseEvent) => {
+    // Double middle-click zooms back to center of context
+    if (e.button === 1) {
+      const now = Date.now();
+      if (now - lastMiddleClickRef.current < 350) {
+        e.preventDefault();
+        lastMiddleClickRef.current = 0;
+        setZoom(0.85);
+        setPan({ x: 0, y: 0 });
+        return;
+      }
+      lastMiddleClickRef.current = now;
+    }
     // Pan with middle mouse button OR left click anywhere not on a user card / interactive control
     const target = e.target as HTMLElement;
     const isMiddle = e.button === 1;
@@ -427,24 +440,6 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
               <div className="text-[9px] text-[#888] truncate">{effTeam || 'Other'}</div>
             )}
           </div>
-          {canEdit && !isFilledHeader && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                stageUserChange(u, { layout: resigned ? '' : 'delete' });
-              }}
-              className={`px-1.5 h-[19px] rounded text-[9px] font-semibold flex items-center space-x-0.5 shrink-0 transition-colors ${
-                resigned
-                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'bg-gray-100 text-gray-600 hover:bg-red-100 hover:text-red-600 dark:bg-[#3A3A3A] dark:text-gray-300'
-              }`}
-              title={resigned ? 'Stage Activate user' : 'Stage Deactivate / Resigned'}
-            >
-              {resigned ? <CheckCircle2 size={10} /> : <Ban size={10} />}
-              <span>{resigned ? 'Active' : 'Off'}</span>
-            </button>
-          )}
         </div>
         {isDirty && (
           <div
@@ -767,7 +762,7 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
               }`}
             >
               <div className="px-5 py-2 rounded-[6px] bg-[#6B7280] text-white font-bold text-[12px] text-center shadow-sm min-w-[164px]">
-                RESIGNED / ĐÃ NGHỈ ({org.resigned.length})
+                RESIGNED ({org.resigned.length})
               </div>
               {org.resigned.length > 0 ? (
                 renderVerticalSpine(org.resigned, '#6B7280', 'resigned')

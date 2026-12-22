@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ReactFlow,
   MiniMap,
@@ -11,6 +11,7 @@ import {
   Handle,
   Position,
   MarkerType,
+  ReactFlowInstance,
 } from '@xyflow/react';
 import { Workflow, Search } from 'lucide-react';
 import { Project, TaskItem } from '@/types';
@@ -78,9 +79,11 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
     isVertical: boolean;
   };
   const st = normalizeTaskStatus(task.status);
+  const planH = Math.round((task.hoursPlanned ?? 0) * 100) / 100;
+  const doneH = Math.round((task.hoursComplete ?? 0) * 100) / 100;
   return (
     <div
-      className="w-[216px] rounded-[6px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-sm p-2 select-none"
+      className="w-[236px] rounded-[6px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-sm p-2 space-y-1 select-none"
       style={{ borderLeftWidth: 4, borderLeftColor: statusColor }}
     >
       <Handle
@@ -88,7 +91,8 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
         position={isVertical ? Position.Top : Position.Left}
         className="!w-2 !h-2 !bg-gray-400"
       />
-      <div className="flex items-center justify-between gap-1 mb-1">
+      {/* Row 1: Status dot + Task Name + Option badge */}
+      <div className="flex items-center justify-between gap-1">
         <div className="flex items-center space-x-1.5 min-w-0">
           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
           <span className="font-semibold text-[11px] truncate" title={task.name}>
@@ -107,10 +111,19 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
           </span>
         )}
       </div>
+      {/* Row 2: Assigner -> Assignee */}
+      <div className="flex items-center justify-between text-[10px] text-gray-600 dark:text-gray-300 truncate">
+        <span className="truncate" title={`By: ${task.assignedByName || '-'} → To: ${task.assignedToName || '-'}`}>
+          {task.assignedByName || '-'} → <b>{task.assignedToName || '-'}</b>
+        </span>
+      </div>
+      {/* Row 3: Status + Plan time + Complete time */}
       <div className="flex items-center justify-between text-[10px] text-[#888]">
-        <span className="truncate pr-2">{task.assignedToName || '-'}</span>
-        <span className="shrink-0 font-medium">
-          {getTaskStatusName(st)} · {task.hoursPlanned ?? 0}h
+        <span className="font-semibold" style={{ color: statusColor }}>
+          {getTaskStatusName(st)}
+        </span>
+        <span className="shrink-0 tabular-nums">
+          Plan {planH}h · Done {doneH}h
         </span>
       </div>
       <Handle
@@ -132,6 +145,20 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
   const [orientation, setOrientation] = useState<'vertical' | 'horizontal'>('vertical');
   const [selectedProjectId, setSelectedProjectId] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
+  const lastMiddleClickRef = useRef(0);
+
+  const handleMiddleDoubleClick = (e: React.MouseEvent) => {
+    if (e.button !== 1) return;
+    const now = Date.now();
+    if (now - lastMiddleClickRef.current < 350) {
+      e.preventDefault();
+      lastMiddleClickRef.current = 0;
+      rfInstanceRef.current?.fitView({ padding: 0.15, duration: 300 });
+      return;
+    }
+    lastMiddleClickRef.current = now;
+  };
 
   const sourceProjects = useMemo(
     () =>
@@ -224,7 +251,9 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
         const leaves = leafCountMap.get(task.id) || 1;
         const span = leaves * (isVertical ? GAP_X : GAP_Y);
         const center = startOffset + ((leaves - 1) * (isVertical ? GAP_X : GAP_Y)) / 2;
-        const stColor = getTaskStatusColor(normalizeTaskStatus(task.status), statusColors);
+        const stNorm = normalizeTaskStatus(task.status);
+        const stColor = getTaskStatusColor(stNorm, statusColors);
+        const isInProgress = stNorm === 2 || stNorm === 3 || stNorm === 4;
         const optBadge: 'ND' | 'VA' | undefined =
           task.optionId && ndOpt && task.optionId === ndOpt.id
             ? 'ND'
@@ -245,7 +274,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
             optionBadge: optBadge,
             isVertical,
           },
-          style: { width: 216, minHeight: NODE_H - 14 },
+          style: { width: 236, minHeight: NODE_H },
         });
 
         outEdges.push({
@@ -253,8 +282,9 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
           source: parentNodeId,
           target: tNodeId,
           type: 'smoothstep',
+          animated: isInProgress,
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stColor },
-          style: { stroke: stColor, strokeWidth: 1.75 },
+          style: { stroke: stColor, strokeWidth: isInProgress ? 2.25 : 1.75 },
         });
 
         const kids = childrenMap.get(task.id) || [];
@@ -277,11 +307,17 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
   }, [sourceProjects, tasks, statusColors, orientation, selectedProjectId, search]);
 
   return (
-    <div className="flex-1 w-full h-full relative bg-[#F8F9FA] dark:bg-[#1E1E1E]">
+    <div
+      onMouseDown={handleMiddleDoubleClick}
+      className="flex-1 w-full h-full relative bg-[#F8F9FA] dark:bg-[#1E1E1E]"
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        onInit={(inst) => {
+          rfInstanceRef.current = inst;
+        }}
         fitView
         minZoom={0.05}
         maxZoom={3}

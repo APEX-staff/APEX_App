@@ -116,14 +116,13 @@ export function invalidateLeaveViewCache() {
 }
 
 export const LeaveView: React.FC = () => {
-  const { users, currentUser, appSettings, roles, userRoles, can, pushToast, refreshPendingLeaveCount } = useAppStore();
+  const { users, currentUser, appSettings, roles, userRoles, leaveIsGridView: isGridView, setLeaveIsGridView: setIsGridView, can, pushToast, refreshPendingLeaveCount } = useAppStore();
 
   const canInteract = can('interact');
   const canShowApproved = can('show_approved');
   const canShowQuota = can('show_quota');
 
   const [isToReview, setIsToReview] = useState(false);
-  const [isGridView, setIsGridView] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
   const [showApproved, setShowApproved] = useState(false);

@@ -9,9 +9,8 @@ import { ApexTextBox } from '@/components/ui/ApexControls';
 import { User } from '@/types';
 
 export const UserView: React.FC = () => {
-  const { users, currentUser, initData, isLoadingData, can, isAdminApp, deleteUser, purgeUser, appSettings } = useAppStore();
+  const { users, currentUser, initData, isLoadingData, userViewMode, setUserViewMode, can, isAdminApp, deleteUser, purgeUser, appSettings } = useAppStore();
 
-  const [userViewMode, setUserViewMode] = useState<'table' | 'grid' | 'mindmap'>('table');
   const [userSearch, setUserSearch] = useState('');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -104,7 +103,7 @@ export const UserView: React.FC = () => {
 
           <button
             onClick={() =>
-              setUserViewMode((m) => (m === 'table' ? 'grid' : m === 'grid' ? 'mindmap' : 'table'))
+              setUserViewMode(userViewMode === 'table' ? 'grid' : userViewMode === 'grid' ? 'mindmap' : 'table')
             }
             className="apex-icon-btn"
             title={`Switch View (${userViewMode})`}

@@ -31,6 +31,12 @@ interface AppState {
   // Navigation & Window
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  projectViewMode: ViewMode;
+  setProjectViewMode: (mode: ViewMode) => void;
+  userViewMode: ViewMode;
+  setUserViewMode: (mode: ViewMode) => void;
+  leaveIsGridView: boolean;
+  setLeaveIsGridView: (isGrid: boolean) => void;
   themeName: string;
   setThemeName: (themeName: string) => void;
   isDarkMode: boolean;
@@ -542,6 +548,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const next: ViewMode = current === 'table' ? 'grid' : current === 'grid' ? 'mindmap' : 'table';
     set({ viewMode: next });
   },
+  projectViewMode: 'table',
+  setProjectViewMode: (mode) => set({ projectViewMode: mode }),
+  userViewMode: 'table',
+  setUserViewMode: (mode) => set({ userViewMode: mode }),
+  leaveIsGridView: false,
+  setLeaveIsGridView: (isGrid) => set({ leaveIsGridView: isGrid }),
   activeChatTaskId: null,
   setActiveChatTaskId: (taskId) => set({ activeChatTaskId: taskId }),
   activeMessageRoomId: null,

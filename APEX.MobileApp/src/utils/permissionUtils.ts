@@ -21,6 +21,7 @@ export interface RoleGrant {
   project_add: boolean;
   project_edit: boolean;
   project_delete: boolean;
+  project_map?: boolean;
   user_add: boolean;
   user_edit: boolean;
   user_delete: boolean;

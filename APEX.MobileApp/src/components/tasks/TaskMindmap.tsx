@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useRef, useState, useCallback } from 'react';
 import {
   ReactFlow,
   MiniMap,
@@ -10,6 +10,7 @@ import {
   Edge,
   BackgroundVariant,
   Panel,
+  ReactFlowInstance,
 } from '@xyflow/react';
 import {
   GitBranch,
@@ -50,6 +51,20 @@ export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onD
   const [completeTask, setCompleteTask] = useState<TaskItem | null>(null);
   const [shareTask, setShareTask] = useState<TaskItem | null>(null);
   const [confirmDeleteTask, setConfirmDeleteTask] = useState<TaskItem | null>(null);
+  const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
+  const lastMiddleClickRef = useRef(0);
+
+  const handleMiddleDoubleClick = useCallback((e: React.MouseEvent) => {
+    if (e.button !== 1) return;
+    const now = Date.now();
+    if (now - lastMiddleClickRef.current < 350) {
+      e.preventDefault();
+      lastMiddleClickRef.current = 0;
+      rfInstanceRef.current?.fitView({ padding: 0.2, duration: 300 });
+      return;
+    }
+    lastMiddleClickRef.current = now;
+  }, []);
 
   const handleNodeFileDrop = useCallback(
     async (task: TaskItem, files: File[]) => {
@@ -202,13 +217,19 @@ export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onD
   }, []);
 
   return (
-    <div className="w-full h-full relative rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 overflow-hidden shadow-inner animate-fade-in">
+    <div
+      onMouseDown={handleMiddleDoubleClick}
+      className="w-full h-full relative rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 overflow-hidden shadow-inner animate-fade-in"
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         nodeTypes={nodeTypes}
+        onInit={(inst) => {
+          rfInstanceRef.current = inst;
+        }}
         fitView
         fitViewOptions={{ padding: 0.2 }}
         minZoom={0.2}

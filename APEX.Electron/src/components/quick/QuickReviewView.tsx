@@ -640,27 +640,29 @@ export const QuickReviewView: React.FC = () => {
         <div className="flex-1 flex flex-col min-h-0">
           {/* Compact To Me / By Me Checkboxes + Search + Status Multi-Select Combobox */}
           <div className="p-2 space-y-1.5 border-b border-[var(--apex-base-border)] shrink-0">
-            <div className="flex items-center space-x-4 px-0.5">
-              <label className="flex items-center space-x-1.5 text-[11px] font-medium cursor-pointer">
-                <input
-                  type="radio"
-                  name="quick-task-scope"
-                  checked={taskScope === 'to'}
-                  onChange={() => setTaskScope('to')}
-                  className="w-3.5 h-3.5 border-gray-400 accent-[var(--apex-theme-action-bg)]"
-                />
-                <span>To Me ({toMeCount})</span>
-              </label>
-              <label className="flex items-center space-x-1.5 text-[11px] font-medium cursor-pointer">
-                <input
-                  type="radio"
-                  name="quick-task-scope"
-                  checked={taskScope === 'by'}
-                  onChange={() => setTaskScope('by')}
-                  className="w-3.5 h-3.5 border-gray-400 accent-[var(--apex-theme-action-bg)]"
-                />
-                <span>By Me ({byMeCount})</span>
-              </label>
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)]">
+              <button
+                type="button"
+                onClick={() => setTaskScope('to')}
+                className={`h-[24px] rounded-[3px] text-[11px] font-medium transition-colors ${
+                  taskScope === 'to'
+                    ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
+                    : 'text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
+                }`}
+              >
+                To Me ({toMeCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskScope('by')}
+                className={`h-[24px] rounded-[3px] text-[11px] font-medium transition-colors ${
+                  taskScope === 'by'
+                    ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
+                    : 'text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
+                }`}
+              >
+                By Me ({byMeCount})
+              </button>
             </div>
             <div className="flex items-center space-x-1.5">
             <input
