@@ -1,8 +1,9 @@
 ﻿import React, { useState, useMemo } from 'react';
-import { RotateCw, Search, Table as TableIcon, LayoutGrid } from 'lucide-react';
+import { RotateCw, Search, Table as TableIcon, LayoutGrid, Network } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { UserTable } from './UserTable';
 import { UserGrid } from './UserGrid';
+import { UserMindmap } from './UserMindmap';
 import { EditUserModal } from './EditUserModal';
 import { ApexTextBox } from '@/components/ui/ApexControls';
 import { User } from '@/types';
@@ -10,7 +11,7 @@ import { User } from '@/types';
 export const UserView: React.FC = () => {
   const { users, currentUser, initData, isLoadingData, can, isAdminApp, deleteUser, purgeUser, appSettings } = useAppStore();
 
-  const [isGridView, setIsGridView] = useState(false);
+  const [userViewMode, setUserViewMode] = useState<'table' | 'grid' | 'mindmap'>('table');
   const [userSearch, setUserSearch] = useState('');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -102,18 +103,28 @@ export const UserView: React.FC = () => {
           )}
 
           <button
-            onClick={() => setIsGridView(!isGridView)}
+            onClick={() =>
+              setUserViewMode((m) => (m === 'table' ? 'grid' : m === 'grid' ? 'mindmap' : 'table'))
+            }
             className="apex-icon-btn"
-            title="Switch View"
+            title={`Switch View (${userViewMode})`}
           >
-            {isGridView ? <TableIcon size={18} /> : <LayoutGrid size={18} />}
+            {userViewMode === 'table' ? (
+              <LayoutGrid size={18} />
+            ) : userViewMode === 'grid' ? (
+              <Network size={18} />
+            ) : (
+              <TableIcon size={18} />
+            )}
           </button>
         </div>
       </div>
 
       <div className="flex-1 overflow-hidden relative flex flex-col">
-        {isGridView ? (
+        {userViewMode === 'grid' ? (
           <UserGrid users={filteredUsers} onEditUser={handleOpenEdit} onDeleteUser={setDeleteTarget} />
+        ) : userViewMode === 'mindmap' ? (
+          <UserMindmap users={filteredUsers} onEditUser={handleOpenEdit} />
         ) : (
           <UserTable users={filteredUsers} onEditUser={handleOpenEdit} onDeleteUser={setDeleteTarget} />
         )}

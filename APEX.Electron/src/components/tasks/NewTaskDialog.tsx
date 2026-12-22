@@ -782,7 +782,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm select-none"
     >
       <div className="flex items-stretch space-x-3 max-w-[96vw] max-h-[92vh]">
-        {borrowPerson && (
+        {borrowPerson && !compactVertical && (
           <div className="w-[300px] bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-3 flex flex-col max-h-[92vh]">
             <div className="flex-1 overflow-y-auto pr-1 space-y-3">
               {borrowGroups.length === 0 ? (
@@ -1398,6 +1398,95 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
         </div>
         </div>
       </div>
+
+      {/* Quick Review (compactVertical): Borrow Person as nested child modal dialog */}
+      {borrowPerson && compactVertical && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-sm p-3">
+          <div className="w-full max-w-[340px] max-h-[82vh] bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-3 flex flex-col shadow-2xl relative">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#E5E5E5] dark:border-[#4E4E4E]">
+              <span className="text-[13px] font-semibold">Borrow person</span>
+              <button
+                type="button"
+                onClick={() => setBorrowPerson(false)}
+                className="text-gray-500 hover:text-black dark:hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+              {borrowGroups.length === 0 ? (
+                <div className="text-xs text-[#9A9A9A] text-center py-8">
+                  No eligible members from other teams in this project.
+                </div>
+              ) : (
+                borrowGroups.map(([teamName, teamMembers]) => (
+                  <div key={teamName}>
+                    <div className="text-[12px] font-semibold text-[#1F1F1F] dark:text-[#F3F3F3] mt-1 mb-1">
+                      {teamName}
+                    </div>
+                    <div className="space-y-1.5">
+                      {teamMembers.map((u) => {
+                        const isPicked = pickedBorrowUserId === u.id;
+                        const isPendingRow = isBorrowPending && isPicked;
+                        const isDel = (u.layout || '').toLowerCase() === 'delete';
+                        const isBusy = u.isOnline && tasks.some((t) => t.assignedToId === u.id && (t.status === 2 || t.status === 4));
+                        const stKey = isDel ? 'Delete' : !u.isOnline ? 'Offline' : isBusy ? 'Busy' : 'Free';
+                        const customSt = statusColors.find((c) => c.category === 'user' && c.status.toLowerCase() === stKey.toLowerCase());
+                        const dotColor = customSt?.hex || USER_STATUS_COLORS[stKey] || '#607D8B';
+                        return (
+                          <div key={u.id} className="flex items-center justify-between space-x-2">
+                            <label className="flex items-center space-x-2 min-w-0 flex-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={isPicked}
+                                disabled={isBorrowPending}
+                                onChange={(e) => setPickedBorrowUserId(e.target.checked ? u.id : null)}
+                                className="w-4 h-4 shrink-0"
+                              />
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
+                              <span className="text-[12px] truncate">{u.name}</span>
+                              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} title={stKey} />
+                            </label>
+                            {isPendingRow && (
+                              <span className="w-4 h-4 border-2 border-[#2FD25F] border-t-transparent rounded-full animate-spin shrink-0" />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="pt-2 mt-2 border-t border-[#E5E5E5] dark:border-[#4E4E4E] space-y-2">
+              <ApexTextBox
+                value={borrowReason}
+                onChange={setBorrowReason}
+                hint="Reason"
+                className="w-full"
+              />
+              <div className="flex justify-end space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setBorrowPerson(false)}
+                  className="px-3 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px]"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={!pickedBorrowUserId || isBorrowPending || !borrowReason.trim()}
+                  onClick={handleBorrowPersonClick}
+                  className="px-3 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-35 transition-colors"
+                >
+                  {isBorrowPending ? 'Waiting...' : 'Borrow person'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

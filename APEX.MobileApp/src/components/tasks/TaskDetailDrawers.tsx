@@ -287,6 +287,21 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
     if (!roomId) return;
     try {
       await messageService.syncGroupMembers(roomId, pickedMemberIds, adminMemberIds);
+      const taskOwnerIds = new Set([task.assignedToId, task.assignedById, task.createById].filter(Boolean));
+      const externalMembers = pickedMemberIds.filter((uid) => uid !== currentUser.id && !taskOwnerIds.has(uid));
+      for (const uid of externalMembers) {
+        notifyService
+          .insertNotify({
+            send_to_id: uid,
+            create_by_id: currentUser.id,
+            kind: 'message',
+            title: `Added to Task Chat: ${task.name}`,
+            body: `${currentUser.name} added you to task chat "${task.name}". Open Message tab to view & chat.`,
+            task_id: task.id,
+            room_id: roomId,
+          })
+          .catch(() => {});
+      }
       setShowMembers(false);
       pushToast('Saved', 'Members updated.', 'success');
     } catch (err) {
@@ -669,7 +684,7 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
                         </button>
                       ) : m.body ? (
                         <div
-                          className={`px-3 py-2 rounded-[4px] text-[12px] break-words whitespace-pre-wrap ${
+                          className={`px-3 py-2 rounded-[4px] text-[12px] break-words whitespace-pre-wrap select-text cursor-text ${
                             isMe
                               ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
                               : 'bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)] text-[var(--apex-control-fg)]'

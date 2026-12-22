@@ -106,8 +106,7 @@ export const QuickReviewView: React.FC = () => {
   } = useAppStore();
 
   const [tab, setTab] = useState<'tasks' | 'leave' | 'notify'>('tasks');
-  const [showToMe, setShowToMe] = useState(true);
-  const [showByMe, setShowByMe] = useState(false);
+  const [taskScope, setTaskScope] = useState<'to' | 'by'>('to');
   const [selectedStatuses, setSelectedStatuses] = useState<number[]>([...ACTIVE_STATUSES]);
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -418,13 +417,12 @@ export const QuickReviewView: React.FC = () => {
   );
 
   const activeTasks = useMemo(() => {
-    if (!showToMe && !showByMe) return [];
-    return baseFilteredTasks.filter((t) => {
-      const matchTo = showToMe && t.assignedToId === currentUser.id;
-      const matchBy = showByMe && t.assignedById === currentUser.id;
-      return matchTo || matchBy;
-    });
-  }, [baseFilteredTasks, showToMe, showByMe, currentUser.id]);
+    return baseFilteredTasks.filter((t) =>
+      taskScope === 'to'
+        ? t.assignedToId === currentUser.id
+        : t.assignedById === currentUser.id
+    );
+  }, [baseFilteredTasks, taskScope, currentUser.id]);
 
   // Group vertically by Project
   const projectGroups = useMemo(() => {
@@ -471,22 +469,25 @@ export const QuickReviewView: React.FC = () => {
 
   return (
     <div className="relative w-full h-screen flex flex-col overflow-hidden bg-[var(--apex-base-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-base-border)] select-none text-[12px]">
-      {/* Draggable Title Bar with integrated Opacity Slider (no Quick Review text) */}
+      {/* Draggable Title Bar: APEX title + draggable area + compact Opacity + Pin/Close */}
       <div
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-        className="h-9 px-2.5 flex items-center justify-between gap-2 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0"
+        className="h-9 px-2.5 flex items-center justify-between gap-2 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0 cursor-move"
       >
-        <div
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          className="flex items-center space-x-2 flex-1 min-w-0"
-        >
+        <div className="flex items-center space-x-1.5 flex-1 min-w-0">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               isRealtimeConnected ? 'bg-emerald-500' : 'bg-amber-500'
             }`}
             title={isRealtimeConnected ? 'Realtime connected' : 'Connecting...'}
           />
-          <Eye size={13} className="text-[var(--apex-control-disabled-fg)] shrink-0" />
+          <span className="font-bold text-[12px] tracking-wide truncate">APEX</span>
+        </div>
+        <div
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          className="flex items-center space-x-1.5 shrink-0"
+        >
+          <Eye size={12} className="text-[var(--apex-control-disabled-fg)] shrink-0" />
           <input
             type="range"
             min={0.25}
@@ -494,17 +495,12 @@ export const QuickReviewView: React.FC = () => {
             step={0.05}
             value={opacity}
             onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
-            className="flex-1 max-w-[180px] h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
+            className="w-[76px] h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
             title="Window opacity"
           />
-          <span className="text-[11px] tabular-nums w-8 text-right text-[var(--apex-control-disabled-fg)] shrink-0">
+          <span className="text-[10px] tabular-nums w-7 text-right text-[var(--apex-control-disabled-fg)] shrink-0">
             {Math.round(opacity * 100)}%
           </span>
-        </div>
-        <div
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          className="flex items-center space-x-1 shrink-0"
-        >
           <button
             type="button"
             onClick={handleTogglePin}
@@ -647,19 +643,21 @@ export const QuickReviewView: React.FC = () => {
             <div className="flex items-center space-x-4 px-0.5">
               <label className="flex items-center space-x-1.5 text-[11px] font-medium cursor-pointer">
                 <input
-                  type="checkbox"
-                  checked={showToMe}
-                  onChange={(e) => setShowToMe(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-gray-400"
+                  type="radio"
+                  name="quick-task-scope"
+                  checked={taskScope === 'to'}
+                  onChange={() => setTaskScope('to')}
+                  className="w-3.5 h-3.5 border-gray-400 accent-[var(--apex-theme-action-bg)]"
                 />
                 <span>To Me ({toMeCount})</span>
               </label>
               <label className="flex items-center space-x-1.5 text-[11px] font-medium cursor-pointer">
                 <input
-                  type="checkbox"
-                  checked={showByMe}
-                  onChange={(e) => setShowByMe(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-gray-400"
+                  type="radio"
+                  name="quick-task-scope"
+                  checked={taskScope === 'by'}
+                  onChange={() => setTaskScope('by')}
+                  className="w-3.5 h-3.5 border-gray-400 accent-[var(--apex-theme-action-bg)]"
                 />
                 <span>By Me ({byMeCount})</span>
               </label>
@@ -1325,34 +1323,36 @@ export const QuickReviewView: React.FC = () => {
                   {qLeaveDays.map((d) => (
                     <div
                       key={d.date}
-                      className="flex items-center justify-between space-x-1.5 px-2 py-1 rounded bg-[#F7F7F7] dark:bg-[#222] border border-[#E5E5E5] dark:border-[#444]"
+                      className="flex items-center justify-between px-2 py-1 rounded bg-[#F7F7F7] dark:bg-[#222] border border-[#E5E5E5] dark:border-[#444]"
                     >
                       <span className="font-mono text-[11px]">{d.date}</span>
-                      <select
-                        value={d.period}
-                        onChange={(e) =>
-                          setQLeaveDays((prev) =>
-                            prev.map((x) =>
-                              x.date === d.date
-                                ? { ...x, period: e.target.value as 'full' | 'morning' | 'afternoon' }
-                                : x
+                      <div className="flex items-center space-x-1.5 ml-auto shrink-0">
+                        <select
+                          value={d.period}
+                          onChange={(e) =>
+                            setQLeaveDays((prev) =>
+                              prev.map((x) =>
+                                x.date === d.date
+                                  ? { ...x, period: e.target.value as 'full' | 'morning' | 'afternoon' }
+                                  : x
+                              )
                             )
-                          )
-                        }
-                        className="h-[24px] px-1.5 rounded border border-gray-300 dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[10px]"
-                      >
-                        <option value="full">Full Day</option>
-                        <option value="morning">Morning</option>
-                        <option value="afternoon">Afternoon</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => setQLeaveDays((prev) => prev.filter((x) => x.date !== d.date))}
-                        className="text-gray-400 hover:text-red-500"
-                        title="Remove date"
-                      >
-                        <X size={13} />
-                      </button>
+                          }
+                          className="h-[24px] px-1.5 rounded border border-gray-300 dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[10px]"
+                        >
+                          <option value="full">Full Day</option>
+                          <option value="morning">Morning</option>
+                          <option value="afternoon">Afternoon</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setQLeaveDays((prev) => prev.filter((x) => x.date !== d.date))}
+                          className="text-gray-400 hover:text-red-500"
+                          title="Remove date"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                   {qLeaveDays.length === 0 && (

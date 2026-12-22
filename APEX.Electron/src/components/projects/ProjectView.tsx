@@ -675,7 +675,7 @@ export const ProjectView: React.FC = () => {
                           <td className="px-3 py-1.5 font-mono">{p.key}</td>
                           <td className="px-3 py-1.5">{renderStatusBadge(pStatus)}</td>
                           <td className="px-3 py-1.5 font-medium">
-                            {ndBudget > 0 || varBudget > 0 ? `${Math.round((ndBudget + varBudget) * 100) / 100} h` : '-'}
+                            {ndBudget > 0 ? `${ndBudget} h` : '-'}
                           </td>
                           <td className={`px-3 py-1.5 font-medium ${ndRemaining < 0 ? 'text-red-600' : ''}`}>
                             {ndBudget > 0 ? `${ndRemaining} h` : '-'}

@@ -921,7 +921,7 @@ export const MessageView: React.FC = () => {
                   )}
                   <div className="flex items-center space-x-1 max-w-[460px]">
                     <div
-                      className={`px-3 py-2 rounded-[4px] text-xs break-words ${
+                      className={`px-3 py-2 rounded-[4px] text-xs break-words select-text cursor-text ${
                         isMe
                           ? 'bg-[#1A1A1A] dark:bg-white text-white dark:text-[#1F1F1F]'
                           : 'bg-white dark:bg-[#2A2A2A] border border-[#E5E5E5] dark:border-[#4E4E4E] text-[#1F1F1F] dark:text-[#F3F3F3]'

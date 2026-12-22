@@ -1406,7 +1406,7 @@ export const LeaveView: React.FC = () => {
                                           ? `${hit.span.startTime.slice(0, 5)}-${hit.span.endTime.slice(0, 5)}`
                                           : daySum >= 1
                                           ? '1'
-                                          : '½'}
+                                          : String(daySum)}
                                       </div>
                                     )}
                                   </td>

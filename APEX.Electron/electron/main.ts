@@ -218,8 +218,9 @@ function createQuickReviewWindow(): BrowserWindow {
   }
 
   const workArea = screen.getPrimaryDisplay().workArea;
-  const winWidth = 390;
-  const winHeight = Math.min(844, Math.max(480, workArea.height - 24));
+  const MOBILE_RATIO = 390 / 844;
+  const winHeight = Math.min(844, Math.max(520, workArea.height - 24));
+  const winWidth = Math.round(winHeight * MOBILE_RATIO);
   const x = workArea.x + workArea.width - winWidth - 8;
   const y = workArea.y + Math.max(8, Math.floor((workArea.height - winHeight) / 2));
 
@@ -228,11 +229,11 @@ function createQuickReviewWindow(): BrowserWindow {
     height: winHeight,
     minWidth: winWidth,
     maxWidth: winWidth,
-    minHeight: 320,
-    maxHeight: 2400,
+    minHeight: winHeight,
+    maxHeight: winHeight,
+    resizable: false,
     x,
     y,
-    resizable: true,
     frame: false,
     alwaysOnTop: true,
     title: 'APEX Quick Review',

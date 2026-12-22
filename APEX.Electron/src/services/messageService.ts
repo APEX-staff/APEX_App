@@ -93,15 +93,48 @@ export const messageService = {
       }
     });
 
+    // For task chat rooms where this user was added as an external member (not assigned_to/assigned_by/create_by),
+    // expose the task chat as a Group Chat in their Message tab so they can read & reply directly.
+    const taskRoomIds = (rooms || [])
+      .filter((r: any) => r.kind === 'task' || Boolean(r.task_id))
+      .map((r: any) => r.task_id)
+      .filter(Boolean);
+
+    const taskOwnerMap = new Map<string, Set<string>>();
+    if (taskRoomIds.length > 0) {
+      try {
+        const { data: taskRows } = await supabase
+          .from('APEX_Task')
+          .select('id, assigned_to_id, assigned_by_id, create_by_id')
+          .in('id', taskRoomIds);
+        (taskRows || []).forEach((t: any) => {
+          const owners = new Set<string>(
+            [t.assigned_to_id, t.assigned_by_id, t.create_by_id].filter(Boolean)
+          );
+          taskOwnerMap.set(t.id, owners);
+        });
+      } catch {
+        // ignore lookup failure
+      }
+    }
+
     return (rooms || [])
-      .filter((r: any) => r.kind !== 'task' && !r.task_id)
+      .filter((r: any) => {
+        const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);
+        if (!isTaskRoom) return true;
+        // Include task chat as group chat if userId is NOT one of the task's core participants
+        const owners = r.task_id ? taskOwnerMap.get(r.task_id) : undefined;
+        if (!owners) return false;
+        return !owners.has(userId);
+      })
       .map((r: any) => {
+        const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);
         const myMeta = myMemberMap.get(r.id);
         return {
           id: r.id,
-          kind: (r.kind || 'direct') as 'direct' | 'group' | 'task',
-          title: r.title || 'Chat Room',
-          isGroup: r.kind === 'group',
+          kind: (isTaskRoom ? 'group' : r.kind || 'direct') as 'direct' | 'group' | 'task',
+          title: isTaskRoom ? `[Task] ${r.title || 'Task Chat'}` : (r.title || 'Chat Room'),
+          isGroup: isTaskRoom || r.kind === 'group',
           taskId: r.task_id || null,
           image: r.image || null,
           lastPreview: r.last_preview || '',
