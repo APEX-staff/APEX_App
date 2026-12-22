@@ -218,9 +218,9 @@ function createQuickReviewWindow(): BrowserWindow {
   }
 
   const workArea = screen.getPrimaryDisplay().workArea;
-  // Exact standard iPhone logical dimensions (iPhone 14/15/16: 390 x 844)
-  const winWidth = 390;
-  const winHeight = 844;
+  // Physical real-life iPhone 14/15/16 screen size on 96-DPI desktop monitor (6.1" => ~280 x 606 px, exact 390:844 ratio)
+  const winWidth = 280;
+  const winHeight = 606;
   const x = Math.max(workArea.x, workArea.x + workArea.width - winWidth - 8);
   const y = Math.max(workArea.y, workArea.y + Math.floor((workArea.height - winHeight) / 2));
 

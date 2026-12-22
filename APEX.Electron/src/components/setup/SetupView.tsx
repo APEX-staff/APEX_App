@@ -6,6 +6,7 @@ import { getSupabase } from '@/services/supabase';
 import { useAppStore } from '@/store/useAppStore';
 import { RoleGrant, PermissionFlag } from '@/utils/permissionUtils';
 import { ApexTextBox } from '@/components/ui/ApexControls';
+import { ProjectMindmap } from '@/components/projects/ProjectMindmap';
 
 const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'see_all', label: 'See all' },
@@ -47,11 +48,11 @@ export const SetupView: React.FC = () => {
   } = useAppStore();
 
   const adminApp = isAdminApp();
-  const availableTabs: ('Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status')[] = adminApp
-    ? ['Default', 'Team', 'Role', 'TimeSheet', 'Status']
-    : ['Default', 'Team', 'Role'];
+  const availableTabs: ('Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status' | 'Project Map')[] = adminApp
+    ? ['Default', 'Team', 'Role', 'TimeSheet', 'Status', 'Project Map']
+    : ['Default', 'Team', 'Role', 'Project Map'];
 
-  const [activeSetupTab, setActiveSetupTab] = useState<'Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status'>('Default');
+  const [activeSetupTab, setActiveSetupTab] = useState<'Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status' | 'Project Map'>('Default');
 
   // Default tab
   const [mailChecked, setMailChecked] = useState(appSettings.mail);
@@ -358,7 +359,12 @@ export const SetupView: React.FC = () => {
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+        {activeSetupTab === 'Project Map' && (
+          <div className="flex-1 min-h-[540px] border border-[#E5E5E5] dark:border-[#4E4E4E] rounded-[4px] overflow-hidden flex">
+            <ProjectMindmap />
+          </div>
+        )}
         {activeSetupTab === 'Default' && (
           <div className="max-w-[520px] flex flex-col">
             <label className="flex items-center space-x-2 text-[12px] mb-2 cursor-pointer">

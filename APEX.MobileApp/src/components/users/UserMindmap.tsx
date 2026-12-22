@@ -26,7 +26,37 @@ const normName = (s: string) =>
 const matchesSeed = (userName: string, seed: string) => {
   const u = normName(userName);
   const s = normName(seed);
-  return u === s || u.startsWith(`${s} `) || u.includes(s);
+  if (!u || !s) return false;
+  return u === s || u.startsWith(`${s} `) || u.endsWith(` ${s}`) || u.includes(` ${s} `);
+};
+
+// Horizontal bus row where connector line starts exactly at first child's center and ends at last child's center (zero overhang)
+const BranchBus: React.FC<{ color: string; gapClass?: string; children: React.ReactNode }> = ({
+  color,
+  gapClass = 'gap-6',
+  children,
+}) => {
+  const items = React.Children.toArray(children).filter(Boolean);
+  const count = items.length;
+  return (
+    <div className={`flex items-start ${gapClass}`}>
+      {items.map((child, idx) => (
+        <div key={idx} className="relative flex flex-col items-center">
+          {count > 1 && (
+            <div
+              className="absolute top-0 h-[2px] pointer-events-none"
+              style={{
+                backgroundColor: color,
+                left: idx === 0 ? '50%' : '-24px',
+                right: idx === count - 1 ? '50%' : '-24px',
+              }}
+            />
+          )}
+          {child}
+        </div>
+      ))}
+    </div>
+  );
 };
 
 // Reusable downward arrow connector matching org chart style
@@ -143,10 +173,12 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
   };
 
   const handleCanvasMouseDown = (e: React.MouseEvent) => {
-    // Pan with middle mouse button OR left click on empty canvas background
+    // Pan with middle mouse button OR left click anywhere not on a user card / interactive control
+    const target = e.target as HTMLElement;
     const isMiddle = e.button === 1;
-    const isBgLeft = e.button === 0 && (e.target as HTMLElement).dataset.canvasBg === 'true';
-    if (!isMiddle && !isBgLeft) return;
+    const isNonCardLeft =
+      e.button === 0 && !target.closest('[data-mindmap-card="true"], button, input, select');
+    if (!isMiddle && !isNonCardLeft) return;
     e.preventDefault();
     isPanningRef.current = true;
     panStartRef.current = { mx: e.clientX, my: e.clientY, px: pan.x, py: pan.y };
@@ -338,6 +370,7 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
     return (
       <div
         key={`${keyPrefix}-${u.id}`}
+        data-mindmap-card="true"
         draggable={canEdit}
         onDragStart={(e) => {
           if (!canEdit) return;
@@ -354,10 +387,10 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
           canEdit ? 'cursor-grab active:cursor-grabbing' : ''
         } ${
           isFilledHeader
-            ? 'min-w-[175px] text-white border-transparent'
+            ? 'min-w-[216px] text-white border-transparent'
             : variant === 'subleader'
-            ? 'w-[178px] bg-white dark:bg-[#2A2A2A] border-2'
-            : 'w-[174px] bg-white dark:bg-[#2A2A2A] border-[#D4D4D4] dark:border-[#555]'
+            ? 'w-[228px] bg-white dark:bg-[#2A2A2A] border-2'
+            : 'w-[228px] bg-white dark:bg-[#2A2A2A] border-[#D4D4D4] dark:border-[#555]'
         } ${isDirty ? 'ring-2 ring-amber-400' : ''} ${resigned ? 'opacity-80' : ''}`}
         style={
           isFilledHeader
@@ -427,18 +460,34 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
     );
   };
 
-  // Vertical black spine with green junction dots (matching the reference diagram)
-  const renderVerticalSpine = (members: User[], accentColor: string, keyPrefix: string) => (
-    <div className="relative ml-4 pl-5 border-l-[2.5px] border-[#1F1F1F] dark:border-gray-400 space-y-2.5 py-2 min-h-[36px]">
-      {members.map((m) => (
-        <div key={`${keyPrefix}-${m.id}`} className="relative flex items-center">
-          <span className="absolute -left-[26px] w-2.5 h-2.5 rounded-full border-2 border-[#1F1F1F] dark:border-gray-300 bg-[#86EFAC] dark:bg-emerald-600 z-10" />
-          <span className="w-4 h-[2px] bg-[#1F1F1F] dark:bg-gray-400 -ml-5 mr-1 shrink-0" />
-          {renderUserCard(m, m.name, accentColor, keyPrefix, 'member')}
-        </div>
-      ))}
-    </div>
-  );
+  // Vertical spine with green junction dots that terminates cleanly at the last member's dot (zero dangling line)
+  const renderVerticalSpine = (members: User[], accentColor: string, keyPrefix: string) => {
+    if (members.length === 0) return null;
+    return (
+      <div className="relative ml-4 pl-6 pt-2 flex flex-col">
+        {members.map((m, idx) => {
+          const isLast = idx === members.length - 1;
+          return (
+            <div key={`${keyPrefix}-${m.id}`} className={`relative flex items-center ${isLast ? '' : 'pb-2.5'}`}>
+              {/* Vertical spine segment: extends from top to bottom for non-last, stops at 50% (center of dot) for last */}
+              <span
+                className="absolute -left-6 w-[2.5px] bg-[#1F1F1F] dark:bg-gray-400 pointer-events-none"
+                style={{
+                  top: idx === 0 ? '-8px' : '0px',
+                  bottom: isLast ? '50%' : '0px',
+                }}
+              />
+              {/* Horizontal branch stub into card */}
+              <span className="absolute -left-6 top-1/2 -translate-y-1/2 w-6 h-[2px] bg-[#1F1F1F] dark:bg-gray-400 pointer-events-none" />
+              {/* Green junction dot */}
+              <span className="absolute -left-[29px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border-2 border-[#1F1F1F] dark:border-gray-300 bg-[#86EFAC] dark:bg-emerald-600 z-10 pointer-events-none" />
+              {renderUserCard(m, m.name, accentColor, keyPrefix, 'member')}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   const laneDropProps = (lane: { id: string; dbTeam: string; isResigned?: boolean }) => ({
     onDragOver: (e: React.DragEvent) => {
@@ -559,7 +608,7 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
           </div>
 
           {/* Level 1 Horizontal Bus (Red) with 3 Downward Arrows -> SON LAM | DUC PHAM | NHAN NGUYEN */}
-          <div className="border-t-2 border-[#DC2626] flex items-start gap-8">
+          <BranchBus color="#DC2626" gapClass="gap-10">
             {/* Branch 1: SON LAM */}
             <div
               {...laneDropProps({ id: 'son_lam', dbTeam: 'ADMIN' })}
@@ -591,7 +640,7 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
               <div className="w-[2px] h-6 bg-[#FF5A5F]" />
 
               {/* Level 2 Horizontal Bus (Coral) with 5 Downward Arrows */}
-              <div className="border-t-2 border-[#FF5A5F] flex items-start gap-5">
+              <BranchBus color="#FF5A5F" gapClass="gap-6">
                 {/* 3.1 PT&REO TEAM 1: 4 Horizontal Peer Cards with Purple Arrows */}
                 <div
                   {...laneDropProps({ id: 'ptreo_1', dbTeam: 'PT&REO 1' })}
@@ -600,18 +649,18 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
                   }`}
                 >
                   <DownArrow color="#FF5A5F" height={24} />
-                  <div className="px-5 py-2 rounded-[6px] bg-[#7C3AED] text-white font-bold text-[12px] text-center shadow-sm min-w-[156px]">
+                  <div className="px-5 py-2 rounded-[6px] bg-[#7C3AED] text-white font-bold text-[12px] text-center shadow-sm min-w-[164px]">
                     PT&amp;REO TEAM 1
                   </div>
                   <div className="w-[2px] h-5 bg-[#7C3AED]" />
-                  <div className="border-t-2 border-[#7C3AED] flex items-start gap-2.5">
+                  <BranchBus color="#7C3AED" gapClass="gap-3">
                     {org.ptreo1Peers.map((m) => (
                       <div key={`pt1-${m.id}`} className="flex flex-col items-center">
                         <DownArrow color="#7C3AED" height={18} />
                         {renderUserCard(m, m.name, '#7C3AED', 'pt1', 'subleader')}
                       </div>
                     ))}
-                  </div>
+                  </BranchBus>
                 </div>
 
                 {/* 3.2 PT&REO TEAM 2: CUONG PHAM sub-leader -> Vertical Spine */}
@@ -622,10 +671,10 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
                   }`}
                 >
                   <DownArrow color="#FF5A5F" height={24} />
-                  <div className="px-5 py-2 rounded-[6px] bg-[#7C3AED] text-white font-bold text-[12px] text-center shadow-sm min-w-[156px]">
+                  <div className="px-5 py-2 rounded-[6px] bg-[#7C3AED] text-white font-bold text-[12px] text-center shadow-sm min-w-[164px]">
                     PT&amp;REO TEAM 2
                   </div>
-                  <DownArrow color="#1F1F1F" height={22} />
+                  <DownArrow color="#7C3AED" height={24} />
                   {renderUserCard(org.cuongPham, 'CUONG PHAM', '#7C3AED', 'pt2-lead', 'subleader')}
                   {renderVerticalSpine(org.ptreo2Subs, '#7C3AED', 'pt2')}
                 </div>
@@ -638,11 +687,11 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
                   }`}
                 >
                   <DownArrow color="#FF5A5F" height={24} />
-                  <div className="px-5 py-2 rounded-[6px] bg-[#16A34A] text-white font-bold text-[12px] text-center shadow-sm min-w-[156px]">
+                  <div className="px-5 py-2 rounded-[6px] bg-[#16A34A] text-white font-bold text-[12px] text-center shadow-sm min-w-[164px]">
                     MODELING TEAM
                   </div>
                   <div className="w-[2px] h-5 bg-[#16A34A]" />
-                  <div className="border-t-2 border-[#16A34A] flex items-start gap-4">
+                  <BranchBus color="#16A34A" gapClass="gap-5">
                     <div className="flex flex-col items-center">
                       <DownArrow color="#16A34A" height={18} />
                       {renderUserCard(org.nguyenLy, 'NGUYEN LY', '#16A34A', 'mod-ly', 'subleader')}
@@ -653,7 +702,7 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
                       {renderUserCard(org.khanhNguyen, 'KHANH NGUYEN', '#16A34A', 'mod-khanh', 'subleader')}
                       {renderVerticalSpine(org.khanhModelingSubs, '#16A34A', 'mod-khanh-sub')}
                     </div>
-                  </div>
+                  </BranchBus>
                 </div>
 
                 {/* 3.4 MTO TEAM: KHANH NGUYEN sub-leader -> KHANG TRINH */}
@@ -664,10 +713,10 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
                   }`}
                 >
                   <DownArrow color="#FF5A5F" height={24} />
-                  <div className="px-5 py-2 rounded-[6px] bg-[#1D4ED8] text-white font-bold text-[12px] text-center shadow-sm min-w-[156px]">
+                  <div className="px-5 py-2 rounded-[6px] bg-[#1D4ED8] text-white font-bold text-[12px] text-center shadow-sm min-w-[164px]">
                     MTO TEAM
                   </div>
-                  <DownArrow color="#1D4ED8" height={22} />
+                  <DownArrow color="#1D4ED8" height={24} />
                   {renderUserCard(org.khanhNguyen, 'KHANH NGUYEN', '#1D4ED8', 'mto-lead', 'subleader')}
                   {renderVerticalSpine(org.mtoSubs, '#1D4ED8', 'mto')}
                 </div>
@@ -680,16 +729,16 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
                   }`}
                 >
                   <DownArrow color="#FF5A5F" height={24} />
-                  <div className="px-5 py-2 rounded-[6px] bg-[#EA580C] text-white font-bold text-[12px] text-center shadow-sm min-w-[156px]">
+                  <div className="px-5 py-2 rounded-[6px] bg-[#EA580C] text-white font-bold text-[12px] text-center shadow-sm min-w-[164px]">
                     R&amp;D TEAM
                   </div>
-                  <DownArrow color="#EA580C" height={22} />
+                  <DownArrow color="#EA580C" height={24} />
                   {renderUserCard(org.khanhNguyen, 'KHANH NGUYEN', '#EA580C', 'rnd-lead', 'subleader')}
                   {renderVerticalSpine(org.rndSubs, '#EA580C', 'rnd')}
                 </div>
-              </div>
+              </BranchBus>
             </div>
-          </div>
+          </BranchBus>
 
           {/* Extra Lanes: OTHER & RESIGNED (ĐÃ NGHỈ) */}
           <div className="mt-12 pt-6 border-t-2 border-dashed border-gray-300 dark:border-gray-600 w-full flex items-start justify-center gap-16">

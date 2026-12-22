@@ -1205,12 +1205,8 @@ export const QuickReviewView: React.FC = () => {
                   onChange={setQLeaveType}
                   options={[
                     { value: 'annual', label: 'Annual Leave' },
-                    { value: 'sick', label: 'Sick Leave' },
-                    { value: 'unpaid', label: 'Unpaid Leave' },
-                    { value: 'personal', label: 'Personal Leave' },
                     { value: 'public', label: 'Public Holiday' },
-                    { value: 'parental', label: 'Parental Leave' },
-                    { value: 'compassionate', label: 'Compassionate' },
+                    { value: 'unpaid', label: 'Unpaid Leave' },
                   ]}
                 />
               </div>

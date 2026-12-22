@@ -27,12 +27,8 @@ import { getSupabase } from '@/services/supabase';
 
 const LEAVE_KINDS = [
   { value: 'annual', label: 'Annual Leave' },
-  { value: 'sick', label: 'Sick Leave' },
-  { value: 'unpaid', label: 'Unpaid Leave' },
   { value: 'public', label: 'Public Holiday' },
-  { value: 'personal', label: 'Personal Leave' },
-  { value: 'parental', label: 'Parental Leave' },
-  { value: 'compassionate', label: 'Compassionate' },
+  { value: 'unpaid', label: 'Unpaid Leave' },
 ];
 
 const STATUS_GROUPS: { key: 'draft' | 'pending' | 'rejected' | 'approved'; label: string }[] = [

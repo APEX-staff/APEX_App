@@ -13,11 +13,13 @@ import {
   ChevronRight,
   Archive,
   RotateCcw,
+  Network,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { projectService } from '@/services/projectService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { ProjectOption, ProjectStatus } from '@/types';
+import { ProjectMindmap } from './ProjectMindmap';
 import { ApexAvatar, ApexHoverTooltip, ApexProjectCard, ApexSelect, ApexTextBox, ApexUserCard } from '@/components/ui/ApexControls';
 
 export const ProjectView: React.FC = () => {
@@ -56,7 +58,7 @@ export const ProjectView: React.FC = () => {
     return hasAdminRole || /^admin(_app)?$/i.test(currentUser.role || '');
   }, [isAdminApp, can, selectedRoleOverride, roles, userRoles, currentUser.id, currentUser.role]);
 
-  const [isGridView, setIsGridView] = useState(false);
+  const [projectViewMode, setProjectViewMode] = useState<'table' | 'grid' | 'mindmap'>('table');
   const [showArchived, setShowArchived] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({});
@@ -374,17 +376,32 @@ export const ProjectView: React.FC = () => {
             </button>
           )}
           <button
-            onClick={() => setIsGridView(!isGridView)}
+            onClick={() =>
+              setProjectViewMode((m) => {
+                if (canArchiveRestore) {
+                  return m === 'table' ? 'grid' : m === 'grid' ? 'mindmap' : 'table';
+                }
+                return m === 'table' ? 'grid' : 'table';
+              })
+            }
             className="apex-icon-btn"
-            title="Switch View"
+            title={`Switch View (${projectViewMode})`}
           >
-            {isGridView ? <TableIcon size={18} /> : <LayoutGrid size={18} />}
+            {projectViewMode === 'table' ? (
+              <LayoutGrid size={18} />
+            ) : projectViewMode === 'grid' && canArchiveRestore ? (
+              <Network size={18} />
+            ) : (
+              <TableIcon size={18} />
+            )}
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto">
-        {isGridView ? (
+      <div className="flex-1 overflow-auto flex flex-col">
+        {projectViewMode === 'mindmap' && canArchiveRestore ? (
+          <ProjectMindmap projects={visibleProjects} />
+        ) : projectViewMode === 'grid' ? (
           <div className="flex space-x-6 h-full p-4 overflow-x-auto bg-[#F3F3F3] dark:bg-[#3A3A3A]">
             {groupedProjects.map(([yr, list]) => (
               <div key={yr} className="w-[390px] shrink-0 flex flex-col max-h-full">
