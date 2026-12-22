@@ -6,22 +6,81 @@ import {
   Background,
   Node,
   Edge,
+  EdgeProps,
   BackgroundVariant,
   Panel,
   Handle,
   Position,
   MarkerType,
   ReactFlowInstance,
+  Viewport,
 } from '@xyflow/react';
 import { Workflow, Search } from 'lucide-react';
-import { Project, TaskItem } from '@/types';
+import { Project, TaskItem, User } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { getTaskStatusColor, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
+import { buildTaskTooltip } from '@/utils/taskPermissionUtils';
 import { ApexAvatar } from '@/components/ui/ApexControls';
 
 interface ProjectMindmapProps {
   projects?: Project[];
 }
+
+// Persistent state across tab switches (never resets when leaving and returning)
+const persistedProjectMindmap: {
+  orientation: 'vertical' | 'horizontal';
+  selectedProjectId: string;
+  search: string;
+  viewport: Viewport | null;
+} = {
+  orientation: 'vertical',
+  selectedProjectId: 'all',
+  search: '',
+  viewport: null,
+};
+
+// Clean 3-segment orthogonal edge (ZERO S-bends/kinks) with animated traveling dot for active tasks
+const SignalEdge: React.FC<EdgeProps> = ({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  style,
+  markerEnd,
+  data,
+}) => {
+  const isVertical = Boolean((data as any)?.isVertical ?? true);
+  const isActive = Boolean((data as any)?.isActive);
+  const strokeColor = String((style as any)?.stroke || '#94A3B8');
+
+  let edgePath: string;
+  if (isVertical) {
+    const midY = sourceY + (targetY - sourceY) / 2;
+    edgePath = `M ${sourceX} ${sourceY} L ${sourceX} ${midY} L ${targetX} ${midY} L ${targetX} ${targetY}`;
+  } else {
+    const midX = sourceX + (targetX - sourceX) / 2;
+    edgePath = `M ${sourceX} ${sourceY} L ${midX} ${sourceY} L ${midX} ${targetY} L ${targetX} ${targetY}`;
+  }
+
+  return (
+    <g>
+      <path
+        id={id}
+        d={edgePath}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth={isActive ? 2 : 1.6}
+        markerEnd={markerEnd}
+      />
+      {isActive && (
+        <circle r="4" fill={strokeColor} stroke="#FFFFFF" strokeWidth="1.2">
+          <animateMotion dur="1.6s" repeatCount="indefinite" path={edgePath} />
+        </circle>
+      )}
+    </g>
+  );
+};
 
 const ProjectHubNode: React.FC<{ data: any }> = ({ data }) => {
   const { project, taskCount, ndBudget, isVertical } = data as {
@@ -32,7 +91,7 @@ const ProjectHubNode: React.FC<{ data: any }> = ({ data }) => {
   };
   const st = project.status || 'active';
   return (
-    <div className="w-[240px] rounded-[6px] border-2 border-[#16A34A] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-md p-2.5 select-none">
+    <div className="w-[248px] rounded-[6px] border-2 border-[#16A34A] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-md p-2.5 select-none">
       <div className="flex items-center space-x-2.5">
         <ApexAvatar
           src={project.image}
@@ -42,7 +101,7 @@ const ProjectHubNode: React.FC<{ data: any }> = ({ data }) => {
           size={36}
         />
         <div className="min-w-0 flex-1">
-          <div className="font-bold text-[12px] truncate">
+          <div className="font-bold text-[12px] truncate" title={project.key ? `${project.key} - ${project.name}` : project.name}>
             {project.key ? `${project.key} - ${project.name}` : project.name}
           </div>
           <div className="flex items-center space-x-1.5 mt-0.5 text-[10px] text-[#888]">
@@ -72,8 +131,10 @@ const ProjectHubNode: React.FC<{ data: any }> = ({ data }) => {
 };
 
 const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
-  const { task, statusColor, optionBadge, isVertical } = data as {
+  const { task, assignerUser, assigneeUser, statusColor, optionBadge, isVertical } = data as {
     task: TaskItem;
+    assignerUser?: User;
+    assigneeUser?: User;
     statusColor: string;
     optionBadge?: 'ND' | 'VA';
     isVertical: boolean;
@@ -81,9 +142,12 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
   const st = normalizeTaskStatus(task.status);
   const planH = Math.round((task.hoursPlanned ?? 0) * 100) / 100;
   const doneH = Math.round((task.hoursComplete ?? 0) * 100) / 100;
+  const tooltipText = buildTaskTooltip(task);
+
   return (
     <div
-      className="w-[236px] rounded-[6px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-sm p-2 space-y-1 select-none"
+      title={tooltipText}
+      className="w-[264px] rounded-[6px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-sm p-2.5 space-y-1.5 select-none"
       style={{ borderLeftWidth: 4, borderLeftColor: statusColor }}
     >
       <Handle
@@ -94,10 +158,8 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
       {/* Row 1: Status dot + Task Name + Option badge */}
       <div className="flex items-center justify-between gap-1">
         <div className="flex items-center space-x-1.5 min-w-0">
-          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
-          <span className="font-semibold text-[11px] truncate" title={task.name}>
-            {task.name}
-          </span>
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
+          <span className="font-bold text-[11px] truncate">{task.name}</span>
         </div>
         {optionBadge && (
           <span
@@ -111,12 +173,32 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
           </span>
         )}
       </div>
-      {/* Row 2: Assigner -> Assignee */}
-      <div className="flex items-center justify-between text-[10px] text-gray-600 dark:text-gray-300 truncate">
-        <span className="truncate" title={`By: ${task.assignedByName || '-'} → To: ${task.assignedToName || '-'}`}>
-          {task.assignedByName || '-'} → <b>{task.assignedToName || '-'}</b>
-        </span>
+
+      {/* Row 2: Assigner (avatar + name) -> Assignee (avatar + name) */}
+      <div className="flex items-center space-x-1 text-[10px] text-gray-700 dark:text-gray-200 min-w-0">
+        <div className="flex items-center space-x-1 min-w-0 flex-1 bg-gray-100/80 dark:bg-[#333] rounded px-1 py-0.5">
+          <ApexAvatar
+            src={assignerUser?.avatar}
+            name={assignerUser?.name || task.assignedByName}
+            initials={assignerUser?.initials}
+            color={assignerUser?.color || '#64748B'}
+            size={18}
+          />
+          <span className="truncate">{task.assignedByName || '-'}</span>
+        </div>
+        <span className="text-gray-400 shrink-0 font-bold">→</span>
+        <div className="flex items-center space-x-1 min-w-0 flex-1 bg-gray-100/80 dark:bg-[#333] rounded px-1 py-0.5">
+          <ApexAvatar
+            src={assigneeUser?.avatar || task.assignedToAvatar}
+            name={assigneeUser?.name || task.assignedToName}
+            initials={assigneeUser?.initials || task.assignedToInitials}
+            color={assigneeUser?.color || task.assignedToColor || '#1E3A8A'}
+            size={18}
+          />
+          <span className="truncate font-semibold">{task.assignedToName || '-'}</span>
+        </div>
       </div>
+
       {/* Row 3: Status + Plan time + Complete time */}
       <div className="flex items-center justify-between text-[10px] text-[#888]">
         <span className="font-semibold" style={{ color: statusColor }}>
@@ -140,13 +222,34 @@ const nodeTypes = {
   projectTask: ProjectTaskNode,
 };
 
+const edgeTypes = {
+  signal: SignalEdge,
+};
+
 export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propProjects }) => {
-  const { projects: storeProjects, tasks, statusColors } = useAppStore();
-  const [orientation, setOrientation] = useState<'vertical' | 'horizontal'>('vertical');
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('all');
-  const [search, setSearch] = useState('');
+  const { projects: storeProjects, tasks, users, statusColors } = useAppStore();
+  const [orientation, setOrientation] = useState<'vertical' | 'horizontal'>(
+    () => persistedProjectMindmap.orientation
+  );
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    () => persistedProjectMindmap.selectedProjectId
+  );
+  const [search, setSearch] = useState<string>(() => persistedProjectMindmap.search);
   const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
   const lastMiddleClickRef = useRef(0);
+
+  const updateOrientation = (next: 'vertical' | 'horizontal') => {
+    persistedProjectMindmap.orientation = next;
+    setOrientation(next);
+  };
+  const updateSelectedProject = (next: string) => {
+    persistedProjectMindmap.selectedProjectId = next;
+    setSelectedProjectId(next);
+  };
+  const updateSearch = (next: string) => {
+    persistedProjectMindmap.search = next;
+    setSearch(next);
+  };
 
   const handleMiddleDoubleClick = (e: React.MouseEvent) => {
     if (e.button !== 1) return;
@@ -159,6 +262,12 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     }
     lastMiddleClickRef.current = now;
   };
+
+  const userMap = useMemo(() => {
+    const m = new Map<string, User>();
+    users.forEach((u) => m.set(u.id, u));
+    return m;
+  }, [users]);
 
   const sourceProjects = useMemo(
     () =>
@@ -187,10 +296,10 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     const outNodes: Node[] = [];
     const outEdges: Edge[] = [];
 
-    const NODE_W = 240;
-    const NODE_H = 74;
-    const GAP_X = isVertical ? 250 : 280;
-    const GAP_Y = isVertical ? 120 : 92;
+    const NODE_W = 248;
+    const TASK_W = 264;
+    const GAP_X = isVertical ? 286 : 310;
+    const GAP_Y = isVertical ? 140 : 112;
 
     let cursorPrimary = 0;
 
@@ -213,7 +322,6 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
       const ndOpt = proj.options?.find((o) => o.optionType === 'new_design');
       const varOpt = proj.options?.find((o) => o.optionType === 'variation');
 
-      // Compute leaf counts for balanced tree spacing
       const leafCountMap = new Map<string, number>();
       const calcLeaves = (tid: string): number => {
         const kids = childrenMap.get(tid) || [];
@@ -236,7 +344,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
         id: projNodeId,
         type: 'projectHub',
         position: isVertical
-          ? { x: projCenterOffset, y: 0 }
+          ? { x: projCenterOffset + (TASK_W - NODE_W) / 2, y: 0 }
           : { x: 0, y: projCenterOffset },
         data: {
           project: proj,
@@ -270,21 +378,23 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
             : { x: depth * GAP_X, y: center },
           data: {
             task,
+            assignerUser: task.assignedById ? userMap.get(task.assignedById) : undefined,
+            assigneeUser: task.assignedToId ? userMap.get(task.assignedToId) : undefined,
             statusColor: stColor,
             optionBadge: optBadge,
             isVertical,
           },
-          style: { width: 236, minHeight: NODE_H },
+          style: { width: TASK_W },
         });
 
         outEdges.push({
           id: `e-${parentNodeId}-${tNodeId}`,
           source: parentNodeId,
           target: tNodeId,
-          type: 'smoothstep',
-          animated: isInProgress,
+          type: 'signal',
+          data: { isVertical, isActive: isInProgress },
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stColor },
-          style: { stroke: stColor, strokeWidth: isInProgress ? 2.25 : 1.75 },
+          style: { stroke: stColor },
         });
 
         const kids = childrenMap.get(task.id) || [];
@@ -304,7 +414,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     });
 
     return { nodes: outNodes, edges: outEdges };
-  }, [sourceProjects, tasks, statusColors, orientation, selectedProjectId, search]);
+  }, [sourceProjects, tasks, userMap, statusColors, orientation, selectedProjectId, search]);
 
   return (
     <div
@@ -315,10 +425,15 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onInit={(inst) => {
           rfInstanceRef.current = inst;
         }}
-        fitView
+        defaultViewport={persistedProjectMindmap.viewport || undefined}
+        fitView={!persistedProjectMindmap.viewport}
+        onMoveEnd={(_ev, vp) => {
+          persistedProjectMindmap.viewport = vp;
+        }}
         minZoom={0.05}
         maxZoom={3}
         proOptions={{ hideAttribution: true }}
@@ -335,7 +450,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => updateSearch(e.target.value)}
               placeholder="Search project / task..."
               className="h-[28px] w-[180px] pl-7 pr-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
             />
@@ -344,7 +459,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
 
           <select
             value={selectedProjectId}
-            onChange={(e) => setSelectedProjectId(e.target.value)}
+            onChange={(e) => updateSelectedProject(e.target.value)}
             className="h-[28px] max-w-[220px] px-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
           >
             <option value="all">All Projects ({sourceProjects.length})</option>
@@ -357,7 +472,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
 
           <button
             type="button"
-            onClick={() => setOrientation((o) => (o === 'vertical' ? 'horizontal' : 'vertical'))}
+            onClick={() => updateOrientation(orientation === 'vertical' ? 'horizontal' : 'vertical')}
             className="h-[28px] px-2.5 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-1 text-[11px] font-medium"
             title="Toggle vertical / horizontal layout"
           >

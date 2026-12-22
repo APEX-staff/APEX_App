@@ -557,7 +557,7 @@ export const SetupView: React.FC = () => {
                         },
                         {
                           group: 'Project',
-                          keys: ['project_add', 'project_edit', 'project_delete'] as PermissionFlag[],
+                          keys: ['project_add', 'project_edit', 'project_delete', 'project_map'] as PermissionFlag[],
                         },
                         {
                           group: 'User',

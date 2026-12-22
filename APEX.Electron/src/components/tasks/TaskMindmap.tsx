@@ -11,6 +11,7 @@ import {
   BackgroundVariant,
   Panel,
   ReactFlowInstance,
+  Viewport,
 } from '@xyflow/react';
 import {
   GitBranch,
@@ -42,10 +43,20 @@ interface TaskMindmapProps {
   onDuplicateTask?: (task: TaskItem) => void;
 }
 
+const persistedTaskMindmap: {
+  orientation: 'horizontal' | 'vertical';
+  viewport: Viewport | null;
+} = {
+  orientation: 'vertical',
+  viewport: null,
+};
+
 export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onDuplicateTask }) => {
   const { updateTaskStatus, deleteTask, projects, users, currentUser, appSettings, can, initData, pushToast } = useAppStore();
   const canInteract = can('interact');
-  const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('vertical');
+  const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>(
+    () => persistedTaskMindmap.orientation
+  );
   const [chatTask, setChatTask] = useState<TaskItem | null>(null);
   const [filesTask, setFilesTask] = useState<TaskItem | null>(null);
   const [completeTask, setCompleteTask] = useState<TaskItem | null>(null);
@@ -213,7 +224,11 @@ export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onD
   }, [initialNodes, initialEdges, setNodes, setEdges]);
 
   const toggleOrientation = useCallback(() => {
-    setOrientation((prev) => (prev === 'horizontal' ? 'vertical' : 'horizontal'));
+    setOrientation((prev) => {
+      const next = prev === 'horizontal' ? 'vertical' : 'horizontal';
+      persistedTaskMindmap.orientation = next;
+      return next;
+    });
   }, []);
 
   return (
@@ -230,7 +245,11 @@ export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onD
         onInit={(inst) => {
           rfInstanceRef.current = inst;
         }}
-        fitView
+        defaultViewport={persistedTaskMindmap.viewport || undefined}
+        fitView={!persistedTaskMindmap.viewport}
+        onMoveEnd={(_ev, vp) => {
+          persistedTaskMindmap.viewport = vp;
+        }}
         fitViewOptions={{ padding: 0.2 }}
         minZoom={0.2}
         maxZoom={1.8}

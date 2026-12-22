@@ -86,17 +86,52 @@ const CHART_SEEDS = [
   'NGUYEN LY', 'KHIEM NGUYEN', 'KHANH NGUYEN', 'QUAN NGUYEN',
 ];
 
+const persistedUserMindmap: {
+  zoom: number;
+  pan: { x: number; y: number };
+  pendingChanges: Record<string, PendingUserChange>;
+} = {
+  zoom: 0.85,
+  pan: { x: 0, y: 0 },
+  pendingChanges: {},
+};
+
 export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) => {
   const { can, isAdminApp, initData, pushToast } = useAppStore();
   const canEdit = can('user_edit') || isAdminApp();
 
-  const [zoom, setZoom] = useState(0.85);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoomState] = useState(() => persistedUserMindmap.zoom);
+  const [pan, setPanState] = useState(() => persistedUserMindmap.pan);
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ mx: 0, my: 0, px: 0, py: 0 });
   const lastMiddleClickRef = useRef(0);
 
-  const [pendingChanges, setPendingChanges] = useState<Record<string, PendingUserChange>>({});
+  const [pendingChanges, setPendingChangesState] = useState<Record<string, PendingUserChange>>(
+    () => persistedUserMindmap.pendingChanges
+  );
+
+  const setZoom = (updater: number | ((z: number) => number)) => {
+    setZoomState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      persistedUserMindmap.zoom = next;
+      return next;
+    });
+  };
+  const setPan = (next: { x: number; y: number }) => {
+    persistedUserMindmap.pan = next;
+    setPanState(next);
+  };
+  const setPendingChanges = (
+    updater:
+      | Record<string, PendingUserChange>
+      | ((prev: Record<string, PendingUserChange>) => Record<string, PendingUserChange>)
+  ) => {
+    setPendingChangesState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      persistedUserMindmap.pendingChanges = next;
+      return next;
+    });
+  };
   const [draggingUserId, setDraggingUserId] = useState<string | null>(null);
   const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
