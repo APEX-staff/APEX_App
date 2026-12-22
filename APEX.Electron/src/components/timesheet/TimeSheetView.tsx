@@ -709,10 +709,58 @@ export const TimeSheetView: React.FC = () => {
         userMap.set(u.id, { name: u.name, team: u.team || '-' });
       });
 
+      const usedSheetNames = new Set<string>();
+      const makeSheetName = (raw: string) => {
+        const cleaned = raw.replace(/[\\/?*[\]:]/g, '-').trim() || 'Project';
+        let base = cleaned.slice(0, 31).trim() || 'Project';
+        let candidate = base;
+        let idx = 2;
+        while (usedSheetNames.has(candidate.toLowerCase())) {
+          const suffix = `_${idx++}`;
+          candidate = `${base.slice(0, 31 - suffix.length)}${suffix}`;
+        }
+        usedSheetNames.add(candidate.toLowerCase());
+        return candidate;
+      };
+
+      const saveWorkbook = async (wb: XLSX.WorkBook, defaultFileName: string): Promise<string | null> => {
+        const picker = (window as any).showSaveFilePicker;
+        if (typeof picker === 'function') {
+          try {
+            const handle = await picker({
+              suggestedName: defaultFileName,
+              types: [
+                {
+                  description: 'Excel Workbook',
+                  accept: {
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+                  },
+                },
+              ],
+            });
+            const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            const writable = await handle.createWritable();
+            await writable.write(
+              new Blob([buf], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              })
+            );
+            await writable.close();
+            return handle.name || defaultFileName;
+          } catch (err: any) {
+            if (err?.name === 'AbortError') return null;
+            // Fallback to default browser download if picker fails
+          }
+        }
+        XLSX.writeFile(wb, defaultFileName);
+        return defaultFileName;
+      };
+
       const wb = XLSX.utils.book_new();
+      let sheetCount = 0;
 
       if (!exportByMonth) {
-        // Export by selected Week: Project => User => Time (Mon..Sun + Total)
+        // Export by selected Week: 1 sheet per Project (User => Time Mon..Sun + Total)
         const sheets = await timesheetService.fetchTimeSheets(selectedWeek, selectedYear, undefined, typesMap);
         type DayAgg = { mon: number; tue: number; wed: number; thu: number; fri: number; sat: number; sun: number; total: number };
         const projMap = new Map<string, Map<string, DayAgg>>();
@@ -732,14 +780,6 @@ export const TimeSheetView: React.FC = () => {
           uMap.set(uKey, agg);
         });
 
-        const aoa: (string | number)[][] = [
-          [`APEX TimeSheet Summary — Week ${selectedWeek} (${selectedYear})`],
-          [`Period: ${weekDates[0]?.label || ''} to ${weekDates[6]?.label || ''}`, '', `Exported: ${new Date().toLocaleString()}`],
-          [],
-          ['Project', 'User', 'Team', ...weekDates.map((d) => d.label), 'Total (h)'],
-        ];
-
-        const grand: DayAgg = { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 0, sun: 0, total: 0 };
         const sortedProjects = Array.from(projMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
 
         sortedProjects.forEach(([pName, uMap]) => {
@@ -752,59 +792,54 @@ export const TimeSheetView: React.FC = () => {
               const [uName, uTeam] = uKey.includes('|||') ? uKey.split('|||') : [uKey, '-'];
               dayKeys.forEach((dk) => {
                 pSum[dk] += agg[dk];
-                grand[dk] += agg[dk];
               });
               pSum.total += agg.total;
-              grand.total += agg.total;
               userRows.push([
-                '',
                 uName,
                 uTeam,
                 ...dayKeys.map((dk) => (agg[dk] > 0 ? round2(agg[dk]) : '')),
                 round2(agg.total),
               ]);
             });
-          if (pSum.total > 0) {
-            aoa.push([
-              pName,
-              '(Project Total)',
-              '',
-              ...dayKeys.map((dk) => (pSum[dk] > 0 ? round2(pSum[dk]) : '')),
-              round2(pSum.total),
-            ]);
-            userRows.forEach((r) => aoa.push(r));
-          }
+
+          if (pSum.total <= 0) return;
+          const aoa: (string | number)[][] = [
+            [`${pName} — Week ${selectedWeek} (${selectedYear})`],
+            [`Period: ${weekDates[0]?.label || ''} to ${weekDates[6]?.label || ''}`, '', `Exported: ${new Date().toLocaleString()}`],
+            [],
+            ['User', 'Team', ...weekDates.map((d) => d.label), 'Total (h)'],
+            ...userRows,
+            [],
+            ['PROJECT TOTAL', '', ...dayKeys.map((dk) => (pSum[dk] > 0 ? round2(pSum[dk]) : 0)), round2(pSum.total)],
+          ];
+
+          const ws = XLSX.utils.aoa_to_sheet(aoa);
+          ws['!cols'] = [
+            { wch: 26 },
+            { wch: 16 },
+            { wch: 11 },
+            { wch: 11 },
+            { wch: 11 },
+            { wch: 11 },
+            { wch: 11 },
+            { wch: 11 },
+            { wch: 11 },
+            { wch: 12 },
+          ];
+          XLSX.utils.book_append_sheet(wb, ws, makeSheetName(pName));
+          sheetCount++;
         });
 
-        aoa.push([]);
-        aoa.push([
-          'GRAND TOTAL',
-          '',
-          '',
-          ...dayKeys.map((dk) => round2(grand[dk])),
-          round2(grand.total),
-        ]);
+        if (sheetCount === 0) {
+          const ws = XLSX.utils.aoa_to_sheet([[`No TimeSheet data for Week ${selectedWeek} (${selectedYear})`]]);
+          XLSX.utils.book_append_sheet(wb, ws, 'No Data');
+        }
 
-        const ws = XLSX.utils.aoa_to_sheet(aoa);
-        ws['!cols'] = [
-          { wch: 36 },
-          { wch: 24 },
-          { wch: 16 },
-          { wch: 11 },
-          { wch: 11 },
-          { wch: 11 },
-          { wch: 11 },
-          { wch: 11 },
-          { wch: 11 },
-          { wch: 11 },
-          { wch: 12 },
-        ];
-        XLSX.utils.book_append_sheet(wb, ws, `Week ${selectedWeek}`);
-        const fileName = `APEX_TimeSheet_W${String(selectedWeek).padStart(2, '0')}_${selectedYear}.xlsx`;
-        XLSX.writeFile(wb, fileName);
-        pushToast('Excel Exported', `Saved ${fileName}`, 'success');
+        const defaultName = `APEX_TimeSheet_W${String(selectedWeek).padStart(2, '0')}_${selectedYear}.xlsx`;
+        const saved = await saveWorkbook(wb, defaultName);
+        if (saved) pushToast('Excel Exported', `Saved ${saved} (${sheetCount} project tab${sheetCount === 1 ? '' : 's'})`, 'success');
       } else {
-        // Export by current Month (auto current month/year at export time): Project => User => Time
+        // Export by current Month (auto current month/year at export time): 1 sheet per Project
         const now = new Date();
         const targetYear = now.getFullYear();
         const targetMonth = now.getMonth(); // 0..11
@@ -829,12 +864,10 @@ export const TimeSheetView: React.FC = () => {
           })
         );
 
-        // Map: Project -> User -> { byWeek: Record<wKey, number>, total: number }
         type MonthAgg = { byWeek: Record<string, number>; total: number };
         const projMap = new Map<string, Map<string, MonthAgg>>();
 
         weekResults.forEach(({ wKey, monday, rows }) => {
-          // Determine which day indices (0..6) fall inside (targetYear, targetMonth)
           const validDayIdx = dayKeys.map((_, i) => {
             const d = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + i));
             return d.getUTCFullYear() === targetYear && d.getUTCMonth() === targetMonth;
@@ -860,15 +893,6 @@ export const TimeSheetView: React.FC = () => {
         });
 
         const monthLabel = `${String(targetMonth + 1).padStart(2, '0')}/${targetYear}`;
-        const aoa: (string | number)[][] = [
-          [`APEX TimeSheet Summary — Month ${monthLabel}`],
-          [`Exported: ${now.toLocaleString()}`],
-          [],
-          ['Project', 'User', 'Team', ...weekLabels, 'Total (h)'],
-        ];
-
-        const grandByWeek: Record<string, number> = {};
-        let grandTotal = 0;
         const sortedProjects = Array.from(projMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
 
         sortedProjects.forEach(([pName, uMap]) => {
@@ -884,12 +908,9 @@ export const TimeSheetView: React.FC = () => {
               weekKeys.forEach((wk) => {
                 const v = agg.byWeek[wk] || 0;
                 pByWeek[wk] = (pByWeek[wk] || 0) + v;
-                grandByWeek[wk] = (grandByWeek[wk] || 0) + v;
               });
               pTotal += agg.total;
-              grandTotal += agg.total;
               userRows.push([
-                '',
                 uName,
                 uTeam,
                 ...weekKeys.map((wk) => ((agg.byWeek[wk] || 0) > 0 ? round2(agg.byWeek[wk]) : '')),
@@ -897,39 +918,36 @@ export const TimeSheetView: React.FC = () => {
               ]);
             });
 
-          if (pTotal > 0) {
-            aoa.push([
-              pName,
-              '(Project Total)',
-              '',
-              ...weekKeys.map((wk) => ((pByWeek[wk] || 0) > 0 ? round2(pByWeek[wk]) : '')),
-              round2(pTotal),
-            ]);
-            userRows.forEach((r) => aoa.push(r));
-          }
+          if (pTotal <= 0) return;
+          const aoa: (string | number)[][] = [
+            [`${pName} — Month ${monthLabel}`],
+            [`Exported: ${now.toLocaleString()}`],
+            [],
+            ['User', 'Team', ...weekLabels, 'Total (h)'],
+            ...userRows,
+            [],
+            ['PROJECT TOTAL', '', ...weekKeys.map((wk) => round2(pByWeek[wk] || 0)), round2(pTotal)],
+          ];
+
+          const ws = XLSX.utils.aoa_to_sheet(aoa);
+          ws['!cols'] = [
+            { wch: 26 },
+            { wch: 16 },
+            ...weekKeys.map(() => ({ wch: 11 })),
+            { wch: 12 },
+          ];
+          XLSX.utils.book_append_sheet(wb, ws, makeSheetName(pName));
+          sheetCount++;
         });
 
-        aoa.push([]);
-        aoa.push([
-          'GRAND TOTAL',
-          '',
-          '',
-          ...weekKeys.map((wk) => round2(grandByWeek[wk] || 0)),
-          round2(grandTotal),
-        ]);
+        if (sheetCount === 0) {
+          const ws = XLSX.utils.aoa_to_sheet([[`No TimeSheet data for Month ${monthLabel}`]]);
+          XLSX.utils.book_append_sheet(wb, ws, 'No Data');
+        }
 
-        const ws = XLSX.utils.aoa_to_sheet(aoa);
-        ws['!cols'] = [
-          { wch: 36 },
-          { wch: 24 },
-          { wch: 16 },
-          ...weekKeys.map(() => ({ wch: 11 })),
-          { wch: 12 },
-        ];
-        XLSX.utils.book_append_sheet(wb, ws, `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`);
-        const fileName = `APEX_TimeSheet_${targetYear}_${String(targetMonth + 1).padStart(2, '0')}.xlsx`;
-        XLSX.writeFile(wb, fileName);
-        pushToast('Excel Exported', `Saved ${fileName}`, 'success');
+        const defaultName = `APEX_TimeSheet_${targetYear}_${String(targetMonth + 1).padStart(2, '0')}.xlsx`;
+        const saved = await saveWorkbook(wb, defaultName);
+        if (saved) pushToast('Excel Exported', `Saved ${saved} (${sheetCount} project tab${sheetCount === 1 ? '' : 's'})`, 'success');
       }
     } catch (err) {
       console.error('Export TimeSheet Excel failed:', err);

@@ -681,7 +681,31 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
                     </div>
 
                     {/* Hover Actions */}
-                    <div className="opacity-0 group-hover:opacity-100 flex items-center space-x-0.5 transition-opacity shrink-0">
+                    <div className={`${(m.likedBy?.length || 0) > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} flex items-center space-x-0.5 transition-opacity shrink-0`}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextLiked = await messageService.toggleLikeLine(m.id, m.likedBy || [], currentUser.id);
+                          setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, likedBy: nextLiked } : x)));
+                        }}
+                        className={`p-1 rounded hover:bg-[var(--apex-control-hover-bg)] flex items-center space-x-0.5 ${
+                          (m.likedBy || []).includes(currentUser.id)
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-[#9A9A9A] hover:text-[var(--apex-base-fg)]'
+                        }`}
+                        title={
+                          (m.likedBy?.length || 0) > 0
+                            ? `Liked by: ${(m.likedBy || [])
+                                .map((uid) => users.find((u) => u.id === uid)?.name || 'User')
+                                .join(', ')}`
+                            : 'Like'
+                        }
+                      >
+                        <ThumbsUp size={12} />
+                        {(m.likedBy?.length || 0) > 0 && (
+                          <span className="text-[10px] font-semibold">{m.likedBy?.length}</span>
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {

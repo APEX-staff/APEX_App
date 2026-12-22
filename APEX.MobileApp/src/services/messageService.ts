@@ -9,6 +9,7 @@ export interface ChatMessage {
   kind: string;
   body: string;
   isPinned: boolean;
+  likedBy?: string[];
   replyToId?: string | null;
   editedAt?: string | null;
   createdAt: string;
@@ -116,11 +117,21 @@ export const messageService = {
 
   async fetchMessages(roomId: string): Promise<ChatMessage[]> {
     const supabase = getSupabase();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('APEX_Message_Line')
-      .select('id, room_id, user_id, kind, body, created_at, is_pinned, reply_to_id, edited_at')
+      .select('id, room_id, user_id, kind, body, created_at, is_pinned, reply_to_id, edited_at, liked_by')
       .eq('room_id', roomId)
       .order('created_at', { ascending: true });
+
+    if (error && /liked_by/i.test(error.message || '')) {
+      const retry = await supabase
+        .from('APEX_Message_Line')
+        .select('id, room_id, user_id, kind, body, created_at, is_pinned, reply_to_id, edited_at')
+        .eq('room_id', roomId)
+        .order('created_at', { ascending: true });
+      data = retry.data as any;
+      error = retry.error;
+    }
 
     if (error) throw error;
 
@@ -132,10 +143,26 @@ export const messageService = {
       kind: row.kind || 'text',
       body: row.body || '',
       isPinned: Boolean(row.is_pinned),
+      likedBy: Array.isArray(row.liked_by) ? row.liked_by : [],
       replyToId: row.reply_to_id || null,
       editedAt: row.edited_at || null,
       createdAt: row.created_at,
     }));
+  },
+
+  async toggleLikeLine(lineId: string, currentLikedBy: string[], userId: string): Promise<string[]> {
+    const exists = currentLikedBy.includes(userId);
+    const next = exists ? currentLikedBy.filter((id) => id !== userId) : [...currentLikedBy, userId];
+    try {
+      const supabase = getSupabase();
+      await supabase
+        .from('APEX_Message_Line')
+        .update({ liked_by: next })
+        .eq('id', lineId);
+    } catch {
+      // ignore if liked_by column not yet migrated
+    }
+    return next;
   },
 
   async sendMessage(

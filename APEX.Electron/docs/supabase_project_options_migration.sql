@@ -66,3 +66,7 @@ BEGIN
       WITH CHECK (true);
   END IF;
 END $$;
+
+-- 6. Add liked_by array column to APEX_Message_Line for Chat & Message Like button
+ALTER TABLE public."APEX_Message_Line"
+  ADD COLUMN IF NOT EXISTS liked_by text[] NOT NULL DEFAULT '{}';

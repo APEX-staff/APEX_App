@@ -13,7 +13,7 @@ import {
 import { sendDesktopAlert } from '@/services/desktopAlert';
 import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/utils/permissionUtils';
 import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
-import { calcNetWorkHours, calcTaskPerformance, overtimeHours } from '@/utils/dateUtils';
+import { calcNetWorkHours, calcTaskPerformance, getIsoWeekInfo, overtimeHours } from '@/utils/dateUtils';
 import { leaveService } from '@/services/leaveService';
 import { invalidateLeaveViewCache } from '@/components/leave/LeaveView';
 import { invalidateTimeSheetViewCache } from '@/components/timesheet/TimeSheetView';
@@ -559,7 +559,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setIsAssignedToMe: (toMe) => set({ isAssignedToMe: toMe }),
   filterToday: false,
   setFilterToday: (today) => set({ filterToday: today }),
-  filterWeek: '',
+  filterWeek: String(getIsoWeekInfo(new Date()).week),
   setFilterWeek: (week) => set({ filterWeek: week }),
   filterMonth: String(new Date().getMonth() + 1),
   setFilterMonth: (month) => set({ filterMonth: month }),

@@ -13,6 +13,10 @@ import {
   ListTodo,
   CheckCheck,
   Eye,
+  Plus,
+  CalendarPlus,
+  Check,
+  Paperclip,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -30,7 +34,10 @@ import {
 import { isEngineerTeam } from '@/utils/permissionUtils';
 import { isTaskToday } from '@/utils/taskFilterUtils';
 import { setupService } from '@/services/setupService';
+import { leaveService } from '@/services/leaveService';
+import { notifyService } from '@/services/notifyService';
 import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
+import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
 import {
   ApexDotsLoader,
   ApexProgressRing,
@@ -71,6 +78,8 @@ export const QuickReviewView: React.FC = () => {
     tasks,
     projects,
     users,
+    roles,
+    userRoles,
     appSettings,
     currentUser,
     notifications,
@@ -101,6 +110,21 @@ export const QuickReviewView: React.FC = () => {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+  const [pendingCardFiles, setPendingCardFiles] = useState<Record<string, File[]>>({});
+  const [busyTaskIds, setBusyTaskIds] = useState<Record<string, boolean>>({});
+
+  // Quick New Task & Quick New Leave modals
+  const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
+  const [isNewLeaveOpen, setIsNewLeaveOpen] = useState(false);
+  const [qLeaveType, setQLeaveType] = useState('annual');
+  const [qLeaveDate, setQLeaveDate] = useState(() => {
+    const n = new Date();
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+  });
+  const [qLeavePeriod, setQLeavePeriod] = useState<'full' | 'morning' | 'afternoon'>('full');
+  const [qLeaveApprover, setQLeaveApprover] = useState('');
+  const [qLeaveReason, setQLeaveReason] = useState('');
+  const [isSavingLeave, setIsSavingLeave] = useState(false);
 
   // Task interaction drawers/dialogs (matching TaskGrid)
   const [chatTask, setChatTask] = useState<TaskItem | null>(null);
@@ -145,17 +169,28 @@ export const QuickReviewView: React.FC = () => {
     refreshNotifications();
   };
 
-  const handleCardFileDrop = async (e: React.DragEvent, task: TaskItem) => {
+  const handleCardFileDrop = (e: React.DragEvent, task: TaskItem) => {
     e.preventDefault();
     e.stopPropagation();
     setDragOverTaskId(null);
     const dropped = Array.from(e.dataTransfer?.files || []);
     if (dropped.length === 0 || !canInteract || task.isDeleted || task.status === 0) return;
+    // Stage files as pending task action instead of uploading immediately
+    setPendingCardFiles((prev) => ({
+      ...prev,
+      [task.id]: [...(prev[task.id] || []), ...dropped],
+    }));
+  };
+
+  const handleConfirmPendingCardFiles = async (task: TaskItem) => {
+    const files = pendingCardFiles[task.id] || [];
+    if (files.length === 0 || busyTaskIds[task.id]) return;
+    setBusyTaskIds((prev) => ({ ...prev, [task.id]: true }));
     try {
       const teams = await setupService.fetchTeams().catch(() => []);
       const res = await uploadTaskFilesWithWorkflow({
         task,
-        files: dropped,
+        files,
         currentUser,
         projects,
         users,
@@ -164,11 +199,77 @@ export const QuickReviewView: React.FC = () => {
         nasEnabled: appSettings.nas,
         updateTaskStatus,
       });
+      setPendingCardFiles((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
       pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
-      await initData();
     } catch (err) {
-      console.error('Drop file upload failed:', err);
-      pushToast('Upload Failed', 'Could not upload dropped file(s).', 'error');
+      console.error('Staged file upload failed:', err);
+      pushToast('Upload Failed', 'Could not upload file(s).', 'error');
+    } finally {
+      setBusyTaskIds((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
+    }
+  };
+
+  const approverOptions = useMemo(() => {
+    const active = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete' && u.id !== currentUser.id);
+    const approveRoleIds = new Set(roles.filter((r) => r.can_approve).map((r) => r.id));
+    const approveUserIds = new Set(userRoles.filter((ur) => approveRoleIds.has(ur.role_id)).map((ur) => ur.user_id));
+    if (currentUser.managerId) approveUserIds.add(currentUser.managerId);
+    const filtered = active.filter((u) => approveUserIds.has(u.id));
+    return filtered.length > 0 ? filtered : active;
+  }, [users, roles, userRoles, currentUser]);
+
+  const openQuickNewLeave = () => {
+    const n = new Date();
+    setQLeaveType('annual');
+    setQLeaveDate(`${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`);
+    setQLeavePeriod('full');
+    setQLeaveApprover(currentUser.managerId || approverOptions[0]?.id || '');
+    setQLeaveReason('');
+    setIsNewLeaveOpen(true);
+  };
+
+  const handleSaveQuickLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!qLeaveDate || !qLeaveApprover || !qLeaveReason.trim() || isSavingLeave) return;
+    setIsSavingLeave(true);
+    try {
+      const startTime = qLeavePeriod === 'afternoon' ? '13:30' : '08:30';
+      const endTime = qLeavePeriod === 'morning' ? '12:30' : '17:30';
+      const startAt = new Date(`${qLeaveDate}T${startTime}:00`).toISOString();
+      const endAt = new Date(`${qLeaveDate}T${endTime}:00`).toISOString();
+      await leaveService.createLeave({
+        userId: currentUser.id,
+        approverId: qLeaveApprover,
+        ccIds: [],
+        type: qLeaveType,
+        reason: qLeaveReason.trim(),
+        status: 'pending',
+        spans: [{ startAt, endAt }],
+      });
+      await notifyService
+        .insertNotify({
+          send_to_id: qLeaveApprover,
+          create_by_id: currentUser.id,
+          kind: 'leave',
+          title: 'Leave Request',
+          body: `${currentUser.name} requested ${qLeaveType} leave on ${qLeaveDate} (${qLeaveReason.trim()})`,
+        })
+        .catch(() => {});
+      setIsNewLeaveOpen(false);
+      pushToast('Leave Sent', 'Leave request submitted for approval.', 'success');
+    } catch (err) {
+      console.error('Quick leave save failed:', err);
+      pushToast('Error', 'Could not submit leave request.', 'error');
+    } finally {
+      setIsSavingLeave(false);
     }
   };
 
@@ -355,6 +456,30 @@ export const QuickReviewView: React.FC = () => {
           <RefreshCw size={12} className={isLoadingData ? 'animate-spin' : ''} />
         </button>
       </div>
+
+      {/* Quick Create Actions: New Task & New Leave */}
+      {canInteract && (
+        <div className="px-2 py-1.5 grid grid-cols-2 gap-1.5 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsNewTaskOpen(true)}
+            className="h-7 rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] flex items-center justify-center space-x-1 text-[11px] font-medium transition-colors"
+            title="Tạo Task mới"
+          >
+            <Plus size={13} />
+            <span>New Task</span>
+          </button>
+          <button
+            type="button"
+            onClick={openQuickNewLeave}
+            className="h-7 rounded-[4px] border border-[var(--apex-base-border)] hover:bg-[var(--apex-control-hover-bg)] flex items-center justify-center space-x-1 text-[11px] font-medium transition-colors"
+            title="Tạo đơn nghỉ phép mới"
+          >
+            <CalendarPlus size={13} />
+            <span>New Leave</span>
+          </button>
+        </div>
+      )}
 
       {/* Tasks / Notify Switcher */}
       <div className="grid grid-cols-2 border-b border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0">
@@ -548,6 +673,9 @@ export const QuickReviewView: React.FC = () => {
                               ? '#F59E0B'
                               : '#EF4444';
 
+                          const stagedFiles = pendingCardFiles[task.id] || [];
+                          const isCardBusy = Boolean(busyTaskIds[task.id]);
+
                           return (
                             <div
                               key={task.id}
@@ -563,12 +691,17 @@ export const QuickReviewView: React.FC = () => {
                                 }
                               }}
                               onDrop={(e) => handleCardFileDrop(e, task)}
-                              className={`w-full min-h-[96px] bg-white dark:bg-[#2A2A2A] rounded-[4px] border p-3 transition-colors ${
+                              className={`relative w-full min-h-[96px] bg-white dark:bg-[#2A2A2A] rounded-[4px] border p-3 transition-colors ${
                                 dragOverTaskId === task.id
                                   ? 'border-[var(--apex-theme-action-bg)] ring-2 ring-[var(--apex-theme-action-bg)]/30'
                                   : 'border-[#E5E5E5] dark:border-[#4E4E4E] hover:border-[#A8A8A8] dark:hover:border-[#6E6E6E]'
                               }`}
                             >
+                              {isCardBusy && (
+                                <div className="absolute inset-0 z-20 rounded-[4px] bg-white/70 dark:bg-[#2A2A2A]/75 backdrop-blur-[2px] flex items-center justify-center">
+                                  <ApexDotsLoader dotSize={8} />
+                                </div>
+                              )}
                               <div className="flex items-center justify-between mb-2">
                                 <div
                                   className="flex items-center space-x-2 truncate cursor-pointer"
@@ -647,6 +780,65 @@ export const QuickReviewView: React.FC = () => {
                                   </button>
                                 </div>
                               </div>
+
+                              {stagedFiles.length > 0 && (
+                                <div className="mb-2 p-2 rounded-[4px] bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-1.5">
+                                  <div className="flex items-center justify-between text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                                    <span className="flex items-center space-x-1">
+                                      <Paperclip size={11} />
+                                      <span>Pending files ({stagedFiles.length})</span>
+                                    </span>
+                                    <div className="flex items-center space-x-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleConfirmPendingCardFiles(task)}
+                                        disabled={isCardBusy}
+                                        className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white flex items-center space-x-0.5 text-[10px]"
+                                        title="Confirm & upload files"
+                                      >
+                                        <Check size={11} />
+                                        <span>Check</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPendingCardFiles((prev) => {
+                                            const next = { ...prev };
+                                            delete next[task.id];
+                                            return next;
+                                          })
+                                        }
+                                        className="p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/40 text-red-600"
+                                        title="Cancel pending files"
+                                      >
+                                        <X size={11} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="space-y-0.5 max-h-[72px] overflow-y-auto">
+                                    {stagedFiles.map((f, idx) => (
+                                      <div
+                                        key={`${f.name}-${idx}`}
+                                        className="flex items-center justify-between text-[10px] text-gray-700 dark:text-gray-200"
+                                      >
+                                        <span className="truncate pr-1">{f.name}</span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPendingCardFiles((prev) => ({
+                                              ...prev,
+                                              [task.id]: (prev[task.id] || []).filter((_, i) => i !== idx),
+                                            }))
+                                          }
+                                          className="text-gray-400 hover:text-red-500 shrink-0"
+                                        >
+                                          <X size={10} />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
 
                               <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
                                 <TaskActionButtons
@@ -728,12 +920,115 @@ export const QuickReviewView: React.FC = () => {
         </div>
       )}
 
-      {(isLoadingData || isTabLoading) && (
+      {(isLoadingData || isTabLoading) && tasks.length === 0 && (
         <div
           aria-label="Loading quick review"
           className="absolute inset-0 z-30 flex items-center justify-center bg-[var(--apex-base-bg)]/45 backdrop-blur-md"
         >
           <ApexDotsLoader dotSize={11} />
+        </div>
+      )}
+
+      {/* Quick New Task Dialog */}
+      <NewTaskDialog
+        isOpen={isNewTaskOpen}
+        onClose={() => setIsNewTaskOpen(false)}
+      />
+
+      {/* Quick New Leave Modal */}
+      {isNewLeaveOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-2">
+          <div className="w-full max-w-[280px] bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] p-3 relative shadow-xl">
+            <button
+              type="button"
+              onClick={() => setIsNewLeaveOpen(false)}
+              className="absolute top-2.5 right-2.5 text-gray-500 hover:text-black dark:hover:text-white"
+            >
+              <X size={15} />
+            </button>
+            <h3 className="text-[13px] font-semibold mb-2.5">New Leave</h3>
+            <form onSubmit={handleSaveQuickLeave} className="space-y-2 text-[11px]">
+              <div>
+                <label className="block text-[10px] text-gray-500 mb-0.5">Type</label>
+                <select
+                  value={qLeaveType}
+                  onChange={(e) => setQLeaveType(e.target.value)}
+                  className="w-full h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                >
+                  <option value="annual">Annual Leave</option>
+                  <option value="sick">Sick Leave</option>
+                  <option value="unpaid">Unpaid Leave</option>
+                  <option value="personal">Personal Leave</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="block text-[10px] text-gray-500 mb-0.5">Date</label>
+                  <input
+                    type="date"
+                    value={qLeaveDate}
+                    onChange={(e) => setQLeaveDate(e.target.value)}
+                    required
+                    className="w-full h-[28px] px-1.5 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-gray-500 mb-0.5">Period</label>
+                  <select
+                    value={qLeavePeriod}
+                    onChange={(e) => setQLeavePeriod(e.target.value as 'full' | 'morning' | 'afternoon')}
+                    className="w-full h-[28px] px-1.5 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                  >
+                    <option value="full">Full Day</option>
+                    <option value="morning">Morning</option>
+                    <option value="afternoon">Afternoon</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] text-gray-500 mb-0.5">Approver</label>
+                <select
+                  value={qLeaveApprover}
+                  onChange={(e) => setQLeaveApprover(e.target.value)}
+                  required
+                  className="w-full h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                >
+                  {approverOptions.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-gray-500 mb-0.5">Reason</label>
+                <input
+                  type="text"
+                  value={qLeaveReason}
+                  onChange={(e) => setQLeaveReason(e.target.value)}
+                  placeholder="Enter reason..."
+                  required
+                  className="w-full h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                />
+              </div>
+              <div className="flex justify-end space-x-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsNewLeaveOpen(false)}
+                  className="px-2.5 h-[26px] rounded-[4px] border border-gray-300 dark:border-[#6A6A6A]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingLeave || !qLeaveReason.trim() || !qLeaveApprover}
+                  className="px-3 h-[26px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] font-medium disabled:opacity-40"
+                >
+                  {isSavingLeave ? 'Sending...' : 'Send'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

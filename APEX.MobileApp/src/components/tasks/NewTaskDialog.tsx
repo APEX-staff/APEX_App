@@ -93,7 +93,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [dayCount, setDayCount] = useState('');
+  const [dayCount, setDayCount] = useState('1');
   const [countWeekend, setCountWeekend] = useState(false);
   const [hourStart, setHourStart] = useState('');
   const [minuteStart, setMinuteStart] = useState('');
@@ -171,7 +171,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
         setDayCount(String(Math.max(1, Math.round((hrs / 8) * 10) / 10)));
       } else {
         setHoursInput(src.hoursPlanned ? String(src.hoursPlanned) : '');
-        setDayCount('');
+        setDayCount('1');
       }
     } else {
       const now = new Date();
@@ -204,7 +204,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setArea('');
       setStartDate('');
       setEndDate('');
-      setDayCount('');
+      setDayCount('1');
       setHourStart('');
       setMinuteStart('');
       setHourEnd('');
@@ -562,14 +562,20 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     return [zoneBuilding.trim(), level.trim()].filter(Boolean).join(' - ');
   }, [isModeling, name, zoneBuilding, level]);
 
+  const parsedDayCount = useMemo(() => {
+    const n = parseFloat(dayCount);
+    return !isNaN(n) && n > 0 ? n : 0;
+  }, [dayCount]);
+
   const canSave = useMemo(() => {
     if (isSaving || !selectedProject) return false;
     if (!finalTaskTitle) return false;
+    if (parsedDayCount <= 0) return false;
     if (computedHours <= 0) return false;
     if (!isModeling && !parsedEta) return false;
     if (selectedOption?.status === 'deactivate') return false;
     return true;
-  }, [isSaving, selectedProject, finalTaskTitle, computedHours, isModeling, parsedEta, selectedOption?.status]);
+  }, [isSaving, selectedProject, finalTaskTitle, parsedDayCount, computedHours, isModeling, parsedEta, selectedOption?.status]);
 
   if (!isOpen) return null;
 
@@ -1106,14 +1112,16 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                 </div>
                 <div className="relative min-w-0">
                   <span className="absolute -top-2 left-2 px-1 bg-white dark:bg-[#2A2A2A] text-[9px] text-gray-500 font-medium z-10">
-                    Day
+                    Day *
                   </span>
                   <input
                     type="text"
                     value={dayCount}
                     onChange={(e) => handleDayCountChange(e.target.value)}
-                    placeholder="-"
-                    className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none focus:border-gray-600"
+                    placeholder="1"
+                    className={`w-full min-w-0 h-[30px] px-1 text-center border rounded-[4px] text-[11px] dark:bg-[#2A2A2A] focus:outline-none focus:border-gray-600 ${
+                      parsedDayCount <= 0 ? 'border-amber-400 dark:border-amber-500' : 'border-gray-300 dark:border-[#6A6A6A]'
+                    }`}
                   />
                 </div>
                 <div className="relative min-w-0">

@@ -25,6 +25,10 @@ export const ProjectView: React.FC = () => {
     users,
     projects,
     tasks,
+    currentUser,
+    roles,
+    userRoles,
+    selectedRoleOverride,
     addProject,
     updateProject,
     updateProjectOption,
@@ -35,11 +39,22 @@ export const ProjectView: React.FC = () => {
     initData,
     isLoadingData,
     can,
+    isAdminApp,
     pushToast,
   } = useAppStore();
 
   const canSeeDeleted = can('see_deleted');
   const canPurge = can('can_purge');
+  const canArchiveRestore = useMemo(() => {
+    if (isAdminApp() || can('can_setup')) return true;
+    if (selectedRoleOverride) {
+      const ov = roles.find((r) => r.id === selectedRoleOverride);
+      return !!ov && /^admin(_app)?$/i.test(ov.name);
+    }
+    const assignedRoleIds = userRoles.filter((ur) => ur.user_id === currentUser.id).map((ur) => ur.role_id);
+    const hasAdminRole = roles.some((r) => assignedRoleIds.includes(r.id) && /^admin(_app)?$/i.test(r.name));
+    return hasAdminRole || /^admin(_app)?$/i.test(currentUser.role || '');
+  }, [isAdminApp, can, selectedRoleOverride, roles, userRoles, currentUser.id, currentUser.role]);
 
   const [isGridView, setIsGridView] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -124,18 +139,8 @@ export const ProjectView: React.FC = () => {
         .reduce((acc, t) => acc + (Number(t.hoursPlanned) || 0), 0) * 100
     ) / 100;
 
-  const toggleExpandProject = async (projId: string) => {
-    const next = !expandedProjectIds[projId];
-    setExpandedProjectIds((prev) => ({ ...prev, [projId]: next }));
-    const proj = projects.find((p) => p.id === projId);
-    if (next && (!proj?.options || proj.options.length < 2)) {
-      try {
-        await projectService.ensureProjectOptions(projId);
-        await initData();
-      } catch {
-        // ignore if SQL migration not yet run
-      }
-    }
+  const toggleExpandProject = (projId: string) => {
+    setExpandedProjectIds((prev) => ({ ...prev, [projId]: !prev[projId] }));
   };
 
   const openEditOption = (projectId: string, projectKey: string, option: ProjectOption) => {
@@ -149,8 +154,18 @@ export const ProjectView: React.FC = () => {
     if (!editingOptionCtx || isSavingOption) return;
     setIsSavingOption(true);
     try {
+      let targetOptionId = editingOptionCtx.option.id;
+      if (!targetOptionId) {
+        const ensured = await projectService.ensureProjectOptions(editingOptionCtx.projectId);
+        const found = ensured.find((o) => o.optionType === editingOptionCtx.option.optionType);
+        if (!found) {
+          pushToast('Migration Required', 'Table APEX_Project_Option is not yet created in Supabase.', 'error');
+          return;
+        }
+        targetOptionId = found.id;
+      }
       const parsedBudget = parseFloat(optBudget);
-      await updateProjectOption(editingOptionCtx.projectId, editingOptionCtx.option.id, {
+      await updateProjectOption(editingOptionCtx.projectId, targetOptionId, {
         status: optStatus,
         budgetHours:
           editingOptionCtx.option.optionType === 'new_design'
@@ -332,19 +347,21 @@ export const ProjectView: React.FC = () => {
             <Search size={14} className="absolute left-2 top-2 text-gray-500 pointer-events-none" />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowArchived((v) => !v)}
-            className={`h-[30px] px-3 rounded-[4px] border text-[12px] font-medium flex items-center space-x-1.5 transition-colors ${
-              showArchived
-                ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border-[var(--apex-theme-action-border)]'
-                : 'bg-white dark:bg-[#2A2A2A] border-[#D4D4D4] dark:border-[#6A6A6A] hover:bg-gray-100 dark:hover:bg-[#3A3A3A]'
-            }`}
-            title="View Archived Projects"
-          >
-            <Archive size={13} />
-            <span>Archive ({archivedCount})</span>
-          </button>
+          {canArchiveRestore && (
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className={`h-[30px] px-3 rounded-[4px] border text-[12px] font-medium flex items-center space-x-1.5 transition-colors ${
+                showArchived
+                  ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border-[var(--apex-theme-action-border)]'
+                  : 'bg-white dark:bg-[#2A2A2A] border-[#D4D4D4] dark:border-[#6A6A6A] hover:bg-gray-100 dark:hover:bg-[#3A3A3A]'
+              }`}
+              title="View Archived Projects"
+            >
+              <Archive size={13} />
+              <span>Archive ({archivedCount})</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center space-x-2.5">
@@ -375,86 +392,214 @@ export const ProjectView: React.FC = () => {
                   {yr} [ {list.length} ]
                 </div>
                 <div className="space-y-3 overflow-y-auto pr-1">
-                  {list.map((p) => (
-                    <div
-                      key={p.id}
-                      className="w-[370px] min-h-[96px] bg-white dark:bg-[#2A2A2A] border border-[#E5E5E5] dark:border-[#4E4E4E] rounded-[4px] p-3 pr-4 flex items-center justify-between relative"
-                    >
-                      <div className="flex items-center space-x-3.5 min-w-0">
-                        <ApexAvatar
-                          src={p.image}
-                          name={p.name}
-                          initials={(p.key || p.name).slice(0, 2)}
-                          color={p.color || '#16A34A'}
-                          size={64}
-                        />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[14px] leading-tight truncate">{p.key ? `${p.key} - ${p.name}` : p.name}</div>
-                          <div className="text-[11px] text-[#9A9A9A] mt-0.5 truncate">
-                            {p.revitVersion || p.year || '-'} · {p.createdAt ? p.createdAt.slice(0, 10) : '-'}
+                  {list.map((p) => {
+                    const pStatus = p.status || 'active';
+                    const newDesignOpt: ProjectOption = p.options?.find((o) => o.optionType === 'new_design') || {
+                      id: '',
+                      projectId: p.id,
+                      optionType: 'new_design',
+                      status: 'active',
+                      budgetHours: 0,
+                      remainingHours: 0,
+                    };
+                    const variationOpt: ProjectOption = p.options?.find((o) => o.optionType === 'variation') || {
+                      id: '',
+                      projectId: p.id,
+                      optionType: 'variation',
+                      status: 'active',
+                      budgetHours: 0,
+                      remainingHours: 0,
+                    };
+                    const ndBudget = newDesignOpt.budgetHours ?? 0;
+                    const ndUsed = newDesignOpt.id ? getOptionDirectPlannedSum(newDesignOpt.id) : 0;
+                    const ndRemaining = Math.round((ndBudget - ndUsed) * 100) / 100;
+                    const varBudget = variationOpt.id ? getOptionDirectPlannedSum(variationOpt.id) : 0;
+                    const isDeleted = (p.layout || '').toLowerCase() === 'delete';
+                    const showMenu = isDeleted ? canPurge : can('project_edit') || can('project_delete') || canArchiveRestore;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className="w-[370px] bg-white dark:bg-[#2A2A2A] border border-[#E5E5E5] dark:border-[#4E4E4E] rounded-[4px] p-3 relative space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-3.5 min-w-0">
+                            <ApexAvatar
+                              src={p.image}
+                              name={p.name}
+                              initials={(p.key || p.name).slice(0, 2)}
+                              color={p.color || '#16A34A'}
+                              size={56}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center space-x-1.5">
+                                <span className="font-semibold text-[13px] leading-tight truncate">
+                                  {p.key ? `${p.key} - ${p.name}` : p.name}
+                                </span>
+                                <span
+                                  className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${
+                                    pStatus === 'active'
+                                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : pStatus === 'archive'
+                                      ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                      : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                                  }`}
+                                >
+                                  {pStatus === 'active' ? 'Active' : pStatus === 'archive' ? 'Archive' : 'Deactivate'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#9A9A9A] mt-0.5 truncate">
+                                {p.revitVersion || p.year || '-'} · {p.createdAt ? p.createdAt.slice(0, 10) : '-'}
+                              </div>
+                              <div className="text-[11px] text-[#9A9A9A] mt-0.5">
+                                {p.key} {p.number ? `· #${p.number}` : ''} · {p.memberCount ?? p.memberIds?.length ?? 0} members
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-[#9A9A9A] mt-0.5">
-                            {p.key} {p.number ? `· #${p.number}` : ''} · {p.memberCount ?? p.memberIds?.length ?? 0} members
+                          {showMenu && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuId(openMenuId === p.id ? null : p.id);
+                              }}
+                              className="p-1 text-gray-400 hover:text-black dark:hover:text-white shrink-0"
+                            >
+                              <MoreVertical size={16} />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Card Child Options: New Design & Variation */}
+                        <div className="pt-2 border-t border-[#EDEDED] dark:border-[#444444] space-y-1.5 text-[11px]">
+                          <div className="flex items-center justify-between px-2 py-1 rounded bg-[#F9FAFB] dark:bg-[#232323]">
+                            <div className="flex items-center space-x-1.5 min-w-0">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  newDesignOpt.status === 'active' ? 'bg-emerald-500' : 'bg-gray-400'
+                                }`}
+                              />
+                              <span className="font-medium text-blue-700 dark:text-blue-400">New Design</span>
+                            </div>
+                            <div className="flex items-center space-x-2 shrink-0">
+                              <span className="text-gray-600 dark:text-gray-300">
+                                Budget: <b>{ndBudget}h</b>
+                              </span>
+                              <span className={ndRemaining < 0 ? 'text-red-600 font-semibold' : 'text-emerald-600 dark:text-emerald-400 font-semibold'}>
+                                Left: {ndRemaining}h
+                              </span>
+                              {can('project_edit') && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditOption(p.id, p.key, newDesignOpt);
+                                  }}
+                                  className="p-1 rounded hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] text-gray-600 dark:text-gray-300"
+                                  title="Edit New Design"
+                                >
+                                  <Edit2 size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between px-2 py-1 rounded bg-[#F9FAFB] dark:bg-[#232323]">
+                            <div className="flex items-center space-x-1.5 min-w-0">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  variationOpt.status === 'active' ? 'bg-emerald-500' : 'bg-gray-400'
+                                }`}
+                              />
+                              <span className="font-medium text-purple-700 dark:text-purple-400">Variation</span>
+                            </div>
+                            <div className="flex items-center space-x-2 shrink-0">
+                              <span className="text-gray-600 dark:text-gray-300">
+                                Total: <b>{varBudget}h</b>
+                              </span>
+                              {can('project_edit') && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditOption(p.id, p.key, variationOpt);
+                                  }}
+                                  className="p-1 rounded hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] text-gray-600 dark:text-gray-300"
+                                  title="Edit Variation"
+                                >
+                                  <Edit2 size={12} />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
+
+                        {openMenuId === p.id && (
+                          <>
+                            <div
+                              className="fixed inset-0 z-20"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuId(null);
+                              }}
+                            />
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-4 top-10 z-30 w-40 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 text-xs shadow-md"
+                            >
+                              {!isDeleted && can('project_edit') && (
+                                <button
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    openEditProject(p.id);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center space-x-1.5"
+                                >
+                                  <Edit2 size={12} />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+                              {!isDeleted && canArchiveRestore && (
+                                pStatus === 'archive' ? (
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      restoreProject(p.id);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 flex items-center space-x-1.5"
+                                  >
+                                    <RotateCcw size={12} />
+                                    <span>Restore</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      archiveProject(p.id);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 flex items-center space-x-1.5"
+                                  >
+                                    <Archive size={12} />
+                                    <span>Archive</span>
+                                  </button>
+                                )
+                              )}
+                              {(isDeleted ? canPurge : can('project_delete')) && (
+                                <button
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setDeleteTargetId(p.id);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center space-x-1.5"
+                                >
+                                  <Trash2 size={12} />
+                                  <span>{isDeleted ? 'Delete Permanently' : 'Delete'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </div>
-                      {(() => {
-                        const isDeleted = (p.layout || '').toLowerCase() === 'delete';
-                        const showMenu = isDeleted ? canPurge : can('project_edit') || can('project_delete');
-                        return showMenu ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenuId(openMenuId === p.id ? null : p.id);
-                            }}
-                            className="p-1 text-gray-400 hover:text-black dark:hover:text-white"
-                          >
-                            <MoreVertical size={16} />
-                          </button>
-                        ) : null;
-                      })()}
-                      {openMenuId === p.id && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-20"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenuId(null);
-                            }}
-                          />
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="absolute right-4 top-10 z-30 w-36 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 text-xs"
-                          >
-                          {(p.layout || '').toLowerCase() !== 'delete' && can('project_edit') && (
-                            <button
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                openEditProject(p.id);
-                              }}
-                              className="w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center space-x-1.5"
-                            >
-                              <Edit2 size={12} />
-                              <span>Edit</span>
-                            </button>
-                          )}
-                          {((p.layout || '').toLowerCase() === 'delete' ? canPurge : can('project_delete')) && (
-                            <button
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setDeleteTargetId(p.id);
-                              }}
-                              className="w-full px-3 py-1.5 text-left text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center space-x-1.5"
-                            >
-                              <Trash2 size={12} />
-                              <span>{(p.layout || '').toLowerCase() === 'delete' ? 'Delete Permanently' : 'Delete'}</span>
-                            </button>
-                          )}
-                        </div>
-                        </>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -466,7 +611,7 @@ export const ProjectView: React.FC = () => {
                 <th className="pl-3 py-1.5 font-semibold">Name</th>
                 <th className="px-3 py-1.5 font-semibold">Key</th>
                 <th className="px-3 py-1.5 font-semibold">Status</th>
-                <th className="px-3 py-1.5 font-semibold">Budget</th>
+                <th className="px-3 py-1.5 font-semibold">Budget / Variation</th>
                 <th className="px-3 py-1.5 font-semibold">Remaining</th>
                 <th className="px-3 py-1.5 font-semibold">Members</th>
                 <th className="px-3 py-1.5 font-semibold">Number</th>
@@ -608,7 +753,7 @@ export const ProjectView: React.FC = () => {
                                             <span>Edit</span>
                                           </button>
                                         )}
-                                        {!isDeleted && can('project_edit') && (
+                                        {!isDeleted && canArchiveRestore && (
                                           pStatus === 'archive' ? (
                                             <button
                                               onClick={() => {
@@ -655,66 +800,96 @@ export const ProjectView: React.FC = () => {
                         </tr>
 
                         {/* 2 Expandable Child Option Rows: New Design & Variation */}
-                        {isExpanded && (
-                          <>
-                            <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E] bg-[#F9FAFB] dark:bg-[#232323] h-[36px]">
-                              <td className="pl-12 py-1 text-[12px] font-medium text-blue-700 dark:text-blue-400">
-                                ↳ {p.key} - New Design
-                              </td>
-                              <td className="px-3 py-1 text-[11px] text-[#9A9A9A]">New Design</td>
-                              <td className="px-3 py-1">{renderStatusBadge(newDesignOpt?.status || 'active')}</td>
-                              <td className="px-3 py-1 font-semibold">{ndBudget} h</td>
-                              <td className={`px-3 py-1 font-semibold ${ndRemaining < 0 ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                                {ndRemaining} h
-                              </td>
-                              <td colSpan={4} className="px-3 py-1 text-[11px] text-[#9A9A9A]">
-                                Used by top-level tasks: {ndUsed} h
-                              </td>
-                              <td className="px-4 py-1">
-                                {can('project_edit') && newDesignOpt && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openEditOption(p.id, p.key, newDesignOpt);
-                                    }}
-                                    className="p-1 rounded hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] text-gray-600 dark:text-gray-300"
-                                    title="Edit New Design"
-                                  >
-                                    <Edit2 size={13} />
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                            <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E] bg-[#F9FAFB] dark:bg-[#232323] h-[36px]">
-                              <td className="pl-12 py-1 text-[12px] font-medium text-purple-700 dark:text-purple-400">
-                                ↳ {p.key} - Variation
-                              </td>
-                              <td className="px-3 py-1 text-[11px] text-[#9A9A9A]">Variation</td>
-                              <td className="px-3 py-1">{renderStatusBadge(variationOpt?.status || 'active')}</td>
-                              <td className="px-3 py-1 font-semibold">{varBudget} h</td>
-                              <td className="px-3 py-1 text-[#9A9A9A]">-</td>
-                              <td colSpan={4} className="px-3 py-1 text-[11px] text-[#9A9A9A]">
-                                Auto-summed from top-level tasks
-                              </td>
-                              <td className="px-4 py-1">
-                                {can('project_edit') && variationOpt && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openEditOption(p.id, p.key, variationOpt);
-                                    }}
-                                    className="p-1 rounded hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] text-gray-600 dark:text-gray-300"
-                                    title="Edit Variation"
-                                  >
-                                    <Edit2 size={13} />
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          </>
-                        )}
+                        {isExpanded && (() => {
+                          const ndOptionObj: ProjectOption = newDesignOpt || {
+                            id: '',
+                            projectId: p.id,
+                            optionType: 'new_design',
+                            status: 'active',
+                            budgetHours: 0,
+                            remainingHours: 0,
+                          };
+                          const varOptionObj: ProjectOption = variationOpt || {
+                            id: '',
+                            projectId: p.id,
+                            optionType: 'variation',
+                            status: 'active',
+                            budgetHours: 0,
+                            remainingHours: 0,
+                          };
+                          return (
+                            <>
+                              <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E] bg-[#F9FAFB] dark:bg-[#232323] h-[36px]">
+                                <td className="pl-3 py-1 text-[12px] font-medium text-blue-700 dark:text-blue-400">
+                                  <div className="flex items-center space-x-1.5">
+                                    <span className="w-5 h-5 shrink-0" />
+                                    <span className="w-[30px] h-[22px] rounded bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                      ND
+                                    </span>
+                                    <span className="pl-0.5 truncate">{p.key} - New Design</span>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-1 text-[11px] text-[#9A9A9A]">New Design</td>
+                                <td className="px-3 py-1">{renderStatusBadge(ndOptionObj.status || 'active')}</td>
+                                <td className="px-3 py-1 font-semibold">{ndBudget} h</td>
+                                <td className={`px-3 py-1 font-semibold ${ndRemaining < 0 ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                  {ndRemaining} h
+                                </td>
+                                <td colSpan={4} className="px-3 py-1 text-[11px] text-[#9A9A9A]">
+                                  Used by top-level tasks: {ndUsed} h
+                                </td>
+                                <td className="px-4 py-1">
+                                  {can('project_edit') && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEditOption(p.id, p.key, ndOptionObj);
+                                      }}
+                                      className="p-1 rounded hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] text-gray-600 dark:text-gray-300"
+                                      title="Edit New Design"
+                                    >
+                                      <Edit2 size={14} />
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E] bg-[#F9FAFB] dark:bg-[#232323] h-[36px]">
+                                <td className="pl-3 py-1 text-[12px] font-medium text-purple-700 dark:text-purple-400">
+                                  <div className="flex items-center space-x-1.5">
+                                    <span className="w-5 h-5 shrink-0" />
+                                    <span className="w-[30px] h-[22px] rounded bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                      VA
+                                    </span>
+                                    <span className="pl-0.5 truncate">{p.key} - Variation</span>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-1 text-[11px] text-[#9A9A9A]">Variation</td>
+                                <td className="px-3 py-1">{renderStatusBadge(varOptionObj.status || 'active')}</td>
+                                <td className="px-3 py-1 font-semibold">{varBudget} h</td>
+                                <td className="px-3 py-1 text-[#9A9A9A]">-</td>
+                                <td colSpan={4} className="px-3 py-1 text-[11px] text-[#9A9A9A]">
+                                  Auto-summed from top-level tasks
+                                </td>
+                                <td className="px-4 py-1">
+                                  {can('project_edit') && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEditOption(p.id, p.key, varOptionObj);
+                                      }}
+                                      className="p-1 rounded hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] text-gray-600 dark:text-gray-300"
+                                      title="Edit Variation"
+                                    >
+                                      <Edit2 size={14} />
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            </>
+                          );
+                        })()}
                       </React.Fragment>
                     );
                   })}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Phone,
   PhoneOff,
@@ -11,6 +11,8 @@ import {
   MousePointer2,
   Minimize2,
   Maximize2,
+  Maximize,
+  Minimize,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -51,6 +53,7 @@ export const CallOverlay: React.FC = () => {
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const lastMoveSentRef = useRef(0);
+  const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
     if (remoteVideoRef.current && remoteStream) {
@@ -156,8 +159,14 @@ export const CallOverlay: React.FC = () => {
   }
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none">
-      <div className="w-full max-w-[1100px] h-[85vh] bg-[#181818] text-white rounded-[6px] border border-[#3A3A3A] flex flex-col overflow-hidden shadow-2xl">
+    <div className={`fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center select-none ${isMaximized ? 'p-0' : 'p-4'}`}>
+      <div
+        className={`bg-[#181818] text-white flex flex-col overflow-hidden shadow-2xl transition-all ${
+          isMaximized
+            ? 'w-screen h-screen max-w-none rounded-none border-0'
+            : 'w-full max-w-[1100px] h-[85vh] rounded-[6px] border border-[#3A3A3A]'
+        }`}
+      >
         {/* Top Bar */}
         <div className="h-12 px-4 border-b border-[#2E2E2E] flex items-center justify-between bg-[#202020] shrink-0">
           <div className="flex items-center space-x-2.5 min-w-0">
@@ -198,6 +207,14 @@ export const CallOverlay: React.FC = () => {
                 <span>Stop Control</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setIsMaximized((v) => !v)}
+              className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+              title={isMaximized ? 'Restore window size' : 'Maximize full screen'}
+            >
+              {isMaximized ? <Minimize size={16} /> : <Maximize size={16} />}
+            </button>
             <button
               type="button"
               onClick={toggleMinimize}

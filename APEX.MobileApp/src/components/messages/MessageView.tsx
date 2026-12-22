@@ -24,6 +24,7 @@ import {
   Volume2,
   PanelRight,
   Video,
+  ThumbsUp,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { messageService, ChatRoom, ChatMessage, RoomFileItem } from '@/services/messageService';
@@ -1000,7 +1001,31 @@ export const MessageView: React.FC = () => {
                       )}
                     </div>
 
-                    <div className={`${m.isPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} flex items-center space-x-0.5 transition-opacity shrink-0`}>
+                    <div className={`${m.isPinned || (m.likedBy?.length || 0) > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} flex items-center space-x-0.5 transition-opacity shrink-0`}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextLiked = await messageService.toggleLikeLine(m.id, m.likedBy || [], currentUser.id);
+                          setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, likedBy: nextLiked } : x)));
+                        }}
+                        className={`p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center space-x-0.5 ${
+                          (m.likedBy || []).includes(currentUser.id)
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-gray-500'
+                        }`}
+                        title={
+                          (m.likedBy?.length || 0) > 0
+                            ? `Liked by: ${(m.likedBy || [])
+                                .map((uid) => users.find((u) => u.id === uid)?.name || 'User')
+                                .join(', ')}`
+                            : 'Like'
+                        }
+                      >
+                        <ThumbsUp size={12} />
+                        {(m.likedBy?.length || 0) > 0 && (
+                          <span className="text-[10px] font-semibold">{m.likedBy?.length}</span>
+                        )}
+                      </button>
                       <button onClick={() => setReplyTo(m)} className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-500" title="Reply">
                         <Reply size={12} />
                       </button>
