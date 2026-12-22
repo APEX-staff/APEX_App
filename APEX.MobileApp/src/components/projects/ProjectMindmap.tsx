@@ -71,13 +71,21 @@ const SignalEdge: React.FC<EdgeProps> = ({
         fill="none"
         stroke={strokeColor}
         strokeWidth={isActive ? 2 : 1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
         markerEnd={markerEnd}
       />
-      {isActive && (
-        <circle r="4" fill={strokeColor} stroke="#FFFFFF" strokeWidth="1.2">
-          <animateMotion dur="1.6s" repeatCount="indefinite" path={edgePath} />
-        </circle>
-      )}
+      {isActive &&
+        [0, -1.6, -3.2].map((beginSec, idx) => (
+          <circle key={idx} r="3.5" fill={strokeColor} stroke="#FFFFFF" strokeWidth="1.1">
+            <animateMotion
+              dur="4.8s"
+              begin={`${beginSec}s`}
+              repeatCount="indefinite"
+              path={edgePath}
+            />
+          </circle>
+        ))}
     </g>
   );
 };
@@ -91,7 +99,7 @@ const ProjectHubNode: React.FC<{ data: any }> = ({ data }) => {
   };
   const st = project.status || 'active';
   return (
-    <div className="w-[248px] rounded-[6px] border-2 border-[#16A34A] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-md p-2.5 select-none">
+    <div className="w-[264px] rounded-[6px] border-2 border-[#16A34A] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-md p-2.5 select-none">
       <div className="flex items-center space-x-2.5">
         <ApexAvatar
           src={project.image}
@@ -296,7 +304,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     const outNodes: Node[] = [];
     const outEdges: Edge[] = [];
 
-    const NODE_W = 248;
+    const NODE_W = 264;
     const TASK_W = 264;
     const GAP_X = isVertical ? 286 : 310;
     const GAP_Y = isVertical ? 140 : 112;
@@ -344,7 +352,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
         id: projNodeId,
         type: 'projectHub',
         position: isVertical
-          ? { x: projCenterOffset + (TASK_W - NODE_W) / 2, y: 0 }
+          ? { x: projCenterOffset, y: 0 }
           : { x: 0, y: projCenterOffset },
         data: {
           project: proj,

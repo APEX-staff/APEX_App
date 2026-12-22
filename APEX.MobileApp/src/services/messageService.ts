@@ -93,25 +93,28 @@ export const messageService = {
       }
     });
 
-    // For task chat rooms where this user was added as an external member (not assigned_to/assigned_by/create_by),
-    // expose the task chat as a Group Chat in their Message tab so they can read & reply directly.
+    // For task chat rooms where this user was explicitly added by someone else as an external member
+    // (not assigned_to, assigned_by, task creator, or room creator), expose the task chat as a Group Chat in Message tab.
     const taskRoomIds = (rooms || [])
       .filter((r: any) => r.kind === 'task' || Boolean(r.task_id))
       .map((r: any) => r.task_id)
       .filter(Boolean);
 
-    const taskOwnerMap = new Map<string, Set<string>>();
+    const taskInfoMap = new Map<string, { owners: Set<string>; isDeleted: boolean }>();
     if (taskRoomIds.length > 0) {
       try {
         const { data: taskRows } = await supabase
           .from('APEX_Task')
-          .select('id, assigned_to_id, assigned_by_id, create_by_id')
+          .select('id, assigned_to_id, assigned_by_id, create_by_id, layout')
           .in('id', taskRoomIds);
         (taskRows || []).forEach((t: any) => {
           const owners = new Set<string>(
             [t.assigned_to_id, t.assigned_by_id, t.create_by_id].filter(Boolean)
           );
-          taskOwnerMap.set(t.id, owners);
+          taskInfoMap.set(t.id, {
+            owners,
+            isDeleted: (t.layout || '').toLowerCase() === 'delete',
+          });
         });
       } catch {
         // ignore lookup failure
@@ -122,10 +125,13 @@ export const messageService = {
       .filter((r: any) => {
         const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);
         if (!isTaskRoom) return true;
-        // Include task chat as group chat if userId is NOT one of the task's core participants
-        const owners = r.task_id ? taskOwnerMap.get(r.task_id) : undefined;
-        if (!owners) return false;
-        return !owners.has(userId);
+        if (!r.task_id) return false;
+        // Hide if user created this task room themselves
+        if (r.create_by_id === userId) return false;
+        const info = taskInfoMap.get(r.task_id);
+        if (!info || info.isDeleted) return false;
+        // Only show in Message tab if user is NOT a core participant of the task
+        return !info.owners.has(userId);
       })
       .map((r: any) => {
         const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);
