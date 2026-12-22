@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { RotateCw, Plus, Trash2, Save, Send, FileSpreadsheet } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx-js-style';
 import { useAppStore } from '@/store/useAppStore';
 import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/timesheetService';
 import { getIsoWeekInfo, getIsoWeekRange, workHours } from '@/utils/dateUtils';
@@ -756,11 +756,63 @@ export const TimeSheetView: React.FC = () => {
         return defaultFileName;
       };
 
+      const thinBorder = {
+        top: { style: 'thin', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left: { style: 'thin', color: { rgb: '000000' } },
+        right: { style: 'thin', color: { rgb: '000000' } },
+      };
+
+      const buildStyledProjectSheet = (
+        headers: string[],
+        userRows: (string | number)[][],
+        totalRow: (string | number)[],
+        colWidths: { wch: number }[]
+      ) => {
+        const blankRow = headers.map(() => '');
+        const aoa: (string | number)[][] = [headers, ...userRows, blankRow, totalRow];
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        const totalColIdx = headers.length - 1;
+        const lastRowIdx = aoa.length - 1;
+
+        for (let r = 0; r <= lastRowIdx; r++) {
+          for (let c = 0; c <= totalColIdx; c++) {
+            const addr = XLSX.utils.encode_cell({ r, c });
+            if (!ws[addr]) ws[addr] = { t: 's', v: '' };
+            const isHeader = r === 0;
+            const isTotalRow = r === lastRowIdx;
+            const isTotalCol = c === totalColIdx;
+            const isTextCol = c <= 1;
+
+            let fillRgb: string | null = null;
+            if (isTotalCol) {
+              fillRgb = 'FFC000';
+            } else if (isHeader) {
+              fillRgb = '92D050';
+            } else if (isTotalRow) {
+              fillRgb = 'FFFF00';
+            }
+
+            ws[addr].s = {
+              font: { name: 'Calibri', sz: 11, color: { rgb: '000000' } },
+              border: thinBorder,
+              alignment: {
+                horizontal: isHeader ? 'center' : isTextCol ? 'left' : 'right',
+                vertical: 'center',
+              },
+              ...(fillRgb ? { fill: { patternType: 'solid', fgColor: { rgb: fillRgb } } } : {}),
+            };
+          }
+        }
+        ws['!cols'] = colWidths;
+        return ws;
+      };
+
       const wb = XLSX.utils.book_new();
       let sheetCount = 0;
 
       if (!exportByMonth) {
-        // Export by selected Week: 1 sheet per Project (User => Time Mon..Sun + Total)
+        // Export by selected Week: 1 sheet per Project, sorted by Team -> User
         const sheets = await timesheetService.fetchTimeSheets(selectedWeek, selectedYear, undefined, typesMap);
         type DayAgg = { mon: number; tue: number; wed: number; thu: number; fri: number; sat: number; sun: number; total: number };
         const projMap = new Map<string, Map<string, DayAgg>>();
@@ -786,7 +838,11 @@ export const TimeSheetView: React.FC = () => {
           const pSum: DayAgg = { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 0, sun: 0, total: 0 };
           const userRows: (string | number)[][] = [];
           Array.from(uMap.entries())
-            .sort((a, b) => a[0].localeCompare(b[0]))
+            .sort((a, b) => {
+              const [nameA, teamA] = a[0].includes('|||') ? a[0].split('|||') : [a[0], '-'];
+              const [nameB, teamB] = b[0].includes('|||') ? b[0].split('|||') : [b[0], '-'];
+              return teamA.localeCompare(teamB) || nameA.localeCompare(nameB);
+            })
             .forEach(([uKey, agg]) => {
               if (agg.total <= 0) return;
               const [uName, uTeam] = uKey.includes('|||') ? uKey.split('|||') : [uKey, '-'];
@@ -803,29 +859,19 @@ export const TimeSheetView: React.FC = () => {
             });
 
           if (pSum.total <= 0) return;
-          const aoa: (string | number)[][] = [
-            [`${pName} — Week ${selectedWeek} (${selectedYear})`],
-            [`Period: ${weekDates[0]?.label || ''} to ${weekDates[6]?.label || ''}`, '', `Exported: ${new Date().toLocaleString()}`],
-            [],
-            ['User', 'Team', ...weekDates.map((d) => d.label), 'Total (h)'],
-            ...userRows,
-            [],
-            ['PROJECT TOTAL', '', ...dayKeys.map((dk) => (pSum[dk] > 0 ? round2(pSum[dk]) : 0)), round2(pSum.total)],
+          const headers = ['User', 'Team', ...weekDates.map((d) => d.label), 'Total (h)'];
+          const totalRow: (string | number)[] = [
+            'PROJECT TOTAL',
+            '',
+            ...dayKeys.map((dk) => round2(pSum[dk])),
+            round2(pSum.total),
           ];
-
-          const ws = XLSX.utils.aoa_to_sheet(aoa);
-          ws['!cols'] = [
-            { wch: 26 },
+          const ws = buildStyledProjectSheet(headers, userRows, totalRow, [
+            { wch: 24 },
             { wch: 16 },
-            { wch: 11 },
-            { wch: 11 },
-            { wch: 11 },
-            { wch: 11 },
-            { wch: 11 },
-            { wch: 11 },
-            { wch: 11 },
+            ...dayKeys.map(() => ({ wch: 12 })),
             { wch: 12 },
-          ];
+          ]);
           XLSX.utils.book_append_sheet(wb, ws, makeSheetName(pName));
           sheetCount++;
         });
@@ -839,7 +885,7 @@ export const TimeSheetView: React.FC = () => {
         const saved = await saveWorkbook(wb, defaultName);
         if (saved) pushToast('Excel Exported', `Saved ${saved} (${sheetCount} project tab${sheetCount === 1 ? '' : 's'})`, 'success');
       } else {
-        // Export by current Month (auto current month/year at export time): 1 sheet per Project
+        // Export by current Month (auto current month/year at export time): 1 sheet per Project, sorted by Team -> User
         const now = new Date();
         const targetYear = now.getFullYear();
         const targetMonth = now.getMonth(); // 0..11
@@ -901,7 +947,11 @@ export const TimeSheetView: React.FC = () => {
           const userRows: (string | number)[][] = [];
 
           Array.from(uMap.entries())
-            .sort((a, b) => a[0].localeCompare(b[0]))
+            .sort((a, b) => {
+              const [nameA, teamA] = a[0].includes('|||') ? a[0].split('|||') : [a[0], '-'];
+              const [nameB, teamB] = b[0].includes('|||') ? b[0].split('|||') : [b[0], '-'];
+              return teamA.localeCompare(teamB) || nameA.localeCompare(nameB);
+            })
             .forEach(([uKey, agg]) => {
               if (agg.total <= 0) return;
               const [uName, uTeam] = uKey.includes('|||') ? uKey.split('|||') : [uKey, '-'];
@@ -919,23 +969,19 @@ export const TimeSheetView: React.FC = () => {
             });
 
           if (pTotal <= 0) return;
-          const aoa: (string | number)[][] = [
-            [`${pName} — Month ${monthLabel}`],
-            [`Exported: ${now.toLocaleString()}`],
-            [],
-            ['User', 'Team', ...weekLabels, 'Total (h)'],
-            ...userRows,
-            [],
-            ['PROJECT TOTAL', '', ...weekKeys.map((wk) => round2(pByWeek[wk] || 0)), round2(pTotal)],
+          const headers = ['User', 'Team', ...weekLabels, 'Total (h)'];
+          const totalRow: (string | number)[] = [
+            'PROJECT TOTAL',
+            '',
+            ...weekKeys.map((wk) => round2(pByWeek[wk] || 0)),
+            round2(pTotal),
           ];
-
-          const ws = XLSX.utils.aoa_to_sheet(aoa);
-          ws['!cols'] = [
-            { wch: 26 },
+          const ws = buildStyledProjectSheet(headers, userRows, totalRow, [
+            { wch: 24 },
             { wch: 16 },
-            ...weekKeys.map(() => ({ wch: 11 })),
+            ...weekKeys.map(() => ({ wch: 12 })),
             { wch: 12 },
-          ];
+          ]);
           XLSX.utils.book_append_sheet(wb, ws, makeSheetName(pName));
           sheetCount++;
         });

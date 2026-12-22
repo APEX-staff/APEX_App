@@ -49,12 +49,12 @@ export const TaskFilterBar: React.FC<TaskFilterBarProps> = ({ onOpenNewTask }) =
   const [projectSearch, setProjectSearch] = useState('');
 
   const statusOptions = [
-    { id: 0, name: TASK_STATUS_META[0].name, color: TASK_STATUS_META[0].color },
     { id: 1, name: TASK_STATUS_META[1].name, color: TASK_STATUS_META[1].color },
     { id: 2, name: TASK_STATUS_META[2].name, color: TASK_STATUS_META[2].color },
     { id: 3, name: TASK_STATUS_META[3].name, color: TASK_STATUS_META[3].color },
     { id: 4, name: TASK_STATUS_META[4].name, color: TASK_STATUS_META[4].color },
     { id: 5, name: TASK_STATUS_META[5].name, color: TASK_STATUS_META[5].color },
+    { id: 0, name: TASK_STATUS_META[0].name, color: TASK_STATUS_META[0].color },
   ];
 
   const assignableProjects = projects

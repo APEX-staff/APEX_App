@@ -18,6 +18,7 @@ interface NewTaskDialogProps {
   editTask?: TaskItem | null;
   duplicateFrom?: TaskItem | null;
   lockAssignedToSelf?: boolean;
+  compactVertical?: boolean;
 }
 
 const toInputDate = (d: Date) => {
@@ -53,6 +54,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   editTask,
   duplicateFrom,
   lockAssignedToSelf = false,
+  compactVertical = false,
 }) => {
   const { projects, users, roles, userRoles, statusColors, currentUser, tasks, addTask, initData, toggleTaskHold, recalcOptionBudget, isAdminApp, can, pushToast } = useAppStore();
 
@@ -854,7 +856,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
             isDraggingFiles
               ? 'border-[#1A1A1A] dark:border-white ring-2 ring-[#1A1A1A]/30 dark:ring-white/30'
               : 'border-[#D4D4D4] dark:border-[#6A6A6A]'
-          } p-6 w-[680px] max-w-[95vw] max-h-[92vh] overflow-y-auto relative`}
+          } ${compactVertical ? 'p-4 w-[96vw] max-w-[376px]' : 'p-6 w-[680px] max-w-[95vw]'} max-h-[92vh] overflow-y-auto relative`}
         >
         <button
           onClick={onClose}
@@ -863,7 +865,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
           <X size={18} />
         </button>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-8">
+        <div className={compactVertical ? 'flex flex-col space-y-5' : 'grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-8'}>
           {/* Left Column: Form */}
           <form onSubmit={handleSubmit} className="flex flex-col space-y-3.5 min-w-0">
             <h2 className="text-base font-semibold text-black dark:text-white">
@@ -1345,8 +1347,14 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
             </div>
           </form>
 
-          {/* Right Column: Current Tasks Panel */}
-          <div className="flex flex-col border-l border-gray-200 dark:border-[#4E4E4E] pl-6">
+          {/* Current Tasks Panel (stacked below on compactVertical/mobile) */}
+          <div
+            className={`flex flex-col ${
+              compactVertical
+                ? 'border-t border-gray-200 dark:border-[#4E4E4E] pt-4'
+                : 'border-t pt-4 md:border-t-0 md:pt-0 md:border-l border-gray-200 dark:border-[#4E4E4E] md:pl-6'
+            }`}
+          >
             <span className="text-[12px] font-medium text-gray-500 mb-3">
               Current tasks ({assigneeCurrentTasks.length})
             </span>

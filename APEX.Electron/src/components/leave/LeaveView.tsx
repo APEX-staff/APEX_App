@@ -7,6 +7,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Check,
   Edit2,
   Trash2,
@@ -134,6 +135,8 @@ export const LeaveView: React.FC = () => {
   const [leaveLeftSearch, setLeaveLeftSearch] = useState('');
   const [quotaTimelineMode, setQuotaTimelineMode] = useState<'today' | 'day' | 'week' | 'month' | 'year'>('week');
   const [quotaTimelineAnchor, setQuotaTimelineAnchor] = useState<Date>(() => new Date());
+  const [quotaCellWidth, setQuotaCellWidth] = useState<number>(64);
+  const [isCcDropdownOpen, setIsCcDropdownOpen] = useState(false);
 
   const [allUserLeaves, setAllUserLeaves] = useState<LeaveItem[]>(
     () => (currentUser?.id ? leaveViewCache.get(currentUser.id)?.allUserLeaves || [] : [])
@@ -1041,7 +1044,7 @@ export const LeaveView: React.FC = () => {
           setQuotaTimelineAnchor(d);
         };
 
-        type TimelineCol = { key: string; label: string; sub?: string; isWeekend?: boolean; isToday?: boolean; dateStr?: string; monthIdx?: number; hourStart?: number };
+        type TimelineCol = { key: string; label: string; sub?: string; isToday?: boolean; isWeekStart?: boolean; dateStr?: string; monthIdx?: number; hourStart?: number };
         const columns: TimelineCol[] = [];
         let periodTitle = '';
 
@@ -1060,10 +1063,10 @@ export const LeaveView: React.FC = () => {
           const dayOfWeek = anchor.getDay();
           const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
           const mon = new Date(anchorYear, anchorMonth, anchor.getDate() + diffToMon);
-          const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
-          periodTitle = `${pad2(mon.getDate())}/${pad2(mon.getMonth() + 1)} - ${pad2(sun.getDate())}/${pad2(sun.getMonth() + 1)}/${sun.getFullYear()}`;
-          const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-          for (let i = 0; i < 7; i++) {
+          const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
+          periodTitle = `${pad2(mon.getDate())}/${pad2(mon.getMonth() + 1)} - ${pad2(fri.getDate())}/${pad2(fri.getMonth() + 1)}/${fri.getFullYear()}`;
+          const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+          for (let i = 0; i < 5; i++) {
             const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
             const ds = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
             columns.push({
@@ -1071,24 +1074,26 @@ export const LeaveView: React.FC = () => {
               label: dayNames[i],
               sub: `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`,
               dateStr: ds,
-              isWeekend: i >= 5,
               isToday: ds === todayStr,
             });
           }
         } else if (quotaTimelineMode === 'month') {
           const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const dowShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
           periodTitle = `${monthNames[anchorMonth]} ${anchorYear}`;
           const daysCount = new Date(anchorYear, anchorMonth + 1, 0).getDate();
           for (let day = 1; day <= daysCount; day++) {
             const d = new Date(anchorYear, anchorMonth, day);
-            const ds = `${anchorYear}-${pad2(anchorMonth + 1)}-${pad2(day)}`;
             const dow = d.getDay();
+            if (dow === 0 || dow === 6) continue; // Skip Saturday & Sunday
+            const ds = `${anchorYear}-${pad2(anchorMonth + 1)}-${pad2(day)}`;
             columns.push({
               key: ds,
               label: String(day),
+              sub: dowShort[dow],
               dateStr: ds,
-              isWeekend: dow === 0 || dow === 6,
               isToday: ds === todayStr,
+              isWeekStart: columns.length > 0 && dow === 1,
             });
           }
         } else {
@@ -1106,6 +1111,23 @@ export const LeaveView: React.FC = () => {
           }
         }
 
+        const startResizeCell = (e: React.MouseEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const startW = quotaCellWidth;
+          const onMove = (ev: MouseEvent) => {
+            const next = Math.max(28, Math.min(180, startW + (ev.clientX - startX)));
+            setQuotaCellWidth(next);
+          };
+          const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        };
+
         // Index coverageLeaves by userId for fast lookup
         const userLeavesMap = new Map<string, Array<{ lv: LeaveItem; span: UISpan }>>();
         coverageLeaves.forEach((lv) => {
@@ -1120,7 +1142,7 @@ export const LeaveView: React.FC = () => {
         return (
           <div className="fixed inset-0 z-40 flex justify-end">
             <div className="flex-1 bg-black/40 backdrop-blur-[1px]" onClick={() => setIsLeaveLeftDrawerOpen(false)} />
-            <div className="w-[1140px] max-w-[96vw] h-full bg-white dark:bg-[#2A2A2A] border-l border-[#D4D4D4] dark:border-[#6A6A6A] flex flex-col overflow-hidden shadow-2xl">
+            <div className="w-[1220px] max-w-[97vw] h-full bg-white dark:bg-[#2A2A2A] border-l border-[#D4D4D4] dark:border-[#6A6A6A] flex flex-col overflow-hidden shadow-2xl">
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3 border-b border-[#E5E5E5] dark:border-[#4E4E4E] shrink-0">
                 <span className="font-semibold text-[16px]">Leave Quota &amp; Timeline</span>
@@ -1133,268 +1155,270 @@ export const LeaveView: React.FC = () => {
                 </button>
               </div>
 
-              {/* Split Body: Left = Existing Leave Quota, Right = Timeline */}
-              <div className="flex-1 flex min-h-0 overflow-hidden">
-                {/* Left Column: Existing Leave Quota */}
-                <div className="w-[310px] shrink-0 border-r border-[#E5E5E5] dark:border-[#4E4E4E] flex flex-col p-3 min-h-0">
-                  <div className="mb-2">
-                    <ApexTextBox
-                      value={leaveLeftSearch}
-                      onChange={setLeaveLeftSearch}
-                      hint="Search"
-                      isSearch
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                    {teamsMap.map(([teamName, members]) => (
-                      <div key={teamName}>
-                        <div className="text-[12px] font-semibold mt-1 mb-1.5 text-gray-700 dark:text-gray-200">{teamName}</div>
-                        <div className="space-y-2">
-                          {members.map((m) => {
-                            const left = Math.max(0, Math.round((15 - calcUserQuotaUsed(m.id)) * 10) / 10);
-                            return (
-                              <div key={m.id} className="flex items-center justify-between text-[12px] h-[34px]">
-                                <div className="flex items-center space-x-2 min-w-0">
-                                  <ApexAvatar src={m.avatar} name={m.name} initials={m.initials} color={m.color} size={28} />
-                                  <span className="truncate">{m.name}</span>
-                                </div>
-                                <ApexProgressRing
-                                  value={left}
-                                  max={15}
-                                  size={30}
-                                  strokeWidth={3}
-                                  color={getLevelColor((left / 15) * 100)}
-                                  label={left}
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
+              {/* Unified Toolbar: Search + Time Filter + Navigation + Cell Width */}
+              <div className="px-3 py-2 bg-[#F7F7F7] dark:bg-[#242424] border-b border-[#E5E5E5] dark:border-[#4E4E4E] flex items-center justify-between flex-wrap gap-2 shrink-0">
+                <div className="flex items-center space-x-2">
+                  <ApexTextBox
+                    value={leaveLeftSearch}
+                    onChange={setLeaveLeftSearch}
+                    hint="Search"
+                    isSearch
+                    className="w-[210px]"
+                  />
+                  <div className="flex items-center space-x-1">
+                    {(
+                      [
+                        { id: 'today', label: 'Today' },
+                        { id: 'day', label: 'Day' },
+                        { id: 'week', label: 'Week' },
+                        { id: 'month', label: 'Month' },
+                        { id: 'year', label: 'Year' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setQuotaTimelineMode(m.id);
+                          if (m.id === 'today') setQuotaTimelineAnchor(new Date());
+                          if (m.id === 'month') setQuotaCellWidth(36);
+                          else if (m.id === 'week') setQuotaCellWidth(96);
+                          else setQuotaCellWidth(64);
+                        }}
+                        className={`px-2.5 h-[28px] rounded-[4px] text-[11px] font-medium transition-colors ${
+                          quotaTimelineMode === m.id
+                            ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
+                            : 'bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#555] hover:bg-gray-100 dark:hover:bg-[#3A3A3A]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
                     ))}
                   </div>
                 </div>
 
-                {/* Right Column: Leave Timeline */}
-                <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-                  {/* Timeline Filter Bar */}
-                  <div className="px-3 py-2 bg-[#F7F7F7] dark:bg-[#242424] border-b border-[#E5E5E5] dark:border-[#4E4E4E] flex items-center justify-between flex-wrap gap-2 shrink-0">
-                    <div className="flex items-center space-x-1">
-                      {(
-                        [
-                          { id: 'today', label: 'Today' },
-                          { id: 'day', label: 'Day' },
-                          { id: 'week', label: 'Week' },
-                          { id: 'month', label: 'Month' },
-                          { id: 'year', label: 'Year' },
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            setQuotaTimelineMode(m.id);
-                            if (m.id === 'today') setQuotaTimelineAnchor(new Date());
-                          }}
-                          className={`px-2.5 h-[26px] rounded-[4px] text-[11px] font-medium transition-colors ${
-                            quotaTimelineMode === m.id
-                              ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
-                              : 'bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#555] hover:bg-gray-100 dark:hover:bg-[#3A3A3A]'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center space-x-1.5">
-                      <button
-                        type="button"
-                        onClick={() => shiftAnchor(-1)}
-                        className="w-6 h-6 rounded border border-[#D4D4D4] dark:border-[#555] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#3A3A3A]"
-                        title="Previous"
-                      >
-                        <ChevronLeft size={14} />
-                      </button>
-                      <span className="text-[12px] font-semibold min-w-[120px] text-center">{periodTitle}</span>
-                      <button
-                        type="button"
-                        onClick={() => shiftAnchor(1)}
-                        className="w-6 h-6 rounded border border-[#D4D4D4] dark:border-[#555] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#3A3A3A]"
-                        title="Next"
-                      >
-                        <ChevronRight size={14} />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center space-x-3 text-[11px] text-gray-500">
-                      <span className="flex items-center space-x-1">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-[#15803D]" />
-                        <span>Approved</span>
-                      </span>
-                      <span className="flex items-center space-x-1">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-[#D97706]" />
-                        <span>Pending</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Timeline Grid */}
-                  <div className="flex-1 overflow-auto">
-                    <table className="w-full border-collapse text-[11px]">
-                      <thead className="sticky top-0 z-10 bg-[#F3F3F3] dark:bg-[#242424]">
-                        <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E]">
-                          <th className="sticky left-0 z-20 bg-[#F3F3F3] dark:bg-[#242424] px-2.5 py-1.5 text-left font-semibold min-w-[140px] max-w-[160px] border-r border-[#E5E5E5] dark:border-[#4E4E4E]">
-                            Member
-                          </th>
-                          {columns.map((col) => (
-                            <th
-                              key={col.key}
-                              className={`px-1 py-1 text-center font-medium border-r border-[#EDEDED] dark:border-[#3D3D3D] ${
-                                quotaTimelineMode === 'month' ? 'min-w-[26px]' : 'min-w-[54px]'
-                              } ${col.isToday ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold' : ''} ${
-                                col.isWeekend ? 'bg-gray-100/80 dark:bg-[#1E1E1E] text-gray-400' : ''
-                              }`}
-                            >
-                              <div>{col.label}</div>
-                              {col.sub && <div className="text-[9px] font-normal opacity-75">{col.sub}</div>}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {teamsMap.map(([teamName, members]) => (
-                          <React.Fragment key={teamName}>
-                            <tr className="bg-[#FAFAFA] dark:bg-[#222222] border-b border-[#E5E5E5] dark:border-[#4E4E4E]">
-                              <td
-                                colSpan={columns.length + 1}
-                                className="sticky left-0 px-2.5 py-1 font-semibold text-[11px] text-gray-600 dark:text-gray-300"
-                              >
-                                {teamName}
-                              </td>
-                            </tr>
-                            {members.map((m) => {
-                              const entries = userLeavesMap.get(m.id) || [];
-                              return (
-                                <tr
-                                  key={m.id}
-                                  className="border-b border-[#EDEDED] dark:border-[#3D3D3D] h-[34px] hover:bg-gray-50/70 dark:hover:bg-[#323232]"
-                                >
-                                  <td className="sticky left-0 z-[1] bg-white dark:bg-[#2A2A2A] px-2.5 py-1 border-r border-[#E5E5E5] dark:border-[#4E4E4E] truncate max-w-[160px] font-medium">
-                                    {m.name}
-                                  </td>
-                                  {columns.map((col) => {
-                                    if (quotaTimelineMode === 'year' && col.monthIdx !== undefined) {
-                                      const prefix = `${anchorYear}-${pad2(col.monthIdx + 1)}-`;
-                                      const matched = entries.filter((e) => e.span.date.startsWith(prefix));
-                                      const totalDays = Math.round(matched.reduce((s, e) => s + e.span.dayWeight, 0) * 10) / 10;
-                                      const hasApproved = matched.some((e) => e.lv.status === 'approved');
-                                      return (
-                                        <td
-                                          key={col.key}
-                                          className={`px-0.5 py-1 text-center border-r border-[#EDEDED] dark:border-[#3D3D3D] ${
-                                            col.isToday ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
-                                          }`}
-                                          title={
-                                            matched.length > 0
-                                              ? matched
-                                                  .map((e) => `${e.span.date} (${e.span.startTime}-${e.span.endTime}) · ${e.lv.status} · ${e.lv.reason || ''}`)
-                                                  .join('\n')
-                                              : undefined
-                                          }
-                                        >
-                                          {totalDays > 0 && (
-                                            <span
-                                              className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold text-white"
-                                              style={{ backgroundColor: hasApproved ? '#15803D' : '#D97706' }}
-                                            >
-                                              {totalDays}d
-                                            </span>
-                                          )}
-                                        </td>
-                                      );
-                                    }
-
-                                    if ((quotaTimelineMode === 'today' || quotaTimelineMode === 'day') && col.hourStart !== undefined) {
-                                      const slotStart = col.hourStart * 60;
-                                      const slotEnd = (col.hourStart + 1) * 60;
-                                      const hit = entries.find((e) => {
-                                        if (e.span.date !== col.dateStr) return false;
-                                        const [sh, sm] = e.span.startTime.split(':').map(Number);
-                                        const [eh, em] = e.span.endTime.split(':').map(Number);
-                                        const sMin = sh * 60 + sm;
-                                        const eMin = eh * 60 + em;
-                                        return sMin < slotEnd && eMin > slotStart;
-                                      });
-                                      return (
-                                        <td
-                                          key={col.key}
-                                          className={`p-0.5 border-r border-[#EDEDED] dark:border-[#3D3D3D] ${
-                                            col.isToday ? 'bg-blue-50/30 dark:bg-blue-950/15' : ''
-                                          }`}
-                                          title={
-                                            hit
-                                              ? `${hit.span.date} ${hit.span.startTime}-${hit.span.endTime} (${hit.lv.status}) ${hit.lv.reason || ''}`
-                                              : undefined
-                                          }
-                                        >
-                                          {hit && (
-                                            <div
-                                              className="h-5 rounded-[3px] w-full"
-                                              style={{
-                                                backgroundColor: hit.lv.status === 'approved' ? '#15803D' : '#D97706',
-                                              }}
-                                            />
-                                          )}
-                                        </td>
-                                      );
-                                    }
-
-                                    // Week / Month cell
-                                    const matched = entries.filter((e) => e.span.date === col.dateStr);
-                                    const daySum = Math.round(matched.reduce((s, e) => s + e.span.dayWeight, 0) * 10) / 10;
-                                    const hit = matched[0];
-                                    return (
-                                      <td
-                                        key={col.key}
-                                        className={`p-0.5 text-center border-r border-[#EDEDED] dark:border-[#3D3D3D] ${
-                                          col.isWeekend ? 'bg-gray-100/60 dark:bg-[#1E1E1E]' : ''
-                                        } ${col.isToday ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''}`}
-                                        title={
-                                          matched.length > 0
-                                            ? matched
-                                                .map((e) => `${e.span.date} ${e.span.startTime}-${e.span.endTime} (${e.lv.status}) ${e.lv.reason || ''}`)
-                                                .join('\n')
-                                            : undefined
-                                        }
-                                      >
-                                        {hit && (
-                                          <div
-                                            className="h-5 rounded-[3px] text-white text-[9px] font-semibold flex items-center justify-center px-0.5 truncate"
-                                            style={{
-                                              backgroundColor: hit.lv.status === 'approved' ? '#15803D' : '#D97706',
-                                            }}
-                                          >
-                                            {quotaTimelineMode === 'week'
-                                              ? `${hit.span.startTime.slice(0, 5)}-${hit.span.endTime.slice(0, 5)}`
-                                              : daySum >= 1
-                                              ? '1'
-                                              : '½'}
-                                          </div>
-                                        )}
-                                      </td>
-                                    );
-                                  })}
-                                </tr>
-                              );
-                            })}
-                          </React.Fragment>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                <div className="flex items-center space-x-1.5">
+                  <button
+                    type="button"
+                    onClick={() => shiftAnchor(-1)}
+                    className="w-6 h-6 rounded border border-[#D4D4D4] dark:border-[#555] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#3A3A3A]"
+                    title="Previous"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span className="text-[12px] font-semibold min-w-[125px] text-center">{periodTitle}</span>
+                  <button
+                    type="button"
+                    onClick={() => shiftAnchor(1)}
+                    className="w-6 h-6 rounded border border-[#D4D4D4] dark:border-[#555] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#3A3A3A]"
+                    title="Next"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
                 </div>
+
+                <div className="flex items-center space-x-3 text-[11px] text-gray-500">
+                  <label className="flex items-center space-x-1.5" title="Drag slider or column borders to resize cells">
+                    <span>Width</span>
+                    <input
+                      type="range"
+                      min={28}
+                      max={160}
+                      value={quotaCellWidth}
+                      onChange={(e) => setQuotaCellWidth(Number(e.target.value))}
+                      className="w-[72px] h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
+                    />
+                  </label>
+                  <span className="flex items-center space-x-1">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#15803D]" />
+                    <span>Approved</span>
+                  </span>
+                  <span className="flex items-center space-x-1">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#D97706]" />
+                    <span>Pending</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Unified Single Table: Left Sticky Quota Row = Exact Row Master for Right Timeline */}
+              <div className="flex-1 overflow-auto">
+                <table className="border-collapse text-[11px]" style={{ width: 'max-content', minWidth: '100%' }}>
+                  <thead className="sticky top-0 z-20 bg-[#F3F3F3] dark:bg-[#242424]">
+                    <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E]">
+                      <th className="sticky left-0 z-30 bg-[#F3F3F3] dark:bg-[#242424] px-3 py-2 text-left font-semibold w-[260px] min-w-[260px] max-w-[260px] border-r-2 border-[#D4D4D4] dark:border-[#555]">
+                        <div className="flex items-center justify-between">
+                          <span>Member</span>
+                          <span className="text-[10px] font-normal text-[#9A9A9A]">Quota (15d)</span>
+                        </div>
+                      </th>
+                      {columns.map((col) => (
+                        <th
+                          key={col.key}
+                          style={{ width: `${quotaCellWidth}px`, minWidth: `${quotaCellWidth}px` }}
+                          className={`relative px-1 py-1.5 text-center font-medium border-r border-[#EDEDED] dark:border-[#3D3D3D] select-none ${
+                            col.isWeekStart ? 'border-l-2 border-l-[#2563EB] dark:border-l-[#60A5FA]' : ''
+                          } ${col.isToday ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold' : ''}`}
+                        >
+                          <div>{col.label}</div>
+                          {col.sub && <div className="text-[9px] font-normal opacity-75">{col.sub}</div>}
+                          <div
+                            onMouseDown={startResizeCell}
+                            title="Drag to resize column width"
+                            className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-blue-500/40"
+                          />
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {teamsMap.map(([teamName, members]) => (
+                      <React.Fragment key={teamName}>
+                        <tr className="bg-[#FAFAFA] dark:bg-[#222222] border-b border-[#E5E5E5] dark:border-[#4E4E4E]">
+                          <td className="sticky left-0 z-10 bg-[#FAFAFA] dark:bg-[#222222] px-3 py-1.5 font-semibold text-[12px] text-gray-700 dark:text-gray-200 border-r-2 border-[#D4D4D4] dark:border-[#555]">
+                            {teamName}
+                          </td>
+                          <td colSpan={columns.length} className="bg-[#FAFAFA] dark:bg-[#222222]" />
+                        </tr>
+                        {members.map((m) => {
+                          const left = Math.max(0, Math.round((15 - calcUserQuotaUsed(m.id)) * 10) / 10);
+                          const entries = userLeavesMap.get(m.id) || [];
+                          return (
+                            <tr
+                              key={m.id}
+                              className="border-b border-[#EDEDED] dark:border-[#3D3D3D] h-[42px] hover:bg-gray-50/70 dark:hover:bg-[#323232]"
+                            >
+                              {/* Master Quota Row Cell (sticky left) */}
+                              <td className="sticky left-0 z-10 bg-white dark:bg-[#2A2A2A] px-3 py-1 border-r-2 border-[#D4D4D4] dark:border-[#555] w-[260px] min-w-[260px] max-w-[260px]">
+                                <div className="flex items-center justify-between text-[12px]">
+                                  <div className="flex items-center space-x-2 min-w-0 pr-2">
+                                    <ApexAvatar src={m.avatar} name={m.name} initials={m.initials} color={m.color} size={28} />
+                                    <span className="truncate font-medium">{m.name}</span>
+                                  </div>
+                                  <ApexProgressRing
+                                    value={left}
+                                    max={15}
+                                    size={30}
+                                    strokeWidth={3}
+                                    color={getLevelColor((left / 15) * 100)}
+                                    label={left}
+                                  />
+                                </div>
+                              </td>
+
+                              {/* Synchronized Timeline Cells */}
+                              {columns.map((col) => {
+                                const weekBorder = col.isWeekStart ? 'border-l-2 border-l-[#2563EB] dark:border-l-[#60A5FA]' : '';
+                                if (quotaTimelineMode === 'year' && col.monthIdx !== undefined) {
+                                  const prefix = `${anchorYear}-${pad2(col.monthIdx + 1)}-`;
+                                  const matched = entries.filter((e) => e.span.date.startsWith(prefix));
+                                  const totalDays = Math.round(matched.reduce((s, e) => s + e.span.dayWeight, 0) * 10) / 10;
+                                  const hasApproved = matched.some((e) => e.lv.status === 'approved');
+                                  return (
+                                    <td
+                                      key={col.key}
+                                      style={{ width: `${quotaCellWidth}px`, minWidth: `${quotaCellWidth}px` }}
+                                      className={`px-0.5 py-1 text-center border-r border-[#EDEDED] dark:border-[#3D3D3D] ${weekBorder} ${
+                                        col.isToday ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                                      }`}
+                                      title={
+                                        matched.length > 0
+                                          ? matched
+                                              .map((e) => `${e.span.date} (${e.span.startTime}-${e.span.endTime}) · ${e.lv.status} · ${e.lv.reason || ''}`)
+                                              .join('\n')
+                                          : undefined
+                                      }
+                                    >
+                                      {totalDays > 0 && (
+                                        <span
+                                          className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold text-white"
+                                          style={{ backgroundColor: hasApproved ? '#15803D' : '#D97706' }}
+                                        >
+                                          {totalDays}d
+                                        </span>
+                                      )}
+                                    </td>
+                                  );
+                                }
+
+                                if ((quotaTimelineMode === 'today' || quotaTimelineMode === 'day') && col.hourStart !== undefined) {
+                                  const slotStart = col.hourStart * 60;
+                                  const slotEnd = (col.hourStart + 1) * 60;
+                                  const hit = entries.find((e) => {
+                                    if (e.span.date !== col.dateStr) return false;
+                                    const [sh, sm] = e.span.startTime.split(':').map(Number);
+                                    const [eh, em] = e.span.endTime.split(':').map(Number);
+                                    const sMin = sh * 60 + sm;
+                                    const eMin = eh * 60 + em;
+                                    return sMin < slotEnd && eMin > slotStart;
+                                  });
+                                  return (
+                                    <td
+                                      key={col.key}
+                                      style={{ width: `${quotaCellWidth}px`, minWidth: `${quotaCellWidth}px` }}
+                                      className={`p-0.5 border-r border-[#EDEDED] dark:border-[#3D3D3D] ${weekBorder} ${
+                                        col.isToday ? 'bg-blue-50/30 dark:bg-blue-950/15' : ''
+                                      }`}
+                                      title={
+                                        hit
+                                          ? `${hit.span.date} ${hit.span.startTime}-${hit.span.endTime} (${hit.lv.status}) ${hit.lv.reason || ''}`
+                                          : undefined
+                                      }
+                                    >
+                                      {hit && (
+                                        <div
+                                          className="h-6 rounded-[3px] w-full"
+                                          style={{
+                                            backgroundColor: hit.lv.status === 'approved' ? '#15803D' : '#D97706',
+                                          }}
+                                        />
+                                      )}
+                                    </td>
+                                  );
+                                }
+
+                                // Week / Month cell (Mon-Fri only)
+                                const matched = entries.filter((e) => e.span.date === col.dateStr);
+                                const daySum = Math.round(matched.reduce((s, e) => s + e.span.dayWeight, 0) * 10) / 10;
+                                const hit = matched[0];
+                                return (
+                                  <td
+                                    key={col.key}
+                                    style={{ width: `${quotaCellWidth}px`, minWidth: `${quotaCellWidth}px` }}
+                                    className={`p-0.5 text-center border-r border-[#EDEDED] dark:border-[#3D3D3D] ${weekBorder} ${
+                                      col.isToday ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                                    }`}
+                                    title={
+                                      matched.length > 0
+                                        ? matched
+                                            .map((e) => `${e.span.date} ${e.span.startTime}-${e.span.endTime} (${e.lv.status}) ${e.lv.reason || ''}`)
+                                            .join('\n')
+                                        : undefined
+                                    }
+                                  >
+                                    {hit && (
+                                      <div
+                                        className="h-6 rounded-[3px] text-white text-[10px] font-semibold flex items-center justify-center px-1 truncate"
+                                        style={{
+                                          backgroundColor: hit.lv.status === 'approved' ? '#15803D' : '#D97706',
+                                        }}
+                                      >
+                                        {quotaCellWidth >= 72
+                                          ? `${hit.span.startTime.slice(0, 5)}-${hit.span.endTime.slice(0, 5)}`
+                                          : daySum >= 1
+                                          ? '1'
+                                          : '½'}
+                                      </div>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -1467,32 +1491,60 @@ export const LeaveView: React.FC = () => {
                   <span>Cc</span>
                   <span className="text-[#9A9A9A] font-normal">{selectedCcSummary}</span>
                 </label>
-                <div className="mb-1.5 shrink-0">
-                  <ApexTextBox
-                    value={ccSearch}
-                    onChange={setCcSearch}
-                    hint="Search"
-                    isSearch
-                    className="w-full"
-                  />
-                </div>
-                <div className="max-h-[120px] overflow-y-auto mb-3 space-y-1 shrink-0">
-                  {ccCandidates.map((u) => (
-                    <label key={u.id} className="flex items-center space-x-2 px-1 py-0.5 text-[12px] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={leaveCcIds.includes(u.id)}
-                        onChange={(e) =>
-                          setLeaveCcIds((prev) =>
-                            e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)
-                          )
-                        }
-                        className="w-4 h-4 shrink-0"
-                      />
-                      <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={30} />
-                      <span className="truncate">{u.name}</span>
-                    </label>
-                  ))}
+                <div className="relative mb-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsCcDropdownOpen((v) => !v)}
+                    className="w-full h-[30px] px-2.5 flex items-center justify-between border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] rounded-[4px] text-[12px] hover:border-[var(--apex-control-hover-border)]"
+                  >
+                    <span className="truncate text-left">
+                      {leaveCcIds.length === 0
+                        ? 'Select Cc...'
+                        : leaveCcIds
+                            .map((id) => users.find((u) => u.id === id)?.name)
+                            .filter(Boolean)
+                            .join(', ')}
+                    </span>
+                    <ChevronDown size={14} className="text-[#9A9A9A] shrink-0 ml-1" />
+                  </button>
+                  {isCcDropdownOpen && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => setIsCcDropdownOpen(false)} />
+                      <div className="absolute left-0 right-0 mt-1 z-40 bg-[var(--apex-control-bg)] border border-[var(--apex-popup-border)] rounded-[4px] shadow-lg p-2 space-y-1.5">
+                        <ApexTextBox
+                          value={ccSearch}
+                          onChange={setCcSearch}
+                          hint="Search"
+                          isSearch
+                          className="w-full"
+                        />
+                        <div className="max-h-[180px] overflow-y-auto space-y-1">
+                          {ccCandidates.map((u) => (
+                            <label
+                              key={u.id}
+                              className="flex items-center space-x-2 px-1.5 py-1 rounded-[4px] hover:bg-[var(--apex-control-hover-bg)] text-[12px] cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={leaveCcIds.includes(u.id)}
+                                onChange={(e) =>
+                                  setLeaveCcIds((prev) =>
+                                    e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)
+                                  )
+                                }
+                                className="w-3.5 h-3.5 shrink-0"
+                              />
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={26} />
+                              <span className="truncate">{u.name}</span>
+                            </label>
+                          ))}
+                          {ccCandidates.length === 0 && (
+                            <div className="text-[11px] text-[#9A9A9A] text-center py-3">No matching users</div>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Spans list */}

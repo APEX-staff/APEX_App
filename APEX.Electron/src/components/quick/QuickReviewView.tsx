@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   X,
   Pin,
@@ -15,6 +15,7 @@ import {
   Eye,
   Plus,
   CalendarPlus,
+  CalendarDays,
   Check,
   Paperclip,
 } from 'lucide-react';
@@ -34,14 +35,18 @@ import {
 import { isEngineerTeam } from '@/utils/permissionUtils';
 import { isTaskToday } from '@/utils/taskFilterUtils';
 import { setupService } from '@/services/setupService';
-import { leaveService } from '@/services/leaveService';
+import { leaveService, LeaveItem } from '@/services/leaveService';
 import { notifyService } from '@/services/notifyService';
+import { getSupabase } from '@/services/supabase';
 import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
 import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
 import {
+  ApexAvatar,
   ApexDotsLoader,
   ApexProgressRing,
   ApexProjectCard,
+  ApexSelect,
+  ApexTextBox,
   ApexUserCard,
 } from '@/components/ui/ApexControls';
 import {
@@ -100,8 +105,9 @@ export const QuickReviewView: React.FC = () => {
     pushToast,
   } = useAppStore();
 
-  const [tab, setTab] = useState<'tasks' | 'notify'>('tasks');
-  const [taskScope, setTaskScope] = useState<'to' | 'by'>('to');
+  const [tab, setTab] = useState<'tasks' | 'leave' | 'notify'>('tasks');
+  const [showToMe, setShowToMe] = useState(true);
+  const [showByMe, setShowByMe] = useState(false);
   const [selectedStatuses, setSelectedStatuses] = useState<number[]>([...ACTIVE_STATUSES]);
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -113,16 +119,23 @@ export const QuickReviewView: React.FC = () => {
   const [pendingCardFiles, setPendingCardFiles] = useState<Record<string, File[]>>({});
   const [busyTaskIds, setBusyTaskIds] = useState<Record<string, boolean>>({});
 
+  // Quick Leave tab data
+  const [quickLeaves, setQuickLeaves] = useState<LeaveItem[]>([]);
+  const [busyLeaveIds, setBusyLeaveIds] = useState<Record<string, boolean>>({});
+
   // Quick New Task & Quick New Leave modals
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [isNewLeaveOpen, setIsNewLeaveOpen] = useState(false);
   const [qLeaveType, setQLeaveType] = useState('annual');
-  const [qLeaveDate, setQLeaveDate] = useState(() => {
+  const [qLeaveDateInput, setQLeaveDateInput] = useState(() => {
     const n = new Date();
     return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
   });
-  const [qLeavePeriod, setQLeavePeriod] = useState<'full' | 'morning' | 'afternoon'>('full');
+  const [qLeaveDays, setQLeaveDays] = useState<Array<{ date: string; period: 'full' | 'morning' | 'afternoon' }>>([]);
   const [qLeaveApprover, setQLeaveApprover] = useState('');
+  const [qLeaveCcIds, setQLeaveCcIds] = useState<string[]>([]);
+  const [qLeaveCcSearch, setQLeaveCcSearch] = useState('');
+  const [isQLeaveCcOpen, setIsQLeaveCcOpen] = useState(false);
   const [qLeaveReason, setQLeaveReason] = useState('');
   const [isSavingLeave, setIsSavingLeave] = useState(false);
 
@@ -164,9 +177,75 @@ export const QuickReviewView: React.FC = () => {
     setTimeout(() => setCopiedUrl(false), 1500);
   };
 
+  const loadQuickLeaves = useCallback(async () => {
+    if (!currentUser?.id) return;
+    try {
+      const list = await leaveService.fetchLeavesForUser(currentUser.id);
+      setQuickLeaves(list);
+    } catch {
+      // ignore
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    loadQuickLeaves();
+    const supabase = getSupabase();
+    const ch = supabase
+      .channel('quick-review-leaves')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave' }, () => loadQuickLeaves())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Leave_Span' }, () => loadQuickLeaves())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [loadQuickLeaves]);
+
+  const pendingApprovalLeaves = useMemo(
+    () => quickLeaves.filter((lv) => lv.userId !== currentUser.id && lv.status === 'pending'),
+    [quickLeaves, currentUser.id]
+  );
+
+  const myQuickLeaves = useMemo(
+    () => quickLeaves.filter((lv) => lv.userId === currentUser.id).slice(0, 20),
+    [quickLeaves, currentUser.id]
+  );
+
+  const handleQuickLeaveDecision = async (lv: LeaveItem, decision: 'approved' | 'rejected') => {
+    if (busyLeaveIds[lv.id]) return;
+    setBusyLeaveIds((prev) => ({ ...prev, [lv.id]: true }));
+    try {
+      await leaveService.updateLeaveStatus(lv.id, decision);
+      await notifyService
+        .insertNotify({
+          send_to_id: lv.userId,
+          create_by_id: currentUser.id,
+          kind: 'leave',
+          title: decision === 'approved' ? 'Leave Approved' : 'Leave Rejected',
+          body: `${currentUser.name} ${decision} your ${lv.type} leave (${lv.reason || '-'})`,
+        })
+        .catch(() => {});
+      await loadQuickLeaves();
+      pushToast(
+        decision === 'approved' ? 'Approved' : 'Rejected',
+        `Leave request ${decision}.`,
+        decision === 'approved' ? 'success' : 'info'
+      );
+    } catch (err) {
+      console.error('Quick leave decision failed:', err);
+      pushToast('Error', 'Could not update leave status.', 'error');
+    } finally {
+      setBusyLeaveIds((prev) => {
+        const next = { ...prev };
+        delete next[lv.id];
+        return next;
+      });
+    }
+  };
+
   const handleRefresh = () => {
     initData();
     refreshNotifications();
+    loadQuickLeaves();
   };
 
   const handleCardFileDrop = (e: React.DragEvent, task: TaskItem) => {
@@ -226,45 +305,75 @@ export const QuickReviewView: React.FC = () => {
     return filtered.length > 0 ? filtered : active;
   }, [users, roles, userRoles, currentUser]);
 
+  const ccOptions = useMemo(() => {
+    const active = users.filter(
+      (u) => (u.layout || '').toLowerCase() !== 'delete' && u.id !== currentUser.id && u.id !== qLeaveApprover
+    );
+    const ccRoleIds = new Set(roles.filter((r) => r.can_cc).map((r) => r.id));
+    const ccUserIds = new Set(userRoles.filter((ur) => ccRoleIds.has(ur.role_id)).map((ur) => ur.user_id));
+    const pool = active.filter((u) => ccUserIds.has(u.id));
+    const base = pool.length > 0 ? pool : active;
+    const q = qLeaveCcSearch.trim().toLowerCase();
+    return q ? base.filter((u) => u.name.toLowerCase().includes(q)) : base;
+  }, [users, roles, userRoles, currentUser.id, qLeaveApprover, qLeaveCcSearch]);
+
   const openQuickNewLeave = () => {
     const n = new Date();
+    const todayIso = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
     setQLeaveType('annual');
-    setQLeaveDate(`${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`);
-    setQLeavePeriod('full');
+    setQLeaveDateInput(todayIso);
+    setQLeaveDays([{ date: todayIso, period: 'full' }]);
     setQLeaveApprover(currentUser.managerId || approverOptions[0]?.id || '');
+    setQLeaveCcIds([]);
+    setQLeaveCcSearch('');
+    setIsQLeaveCcOpen(false);
     setQLeaveReason('');
     setIsNewLeaveOpen(true);
   };
 
+  const addQuickLeaveDay = (dateStr: string) => {
+    if (!dateStr) return;
+    setQLeaveDays((prev) => {
+      if (prev.some((d) => d.date === dateStr)) return prev;
+      return [...prev, { date: dateStr, period: 'full' as const }].sort((a, b) => a.date.localeCompare(b.date));
+    });
+  };
+
   const handleSaveQuickLeave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!qLeaveDate || !qLeaveApprover || !qLeaveReason.trim() || isSavingLeave) return;
+    if (qLeaveDays.length === 0 || !qLeaveApprover || !qLeaveReason.trim() || isSavingLeave) return;
     setIsSavingLeave(true);
     try {
-      const startTime = qLeavePeriod === 'afternoon' ? '13:30' : '08:30';
-      const endTime = qLeavePeriod === 'morning' ? '12:30' : '17:30';
-      const startAt = new Date(`${qLeaveDate}T${startTime}:00`).toISOString();
-      const endAt = new Date(`${qLeaveDate}T${endTime}:00`).toISOString();
+      const spans = qLeaveDays.map((d) => {
+        const startTime = d.period === 'afternoon' ? '13:30' : '08:30';
+        const endTime = d.period === 'morning' ? '12:30' : '17:30';
+        return {
+          startAt: new Date(`${d.date}T${startTime}:00`).toISOString(),
+          endAt: new Date(`${d.date}T${endTime}:00`).toISOString(),
+        };
+      });
       await leaveService.createLeave({
         userId: currentUser.id,
         approverId: qLeaveApprover,
-        ccIds: [],
+        ccIds: qLeaveCcIds,
         type: qLeaveType,
         reason: qLeaveReason.trim(),
         status: 'pending',
-        spans: [{ startAt, endAt }],
+        spans,
       });
+      const dateSummary = qLeaveDays.map((d) => d.date).join(', ');
       await notifyService
         .insertNotify({
           send_to_id: qLeaveApprover,
           create_by_id: currentUser.id,
           kind: 'leave',
           title: 'Leave Request',
-          body: `${currentUser.name} requested ${qLeaveType} leave on ${qLeaveDate} (${qLeaveReason.trim()})`,
+          body: `${currentUser.name} requested ${qLeaveType} leave (${dateSummary}) — ${qLeaveReason.trim()}`,
         })
         .catch(() => {});
       setIsNewLeaveOpen(false);
-      pushToast('Leave Sent', 'Leave request submitted for approval.', 'success');
+      await loadQuickLeaves();
+      pushToast('Leave Sent', `Submitted ${qLeaveDays.length} day(s) for approval.`, 'success');
     } catch (err) {
       console.error('Quick leave save failed:', err);
       pushToast('Error', 'Could not submit leave request.', 'error');
@@ -309,12 +418,13 @@ export const QuickReviewView: React.FC = () => {
   );
 
   const activeTasks = useMemo(() => {
-    return baseFilteredTasks.filter((t) =>
-      taskScope === 'to'
-        ? t.assignedToId === currentUser.id
-        : t.assignedById === currentUser.id
-    );
-  }, [baseFilteredTasks, taskScope, currentUser.id]);
+    if (!showToMe && !showByMe) return [];
+    return baseFilteredTasks.filter((t) => {
+      const matchTo = showToMe && t.assignedToId === currentUser.id;
+      const matchBy = showByMe && t.assignedById === currentUser.id;
+      return matchTo || matchBy;
+    });
+  }, [baseFilteredTasks, showToMe, showByMe, currentUser.id]);
 
   // Group vertically by Project
   const projectGroups = useMemo(() => {
@@ -360,20 +470,36 @@ export const QuickReviewView: React.FC = () => {
   };
 
   return (
-    <div className="relative w-[300px] h-screen flex flex-col overflow-hidden bg-[var(--apex-base-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-base-border)] select-none text-[12px]">
-      {/* Draggable Title Bar */}
+    <div className="relative w-full h-screen flex flex-col overflow-hidden bg-[var(--apex-base-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-base-border)] select-none text-[12px]">
+      {/* Draggable Title Bar with integrated Opacity Slider (no Quick Review text) */}
       <div
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-        className="h-8 px-2.5 flex items-center justify-between bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0"
+        className="h-9 px-2.5 flex items-center justify-between gap-2 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0"
       >
-        <div className="flex items-center space-x-1.5 min-w-0">
+        <div
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          className="flex items-center space-x-2 flex-1 min-w-0"
+        >
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               isRealtimeConnected ? 'bg-emerald-500' : 'bg-amber-500'
             }`}
             title={isRealtimeConnected ? 'Realtime connected' : 'Connecting...'}
           />
-          <span className="font-bold text-[12px] truncate">APEX Quick Review</span>
+          <Eye size={13} className="text-[var(--apex-control-disabled-fg)] shrink-0" />
+          <input
+            type="range"
+            min={0.25}
+            max={1}
+            step={0.05}
+            value={opacity}
+            onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
+            className="flex-1 max-w-[180px] h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
+            title="Window opacity"
+          />
+          <span className="text-[11px] tabular-nums w-8 text-right text-[var(--apex-control-disabled-fg)] shrink-0">
+            {Math.round(opacity * 100)}%
+          </span>
         </div>
         <div
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -393,29 +519,11 @@ export const QuickReviewView: React.FC = () => {
             type="button"
             onClick={() => window.electronAPI?.closeQuickReview?.()}
             className="w-6 h-6 rounded flex items-center justify-center hover:bg-red-500 hover:text-white text-[var(--apex-control-disabled-fg)]"
-            title="Close Quick Review"
+            title="Close"
           >
             <X size={13} />
           </button>
         </div>
-      </div>
-
-      {/* Transparency / Opacity Slider */}
-      <div className="px-2.5 py-1.5 flex items-center space-x-2 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0">
-        <Eye size={12} className="text-[var(--apex-control-disabled-fg)] shrink-0" />
-        <input
-          type="range"
-          min={0.25}
-          max={1}
-          step={0.05}
-          value={opacity}
-          onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
-          className="flex-1 h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
-          title="Window opacity"
-        />
-        <span className="text-[11px] tabular-nums w-8 text-right text-[var(--apex-control-disabled-fg)]">
-          {Math.round(opacity * 100)}%
-        </span>
       </div>
 
       {/* Quick Web & Desktop Link Actions */}
@@ -481,12 +589,12 @@ export const QuickReviewView: React.FC = () => {
         </div>
       )}
 
-      {/* Tasks / Notify Switcher */}
-      <div className="grid grid-cols-2 border-b border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0">
+      {/* Tasks / Leave / Notify Switcher */}
+      <div className="grid grid-cols-3 border-b border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0">
         <button
           type="button"
           onClick={() => setTab('tasks')}
-          className={`h-8 flex items-center justify-center space-x-1.5 text-[12px] font-medium border-b-2 transition-colors ${
+          className={`h-8 flex items-center justify-center space-x-1 text-[11px] font-medium border-b-2 transition-colors ${
             tab === 'tasks'
               ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
               : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
@@ -497,8 +605,25 @@ export const QuickReviewView: React.FC = () => {
         </button>
         <button
           type="button"
+          onClick={() => setTab('leave')}
+          className={`h-8 flex items-center justify-center space-x-1 text-[11px] font-medium border-b-2 transition-colors ${
+            tab === 'leave'
+              ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
+              : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
+          }`}
+        >
+          <CalendarDays size={13} />
+          <span>Leave</span>
+          {pendingApprovalLeaves.length > 0 && (
+            <span className="px-1.5 min-w-[16px] h-[16px] rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center">
+              {pendingApprovalLeaves.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('notify')}
-          className={`h-8 flex items-center justify-center space-x-1.5 text-[12px] font-medium border-b-2 transition-colors ${
+          className={`h-8 flex items-center justify-center space-x-1 text-[11px] font-medium border-b-2 transition-colors ${
             tab === 'notify'
               ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
               : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
@@ -517,31 +642,27 @@ export const QuickReviewView: React.FC = () => {
       {/* Body */}
       {tab === 'tasks' ? (
         <div className="flex-1 flex flex-col min-h-0">
-          {/* To Me / By Me Toggle + Search + Status Multi-Select Combobox */}
+          {/* Compact To Me / By Me Checkboxes + Search + Status Multi-Select Combobox */}
           <div className="p-2 space-y-1.5 border-b border-[var(--apex-base-border)] shrink-0">
-            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)]">
-              <button
-                type="button"
-                onClick={() => setTaskScope('to')}
-                className={`h-[24px] rounded-[3px] text-[11px] font-medium transition-colors ${
-                  taskScope === 'to'
-                    ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
-                    : 'text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
-                }`}
-              >
-                To Me ({toMeCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTaskScope('by')}
-                className={`h-[24px] rounded-[3px] text-[11px] font-medium transition-colors ${
-                  taskScope === 'by'
-                    ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)]'
-                    : 'text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
-                }`}
-              >
-                By Me ({byMeCount})
-              </button>
+            <div className="flex items-center space-x-4 px-0.5">
+              <label className="flex items-center space-x-1.5 text-[11px] font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showToMe}
+                  onChange={(e) => setShowToMe(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-gray-400"
+                />
+                <span>To Me ({toMeCount})</span>
+              </label>
+              <label className="flex items-center space-x-1.5 text-[11px] font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showByMe}
+                  onChange={(e) => setShowByMe(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-gray-400"
+                />
+                <span>By Me ({byMeCount})</span>
+              </label>
             </div>
             <div className="flex items-center space-x-1.5">
             <input
@@ -863,6 +984,136 @@ export const QuickReviewView: React.FC = () => {
             )}
           </div>
         </div>
+      ) : tab === 'leave' ? (
+        <div className="flex-1 overflow-y-auto p-2 space-y-3">
+          {/* Quick Approval Queue for Member Leaves */}
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 mb-1.5 px-0.5">
+              Pending Approval ({pendingApprovalLeaves.length})
+            </div>
+            {pendingApprovalLeaves.length === 0 ? (
+              <div className="text-center text-[11px] text-[var(--apex-control-disabled-fg)] py-3 border border-dashed border-[var(--apex-base-border)] rounded-[4px]">
+                No pending leave requests to approve
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {pendingApprovalLeaves.map((lv) => {
+                  const reqUser = users.find((u) => u.id === lv.userId);
+                  const isBusy = Boolean(busyLeaveIds[lv.id]);
+                  const datesText = lv.spans
+                    .map((sp) => {
+                      const s = new Date(sp.startAt);
+                      const e = new Date(sp.endAt);
+                      if (isNaN(s.getTime())) return sp.startAt.slice(0, 10);
+                      const ds = `${String(s.getDate()).padStart(2, '0')}/${String(s.getMonth() + 1).padStart(2, '0')}`;
+                      const st = `${String(s.getHours()).padStart(2, '0')}:${String(s.getMinutes()).padStart(2, '0')}`;
+                      const et = `${String(e.getHours()).padStart(2, '0')}:${String(e.getMinutes()).padStart(2, '0')}`;
+                      return `${ds} (${st}-${et})`;
+                    })
+                    .join(', ');
+                  return (
+                    <div
+                      key={lv.id}
+                      className="relative rounded-[4px] border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#2A2A2A] p-2.5 space-y-1.5"
+                    >
+                      {isBusy && (
+                        <div className="absolute inset-0 z-10 rounded-[4px] bg-white/70 dark:bg-[#2A2A2A]/75 flex items-center justify-center">
+                          <ApexDotsLoader dotSize={7} />
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2 min-w-0">
+                          <ApexAvatar
+                            src={reqUser?.avatar}
+                            name={reqUser?.name}
+                            initials={reqUser?.initials}
+                            color={reqUser?.color}
+                            size={26}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[12px] truncate">{reqUser?.name || 'Member'}</div>
+                            <div className="text-[10px] text-[#9A9A9A] capitalize">{lv.type} leave</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center space-x-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickLeaveDecision(lv, 'approved')}
+                            className="px-2 h-[24px] rounded-[4px] bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-medium flex items-center space-x-0.5"
+                            title="Approve"
+                          >
+                            <Check size={12} />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickLeaveDecision(lv, 'rejected')}
+                            className="w-[24px] h-[24px] rounded-[4px] bg-red-600 hover:bg-red-700 text-white flex items-center justify-center"
+                            title="Reject"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-gray-700 dark:text-gray-200">{lv.reason || '-'}</div>
+                      <div className="text-[10px] text-[#9A9A9A]">{datesText || '-'}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* My Leaves */}
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--apex-control-disabled-fg)] mb-1.5 px-0.5">
+              My Leaves ({myQuickLeaves.length})
+            </div>
+            {myQuickLeaves.length === 0 ? (
+              <div className="text-center text-[11px] text-[var(--apex-control-disabled-fg)] py-4">
+                No leave requests
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {myQuickLeaves.map((lv) => {
+                  const statusColor =
+                    lv.status === 'approved'
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : lv.status === 'rejected'
+                      ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                      : lv.status === 'pending'
+                      ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300';
+                  const datesText = lv.spans
+                    .map((sp) => {
+                      const s = new Date(sp.startAt);
+                      return isNaN(s.getTime())
+                        ? sp.startAt.slice(0, 10)
+                        : `${String(s.getDate()).padStart(2, '0')}/${String(s.getMonth() + 1).padStart(2, '0')}`;
+                    })
+                    .join(', ');
+                  return (
+                    <div
+                      key={lv.id}
+                      className="rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] p-2 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[11px] capitalize truncate">{lv.type} Leave</span>
+                        <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold capitalize ${statusColor}`}>
+                          {lv.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] truncate">{lv.reason || '-'}</div>
+                      <div className="text-[10px] text-[#9A9A9A]">{datesText || '-'}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0">
           {unreadNotifyCount > 0 && (
@@ -929,77 +1180,187 @@ export const QuickReviewView: React.FC = () => {
         </div>
       )}
 
-      {/* Quick New Task Dialog */}
+      {/* Quick New Task Dialog (stacked vertical for mobile width) */}
       <NewTaskDialog
         isOpen={isNewTaskOpen}
         onClose={() => setIsNewTaskOpen(false)}
+        compactVertical
       />
 
-      {/* Quick New Leave Modal */}
+      {/* Quick New Leave Modal (Multi-day + Searchable CC Combobox) */}
       {isNewLeaveOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-2">
-          <div className="w-full max-w-[280px] bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] p-3 relative shadow-xl">
+          <div className="w-full max-w-[366px] max-h-[90vh] overflow-y-auto bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] p-3.5 relative shadow-xl">
             <button
               type="button"
               onClick={() => setIsNewLeaveOpen(false)}
               className="absolute top-2.5 right-2.5 text-gray-500 hover:text-black dark:hover:text-white"
             >
-              <X size={15} />
+              <X size={16} />
             </button>
-            <h3 className="text-[13px] font-semibold mb-2.5">New Leave</h3>
-            <form onSubmit={handleSaveQuickLeave} className="space-y-2 text-[11px]">
+            <h3 className="text-[14px] font-semibold mb-3">New Leave</h3>
+            <form onSubmit={handleSaveQuickLeave} className="space-y-2.5 text-[11px]">
               <div>
                 <label className="block text-[10px] text-gray-500 mb-0.5">Type</label>
-                <select
+                <ApexSelect
                   value={qLeaveType}
-                  onChange={(e) => setQLeaveType(e.target.value)}
-                  className="w-full h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
-                >
-                  <option value="annual">Annual Leave</option>
-                  <option value="sick">Sick Leave</option>
-                  <option value="unpaid">Unpaid Leave</option>
-                  <option value="personal">Personal Leave</option>
-                </select>
+                  onChange={setQLeaveType}
+                  options={[
+                    { value: 'annual', label: 'Annual Leave' },
+                    { value: 'sick', label: 'Sick Leave' },
+                    { value: 'unpaid', label: 'Unpaid Leave' },
+                    { value: 'personal', label: 'Personal Leave' },
+                    { value: 'public', label: 'Public Holiday' },
+                    { value: 'parental', label: 'Parental Leave' },
+                    { value: 'compassionate', label: 'Compassionate' },
+                  ]}
+                />
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <div>
-                  <label className="block text-[10px] text-gray-500 mb-0.5">Date</label>
-                  <input
-                    type="date"
-                    value={qLeaveDate}
-                    onChange={(e) => setQLeaveDate(e.target.value)}
-                    required
-                    className="w-full h-[28px] px-1.5 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-gray-500 mb-0.5">Period</label>
-                  <select
-                    value={qLeavePeriod}
-                    onChange={(e) => setQLeavePeriod(e.target.value as 'full' | 'morning' | 'afternoon')}
-                    className="w-full h-[28px] px-1.5 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
-                  >
-                    <option value="full">Full Day</option>
-                    <option value="morning">Morning</option>
-                    <option value="afternoon">Afternoon</option>
-                  </select>
-                </div>
-              </div>
+
               <div>
                 <label className="block text-[10px] text-gray-500 mb-0.5">Approver</label>
-                <select
+                <ApexSelect
                   value={qLeaveApprover}
-                  onChange={(e) => setQLeaveApprover(e.target.value)}
-                  required
-                  className="w-full h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
-                >
-                  {approverOptions.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
+                  searchable
+                  itemVariant="card"
+                  onChange={setQLeaveApprover}
+                  options={approverOptions.map((u) => ({
+                    value: u.id,
+                    label: u.name,
+                    searchText: `${u.name} ${u.team || ''}`,
+                  }))}
+                  renderOption={(opt) => {
+                    const u = approverOptions.find((x) => x.id === opt.value);
+                    return (
+                      <div className="flex items-center space-x-2 min-w-0">
+                        <ApexAvatar src={u?.avatar} name={u?.name} initials={u?.initials} color={u?.color} size={26} />
+                        <span className="truncate">{opt.label}</span>
+                      </div>
+                    );
+                  }}
+                />
               </div>
+
+              {/* Searchable CC Combobox */}
+              <div>
+                <label className="block text-[10px] text-gray-500 mb-0.5">
+                  Cc {qLeaveCcIds.length > 0 ? `(${qLeaveCcIds.length})` : ''}
+                </label>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsQLeaveCcOpen((v) => !v)}
+                    className="w-full h-[30px] px-2.5 flex items-center justify-between border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] rounded-[4px] text-[12px]"
+                  >
+                    <span className="truncate text-left">
+                      {qLeaveCcIds.length === 0
+                        ? 'Select Cc...'
+                        : qLeaveCcIds
+                            .map((id) => users.find((u) => u.id === id)?.name)
+                            .filter(Boolean)
+                            .join(', ')}
+                    </span>
+                    <ChevronDown size={13} className="text-[#9A9A9A] shrink-0 ml-1" />
+                  </button>
+                  {isQLeaveCcOpen && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => setIsQLeaveCcOpen(false)} />
+                      <div className="absolute left-0 right-0 mt-1 z-40 bg-[var(--apex-control-bg)] border border-[var(--apex-popup-border)] rounded-[4px] shadow-lg p-2 space-y-1.5">
+                        <ApexTextBox
+                          value={qLeaveCcSearch}
+                          onChange={setQLeaveCcSearch}
+                          hint="Search"
+                          isSearch
+                          className="w-full"
+                        />
+                        <div className="max-h-[150px] overflow-y-auto space-y-1">
+                          {ccOptions.map((u) => (
+                            <label
+                              key={u.id}
+                              className="flex items-center space-x-2 px-1.5 py-1 rounded-[4px] hover:bg-[var(--apex-control-hover-bg)] text-[11px] cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={qLeaveCcIds.includes(u.id)}
+                                onChange={(e) =>
+                                  setQLeaveCcIds((prev) =>
+                                    e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)
+                                  )
+                                }
+                                className="w-3.5 h-3.5 shrink-0"
+                              />
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={24} />
+                              <span className="truncate">{u.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Multi-Day Picker */}
+              <div>
+                <label className="block text-[10px] text-gray-500 mb-0.5">
+                  Dates ({qLeaveDays.length} day{qLeaveDays.length === 1 ? '' : 's'})
+                </label>
+                <div className="flex items-center space-x-1.5 mb-1.5">
+                  <input
+                    type="date"
+                    value={qLeaveDateInput}
+                    onChange={(e) => setQLeaveDateInput(e.target.value)}
+                    className="flex-1 h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addQuickLeaveDay(qLeaveDateInput)}
+                    className="px-2.5 h-[28px] rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-medium flex items-center space-x-1 shrink-0"
+                  >
+                    <Plus size={12} />
+                    <span>Add</span>
+                  </button>
+                </div>
+                <div className="space-y-1 max-h-[130px] overflow-y-auto">
+                  {qLeaveDays.map((d) => (
+                    <div
+                      key={d.date}
+                      className="flex items-center justify-between space-x-1.5 px-2 py-1 rounded bg-[#F7F7F7] dark:bg-[#222] border border-[#E5E5E5] dark:border-[#444]"
+                    >
+                      <span className="font-mono text-[11px]">{d.date}</span>
+                      <select
+                        value={d.period}
+                        onChange={(e) =>
+                          setQLeaveDays((prev) =>
+                            prev.map((x) =>
+                              x.date === d.date
+                                ? { ...x, period: e.target.value as 'full' | 'morning' | 'afternoon' }
+                                : x
+                            )
+                          )
+                        }
+                        className="h-[24px] px-1.5 rounded border border-gray-300 dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[10px]"
+                      >
+                        <option value="full">Full Day</option>
+                        <option value="morning">Morning</option>
+                        <option value="afternoon">Afternoon</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setQLeaveDays((prev) => prev.filter((x) => x.date !== d.date))}
+                        className="text-gray-400 hover:text-red-500"
+                        title="Remove date"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                  {qLeaveDays.length === 0 && (
+                    <div className="text-[10px] text-amber-600 text-center py-1">Please add at least 1 date</div>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-[10px] text-gray-500 mb-0.5">Reason</label>
                 <input
@@ -1008,21 +1369,22 @@ export const QuickReviewView: React.FC = () => {
                   onChange={(e) => setQLeaveReason(e.target.value)}
                   placeholder="Enter reason..."
                   required
-                  className="w-full h-[28px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
+                  className="w-full h-[30px] px-2 rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A]"
                 />
               </div>
+
               <div className="flex justify-end space-x-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setIsNewLeaveOpen(false)}
-                  className="px-2.5 h-[26px] rounded-[4px] border border-gray-300 dark:border-[#6A6A6A]"
+                  className="px-3 h-[28px] rounded-[4px] border border-gray-300 dark:border-[#6A6A6A]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingLeave || !qLeaveReason.trim() || !qLeaveApprover}
-                  className="px-3 h-[26px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] font-medium disabled:opacity-40"
+                  disabled={isSavingLeave || qLeaveDays.length === 0 || !qLeaveReason.trim() || !qLeaveApprover}
+                  className="px-3.5 h-[28px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] font-medium disabled:opacity-40"
                 >
                   {isSavingLeave ? 'Sending...' : 'Send'}
                 </button>
