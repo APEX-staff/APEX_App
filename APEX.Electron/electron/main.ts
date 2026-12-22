@@ -218,11 +218,11 @@ function createQuickReviewWindow(): BrowserWindow {
   }
 
   const workArea = screen.getPrimaryDisplay().workArea;
-  const MOBILE_RATIO = 390 / 844;
-  const winHeight = Math.min(844, Math.max(520, workArea.height - 24));
-  const winWidth = Math.round(winHeight * MOBILE_RATIO);
-  const x = workArea.x + workArea.width - winWidth - 8;
-  const y = workArea.y + Math.max(8, Math.floor((workArea.height - winHeight) / 2));
+  // Exact standard iPhone logical dimensions (iPhone 14/15/16: 390 x 844)
+  const winWidth = 390;
+  const winHeight = 844;
+  const x = Math.max(workArea.x, workArea.x + workArea.width - winWidth - 8);
+  const y = Math.max(workArea.y, workArea.y + Math.floor((workArea.height - winHeight) / 2));
 
   quickReviewWindow = new BrowserWindow({
     width: winWidth,

@@ -155,43 +155,43 @@ export const TaskFilterBar: React.FC<TaskFilterBarProps> = ({ onOpenNewTask }) =
               setIsStatusDropdownOpen(!isStatusDropdownOpen);
               setIsProjectDropdownOpen(false);
             }}
-            className="w-[140px] h-[30px] px-2.5 flex items-center justify-between bg-white border border-[#D4D4D4] rounded-[4px] hover:border-gray-500 text-[12px]"
+            className="w-[140px] h-[30px] px-2.5 flex items-center justify-between bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#4E4E4E] rounded-[4px] hover:border-gray-500 dark:hover:border-[#7A7A7A] text-[12px] text-[#1F1F1F] dark:text-[#F3F3F3]"
           >
-            <span className="truncate text-gray-600">
+            <span className="truncate text-gray-700 dark:text-gray-200">
               {selectedStatuses.length === 6 || selectedStatuses.length === 0
                 ? 'All Status'
                 : selectedStatuses.length === 1
                 ? statusOptions.find((s) => s.id === selectedStatuses[0])?.name || 'Status'
                 : `Status (${selectedStatuses.length})`}
             </span>
-            <ChevronDown size={14} className="text-gray-500 ml-1 shrink-0" />
+            <ChevronDown size={14} className="text-gray-500 dark:text-gray-400 ml-1 shrink-0" />
           </button>
 
           {isStatusDropdownOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setIsStatusDropdownOpen(false)} />
-              <div className="absolute right-0 mt-1 w-[160px] bg-white border border-gray-300 rounded py-1 z-40">
-                <label className="w-full px-3 py-1.5 text-left text-xs hover:bg-gray-100 flex items-center space-x-2 cursor-pointer border-b border-gray-100">
+              <div className="absolute right-0 mt-1 w-[160px] bg-white dark:bg-[#2A2A2A] border border-gray-300 dark:border-[#6A6A6A] text-[#1F1F1F] dark:text-[#F3F3F3] rounded-[4px] py-1 z-40 shadow-md">
+                <label className="w-full px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-2 cursor-pointer border-b border-gray-100 dark:border-[#444]">
                   <input
                     type="checkbox"
                     checked={selectedStatuses.length === 6}
                     onChange={() =>
                       setSelectedStatuses(selectedStatuses.length === 6 ? [] : [0, 1, 2, 3, 4, 5])
                     }
-                    className="w-3.5 h-3.5 rounded border-gray-400 text-black"
+                    className="w-3.5 h-3.5 rounded border-gray-400 dark:border-[#6A6A6A]"
                   />
                   <span className="font-semibold">All</span>
                 </label>
                 {statusOptions.map((st) => (
                   <label
                     key={st.id}
-                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-gray-100 flex items-center space-x-2 cursor-pointer"
+                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-2 cursor-pointer"
                   >
                     <input
                       type="checkbox"
                       checked={selectedStatuses.includes(st.id)}
                       onChange={() => toggleStatus(st.id)}
-                      className="w-3.5 h-3.5 rounded border-gray-400 text-black"
+                      className="w-3.5 h-3.5 rounded border-gray-400 dark:border-[#6A6A6A]"
                     />
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"

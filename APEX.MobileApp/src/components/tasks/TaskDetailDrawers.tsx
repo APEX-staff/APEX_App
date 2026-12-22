@@ -1457,19 +1457,19 @@ export const ShareTaskDialog: React.FC<ShareTaskDialogProps> = ({ task, onClose 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm select-none">
-      <div className="bg-white rounded-[4px] border border-gray-200 p-5 w-[440px] max-w-[92vw]">
+      <div className="bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] rounded-[4px] border border-gray-200 dark:border-[#6A6A6A] p-5 w-[440px] max-w-[92vw]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center space-x-2">
-            <Share2 size={16} className="text-blue-600" />
-            <h3 className="text-[14px] font-semibold text-black">Share Task</h3>
+            <Share2 size={16} className="text-blue-600 dark:text-blue-400" />
+            <h3 className="text-[14px] font-semibold text-black dark:text-white">Share Task</h3>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-black">
+          <button onClick={onClose} className="text-gray-400 hover:text-black dark:hover:text-white">
             <X size={16} />
           </button>
         </div>
 
-        <div className="text-xs text-gray-600 mb-3 truncate">
-          Task: <span className="font-semibold text-black">{task.name}</span>
+        <div className="text-xs text-gray-600 dark:text-gray-300 mb-3 truncate">
+          Task: <span className="font-semibold text-black dark:text-white">{task.name}</span>
         </div>
 
         <div className="relative mb-2">
@@ -1478,16 +1478,16 @@ export const ShareTaskDialog: React.FC<ShareTaskDialogProps> = ({ task, onClose 
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search user..."
-            className="w-full h-[30px] pl-7 pr-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none"
+            className="w-full h-[30px] pl-7 pr-2 border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#222] text-[#1F1F1F] dark:text-[#F3F3F3] rounded-[4px] text-xs focus:outline-none"
           />
           <Search size={13} className="absolute left-2 top-2 text-gray-400" />
         </div>
 
-        <div className="border border-gray-200 rounded max-h-48 overflow-y-auto p-2 space-y-1.5 mb-3 text-xs">
+        <div className="border border-gray-200 dark:border-[#4E4E4E] rounded max-h-48 overflow-y-auto p-2 space-y-1.5 mb-3 text-xs">
           {filteredUsers.map((u) => {
             const checked = selectedUserIds.includes(u.id);
             return (
-              <label key={u.id} className="flex items-center space-x-2 cursor-pointer py-0.5">
+              <label key={u.id} className="flex items-center space-x-2 cursor-pointer py-0.5 hover:bg-gray-100 dark:hover:bg-[#3A3A3A] rounded px-1">
                 <input
                   type="checkbox"
                   checked={checked}
@@ -1496,9 +1496,9 @@ export const ShareTaskDialog: React.FC<ShareTaskDialogProps> = ({ task, onClose 
                       checked ? selectedUserIds.filter((x) => x !== u.id) : [...selectedUserIds, u.id]
                     )
                   }
-                  className="w-3.5 h-3.5 rounded border-gray-400 text-black"
+                  className="w-3.5 h-3.5 rounded border-gray-400 dark:border-[#6A6A6A]"
                 />
-                <span className="truncate font-medium text-gray-800">{u.name}</span>
+                <span className="truncate font-medium text-gray-800 dark:text-gray-100">{u.name}</span>
                 <span className="text-[10px] text-gray-400 ml-auto">{u.team}</span>
               </label>
             );
