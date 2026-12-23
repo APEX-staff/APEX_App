@@ -1,4 +1,4 @@
-﻿import React, { useEffect } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import { X, Bell, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { CallOverlay } from '@/components/messages/CallOverlay';
@@ -80,40 +80,59 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const renderActiveView = () => {
+  const canonicalTab = useMemo(() => {
     switch (activeTab) {
       case 'Dashboard':
       case 'dashboard':
-        return <DashboardView />;
+        return 'Dashboard';
       case 'Task':
       case 'tasks':
       case 'mindmap':
-        return <TaskView />;
+        return 'Task';
       case 'Plan':
-        return <PlanView />;
+        return 'Plan';
       case 'User':
-        return <UserView />;
+        return 'User';
       case 'Message':
       case 'messages':
-        return <MessageView />;
+        return 'Message';
       case 'Project':
-        return <ProjectView />;
+        return 'Project';
       case 'Notify':
       case 'notifications':
-        return <NotifyView />;
+        return 'Notify';
       case 'Leave':
       case 'leave':
-        return <LeaveView />;
+        return 'Leave';
       case 'Setup':
       case 'settings':
-        return <SetupView />;
+        return 'Setup';
       case 'TimeSheet':
       case 'timesheet':
-        return <TimeSheetView />;
+        return 'TimeSheet';
       default:
-        return <TaskView />;
+        return 'Task';
     }
-  };
+  }, [activeTab]);
+
+  // Keep every visited tab mounted so switching tabs NEVER resets sub-tabs, filters, or scroll state
+  const [visitedTabs, setVisitedTabs] = useState<string[]>(() => [canonicalTab]);
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev.includes(canonicalTab) ? prev : [...prev, canonicalTab]));
+  }, [canonicalTab]);
+
+  const tabViews: Array<{ key: string; element: React.ReactNode }> = [
+    { key: 'Dashboard', element: <DashboardView /> },
+    { key: 'Task', element: <TaskView /> },
+    { key: 'Plan', element: <PlanView /> },
+    { key: 'User', element: <UserView /> },
+    { key: 'Message', element: <MessageView /> },
+    { key: 'Project', element: <ProjectView /> },
+    { key: 'Notify', element: <NotifyView /> },
+    { key: 'Leave', element: <LeaveView /> },
+    { key: 'Setup', element: <SetupView /> },
+    { key: 'TimeSheet', element: <TimeSheetView /> },
+  ];
 
   const themeShellClass =
     themeName === 'Spring'
@@ -221,9 +240,22 @@ export const App: React.FC = () => {
       {/* 1:1 WPF 70px Sidebar */}
       <Sidebar />
 
-      {/* Main Content Area */}
+      {/* Main Content Area (keep visited tabs mounted to preserve all tab state) */}
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-        {renderActiveView()}
+        {tabViews.map(({ key, element }) =>
+          visitedTabs.includes(key) ? (
+            <div
+              key={key}
+              className={
+                canonicalTab === key
+                  ? 'flex-1 flex flex-col h-full w-full overflow-hidden'
+                  : 'hidden'
+              }
+            >
+              {element}
+            </div>
+          ) : null
+        )}
 
         {(isLoadingData || isTabLoading) && (
           <div

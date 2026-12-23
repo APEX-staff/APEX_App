@@ -247,6 +247,31 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       .catch(() => {});
   }, [isOpen]);
 
+  // Filter Task types to only those assigned to the target team
+  const filteredTimesheetTypes = useMemo(() => {
+    const targetTeam = (selectedUser?.team || currentUser.team || '').trim().toLowerCase();
+    const matched = targetTeam
+      ? timesheetTypeOptions.filter((t) =>
+          (t.teams || []).some((tm) => tm.trim().toLowerCase() === targetTeam)
+        )
+      : timesheetTypeOptions;
+    // Keep existing selected option when editing a task whose type was later re-teamed
+    if (timesheetTypeId && !matched.some((t) => t.id === timesheetTypeId)) {
+      const existing = timesheetTypeOptions.find((t) => t.id === timesheetTypeId);
+      if (existing) return [existing, ...matched];
+    }
+    return matched;
+  }, [timesheetTypeOptions, selectedUser?.team, currentUser.team, timesheetTypeId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (filteredTimesheetTypes.length > 0 && !filteredTimesheetTypes.some((t) => t.id === timesheetTypeId)) {
+      if (!editTask && !duplicateFrom) {
+        setTimesheetTypeId(filteredTimesheetTypes[0].id);
+      }
+    }
+  }, [isOpen, filteredTimesheetTypes, timesheetTypeId, editTask, duplicateFrom]);
+
   // Load APEX_Task_Type (Folder type) filtered by selected assignee's team
   useEffect(() => {
     if (!isOpen) return;
@@ -1015,12 +1040,8 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
               <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Task type</label>
               <ApexSelect
                 value={timesheetTypeId}
-                searchable
                 onChange={setTimesheetTypeId}
-                options={[
-                  { value: '', label: 'Select task type...' },
-                  ...timesheetTypeOptions.map((t) => ({ value: t.id, label: t.type })),
-                ]}
+                options={filteredTimesheetTypes.map((t) => ({ value: t.id, label: t.type }))}
               />
             </div>
 

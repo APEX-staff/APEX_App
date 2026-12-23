@@ -3,6 +3,7 @@ import { getSupabase } from './supabase';
 export interface TimeSheetTypeOption {
   id: string;
   type: string;
+  teams: string[];
 }
 
 export interface TimeSheetRow {
@@ -41,11 +42,17 @@ export const timesheetService = {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from('APEX_TimeSheetType')
-      .select('id, type')
+      .select('id, type, teams')
       .order('type', { ascending: true });
 
     if (error || !data) return [];
-    return sortTimeSheetTypes(data.map((d: any) => ({ id: d.id, type: d.type })));
+    return sortTimeSheetTypes(
+      data.map((d: any) => ({
+        id: d.id,
+        type: d.type,
+        teams: Array.isArray(d.teams) ? d.teams.filter(Boolean) : [],
+      }))
+    );
   },
 
   async fetchTimeSheets(

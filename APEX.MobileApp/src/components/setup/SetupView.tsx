@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2, ChevronDown } from 'lucide-react';
 import { setupService, SetupTeam } from '@/services/setupService';
 import { timesheetService, TimeSheetTypeOption, sortTimeSheetTypes } from '@/services/timesheetService';
 import { getSupabase } from '@/services/supabase';
@@ -168,6 +168,21 @@ export const SetupView: React.FC = () => {
     }
   }, [tsTypes, tsTypesDirty]);
 
+  const [openTsTypeTeamsId, setOpenTsTypeTeamsId] = useState<string | null>(null);
+
+  const allTeamNames = useMemo(() => {
+    const set = new Set<string>();
+    teams.forEach((tm) => {
+      if (tm.name?.trim()) set.add(tm.name.trim());
+    });
+    users.forEach((u) => {
+      if ((u.layout || '').toLowerCase() !== 'delete' && u.team?.trim()) {
+        set.add(u.team.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [teams, users]);
+
   const handleAddDraftTsType = () => {
     const val = newTsTypeInput.trim();
     if (!val) return;
@@ -175,8 +190,23 @@ export const SetupView: React.FC = () => {
       pushToast('Duplicate', `Type "${val}" already exists.`, 'info');
       return;
     }
-    setTsTypesDraft((prev) => sortTimeSheetTypes([...prev, { id: `tmp-${crypto.randomUUID()}`, type: val }]));
+    setTsTypesDraft((prev) => sortTimeSheetTypes([...prev, { id: `tmp-${crypto.randomUUID()}`, type: val, teams: [] }]));
     setNewTsTypeInput('');
+    setTsTypesDirty(true);
+  };
+
+  const handleToggleTsTypeTeam = (typeId: string, teamName: string) => {
+    setTsTypesDraft((prev) =>
+      prev.map((x) => {
+        if (x.id !== typeId) return x;
+        const cur = x.teams || [];
+        const exists = cur.some((tm) => tm.toLowerCase() === teamName.toLowerCase());
+        const next = exists
+          ? cur.filter((tm) => tm.toLowerCase() !== teamName.toLowerCase())
+          : [...cur, teamName];
+        return { ...x, teams: next };
+      })
+    );
     setTsTypesDirty(true);
   };
 
@@ -189,15 +219,26 @@ export const SetupView: React.FC = () => {
       for (const delId of tsTypesDeletedIds) {
         await supabase.from('APEX_TimeSheetType').delete().eq('id', delId);
       }
-      // 2. Insert new types & update renamed existing types (preserving UUID!)
-      const origMap = new Map(tsTypes.map((t) => [t.id, t.type]));
+      // 2. Insert new types & update renamed/re-teamed existing types (preserving UUID!)
+      const origMap = new Map(tsTypes.map((t) => [t.id, t]));
       for (const item of tsTypesDraft) {
         const clean = item.type.trim();
         if (!clean) continue;
+        const cleanTeams = Array.from(new Set((item.teams || []).map((x) => x.trim()).filter(Boolean)));
         if (item.id.startsWith('tmp-')) {
-          await supabase.from('APEX_TimeSheetType').insert([{ id: crypto.randomUUID(), type: clean }]);
-        } else if (origMap.get(item.id) !== clean) {
-          await supabase.from('APEX_TimeSheetType').update({ type: clean }).eq('id', item.id);
+          await supabase
+            .from('APEX_TimeSheetType')
+            .insert([{ id: crypto.randomUUID(), type: clean, teams: cleanTeams }]);
+        } else {
+          const orig = origMap.get(item.id);
+          const origTeamsKey = [...(orig?.teams || [])].sort().join('|');
+          const nextTeamsKey = [...cleanTeams].sort().join('|');
+          if (!orig || orig.type !== clean || origTeamsKey !== nextTeamsKey) {
+            await supabase
+              .from('APEX_TimeSheetType')
+              .update({ type: clean, teams: cleanTeams })
+              .eq('id', item.id);
+          }
         }
       }
       const fresh = await timesheetService.fetchTimeSheetTypes();
@@ -687,8 +728,8 @@ export const SetupView: React.FC = () => {
         )}
 
         {activeSetupTab === 'TimeSheet' && adminApp && (
-          <div className="max-w-[900px] flex flex-col">
-            <div className="grid grid-cols-[400px,400px] gap-8 mb-4">
+          <div className="max-w-[980px] flex flex-col">
+            <div className="grid grid-cols-[minmax(480px,1fr),360px] gap-8 mb-4">
               {/* Left Column: Types (Staged Add/Rename/Delete -> Save, case-preserved, Leave sorted last) */}
               <div className="flex flex-col">
                 <div className="flex items-center justify-between mb-2">
@@ -742,32 +783,94 @@ export const SetupView: React.FC = () => {
                   </button>
                 </div>
                 <div className="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
-                  {tsTypesDraft.map((t) => (
-                    <div key={t.id} className="flex items-center space-x-2">
-                      <ApexTextBox
-                        value={t.type}
-                        onChange={(val) => {
-                          setTsTypesDraft((prev) => prev.map((x) => (x.id === t.id ? { ...x, type: val } : x)));
-                          setTsTypesDirty(true);
-                        }}
-                        className="flex-1"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTsTypesDraft((prev) => prev.filter((x) => x.id !== t.id));
-                          if (!t.id.startsWith('tmp-')) {
-                            setTsTypesDeletedIds((prev) => [...prev, t.id]);
-                          }
-                          setTsTypesDirty(true);
-                        }}
-                        className="w-[30px] h-[30px] rounded-[4px] flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 hover:text-red-600"
-                        title="Delete"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  ))}
+                  {tsTypesDraft.map((t) => {
+                    const selectedTeams = t.teams || [];
+                    const isOpenTeams = openTsTypeTeamsId === t.id;
+                    const teamsLabel =
+                      selectedTeams.length === 0
+                        ? 'No team'
+                        : selectedTeams.length === 1
+                        ? selectedTeams[0]
+                        : `${selectedTeams.length} teams`;
+                    return (
+                      <div key={t.id} className="flex items-center space-x-2">
+                        <ApexTextBox
+                          value={t.type}
+                          onChange={(val) => {
+                            setTsTypesDraft((prev) => prev.map((x) => (x.id === t.id ? { ...x, type: val } : x)));
+                            setTsTypesDirty(true);
+                          }}
+                          className="flex-1 min-w-0"
+                        />
+                        <div className="relative shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setOpenTsTypeTeamsId(isOpenTeams ? null : t.id)}
+                            title={selectedTeams.length > 0 ? selectedTeams.join(', ') : 'Select teams'}
+                            className="h-[30px] w-[155px] px-2 flex items-center justify-between rounded-[4px] border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] hover:bg-[var(--apex-control-hover-bg)] text-[11px]"
+                          >
+                            <span className={`truncate ${selectedTeams.length === 0 ? 'text-[#9A9A9A]' : ''}`}>
+                              {teamsLabel}
+                            </span>
+                            <ChevronDown size={13} className="text-gray-400 shrink-0 ml-1" />
+                          </button>
+                          {isOpenTeams && (
+                            <>
+                              <div className="fixed inset-0 z-30" onClick={() => setOpenTsTypeTeamsId(null)} />
+                              <div className="absolute right-0 mt-1 w-[190px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 z-40 shadow-lg text-[11px] max-h-[220px] overflow-y-auto">
+                                <label className="w-full px-2.5 py-1 hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-2 cursor-pointer border-b border-gray-100 dark:border-[#444]">
+                                  <input
+                                    type="checkbox"
+                                    checked={allTeamNames.length > 0 && selectedTeams.length >= allTeamNames.length}
+                                    onChange={() => {
+                                      const next = selectedTeams.length >= allTeamNames.length ? [] : [...allTeamNames];
+                                      setTsTypesDraft((prev) =>
+                                        prev.map((x) => (x.id === t.id ? { ...x, teams: next } : x))
+                                      );
+                                      setTsTypesDirty(true);
+                                    }}
+                                    className="w-3.5 h-3.5"
+                                  />
+                                  <span className="font-semibold">All Teams</span>
+                                </label>
+                                {allTeamNames.map((tm) => {
+                                  const checked = selectedTeams.some((x) => x.toLowerCase() === tm.toLowerCase());
+                                  return (
+                                    <label
+                                      key={tm}
+                                      className="w-full px-2.5 py-1 hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-2 cursor-pointer"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => handleToggleTsTypeTeam(t.id, tm)}
+                                        className="w-3.5 h-3.5"
+                                      />
+                                      <span className="truncate">{tm}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTsTypesDraft((prev) => prev.filter((x) => x.id !== t.id));
+                            if (!t.id.startsWith('tmp-')) {
+                              setTsTypesDeletedIds((prev) => [...prev, t.id]);
+                            }
+                            setTsTypesDirty(true);
+                          }}
+                          className="w-[30px] h-[30px] rounded-[4px] flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 hover:text-red-600 shrink-0"
+                          title="Delete"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -62,7 +62,7 @@ const persistedProjectMindmap: {
   viewport: null,
 };
 
-// Clean 3-segment orthogonal edge (ZERO S-bends/kinks) with animated traveling dot for active tasks
+// Straight arrow edge with animated traveling dots for active tasks
 const SignalEdge: React.FC<EdgeProps> = ({
   id,
   sourceX,
@@ -73,18 +73,9 @@ const SignalEdge: React.FC<EdgeProps> = ({
   markerEnd,
   data,
 }) => {
-  const isVertical = Boolean((data as any)?.isVertical ?? true);
   const isActive = Boolean((data as any)?.isActive);
   const strokeColor = String((style as any)?.stroke || '#94A3B8');
-
-  let edgePath: string;
-  if (isVertical) {
-    const midY = sourceY + (targetY - sourceY) / 2;
-    edgePath = `M ${sourceX} ${sourceY} L ${sourceX} ${midY} L ${targetX} ${midY} L ${targetX} ${targetY}`;
-  } else {
-    const midX = sourceX + (targetX - sourceX) / 2;
-    edgePath = `M ${sourceX} ${sourceY} L ${midX} ${sourceY} L ${midX} ${targetY} L ${targetX} ${targetY}`;
-  }
+  const edgePath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
 
   return (
     <g>
@@ -329,11 +320,14 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
 
   const handleMiddleDoubleClick = (e: React.MouseEvent) => {
     if (e.button !== 1) return;
+    e.preventDefault();
     const now = Date.now();
-    if (now - lastMiddleClickRef.current < 350) {
-      e.preventDefault();
+    if (now - lastMiddleClickRef.current < 420) {
+      e.stopPropagation();
       lastMiddleClickRef.current = 0;
-      rfInstanceRef.current?.fitView({ padding: 0.15, duration: 300 });
+      requestAnimationFrame(() => {
+        rfInstanceRef.current?.fitView({ padding: 0.12, duration: 280 });
+      });
       return;
     }
     lastMiddleClickRef.current = now;
@@ -424,6 +418,14 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
       const childrenMap = new Map<string, TaskItem[]>();
       const roots: TaskItem[] = [];
 
+      const STATUS_SORT_ORDER: Record<number, number> = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 0: 5 };
+      const compareByStatus = (a: TaskItem, b: TaskItem) => {
+        const sa = STATUS_SORT_ORDER[normalizeTaskStatus(a.status)] ?? 99;
+        const sb = STATUS_SORT_ORDER[normalizeTaskStatus(b.status)] ?? 99;
+        if (sa !== sb) return sa - sb;
+        return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+      };
+
       projTasks.forEach((t) => {
         if (t.parentId && taskIdSet.has(t.parentId)) {
           const arr = childrenMap.get(t.parentId) || [];
@@ -433,6 +435,9 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
           roots.push(t);
         }
       });
+
+      roots.sort(compareByStatus);
+      childrenMap.forEach((arr) => arr.sort(compareByStatus));
 
       const ndOpt = proj.options?.find((o) => o.optionType === 'new_design');
       const varOpt = proj.options?.find((o) => o.optionType === 'variation');
@@ -533,7 +538,10 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
 
   return (
     <div
-      onMouseDown={handleMiddleDoubleClick}
+      onMouseDownCapture={handleMiddleDoubleClick}
+      onAuxClickCapture={(e) => {
+        if (e.button === 1) e.preventDefault();
+      }}
       className="flex-1 w-full h-full relative bg-[#F8F9FA] dark:bg-[#1E1E1E]"
     >
       <ReactFlow
