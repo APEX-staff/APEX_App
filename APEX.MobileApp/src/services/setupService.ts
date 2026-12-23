@@ -19,6 +19,7 @@ export interface StatusColorSetting {
 export interface AppSettingsMap {
   mail: boolean;
   nas: boolean;
+  edit_timesheet_type: boolean;
   nas_path: string;
   email_domain: string;
   leave_approver_rank: number;
@@ -33,6 +34,7 @@ export const setupService = {
     const settings: AppSettingsMap = {
       mail: false,
       nas: false,
+      edit_timesheet_type: false,
       nas_path: '',
       email_domain: '@apexscengineering.com',
       leave_approver_rank: 4,
@@ -44,6 +46,7 @@ export const setupService = {
       const v = row.value ?? '';
       if (k === 'mail') settings.mail = v.toLowerCase() === 'true' || v === '1';
       else if (k === 'nas') settings.nas = v.toLowerCase() === 'true' || v === '1';
+      else if (k === 'edit_timesheet_type') settings.edit_timesheet_type = v.toLowerCase() === 'true' || v === '1';
       else if (k === 'nas_path') settings.nas_path = v.trim();
       else if (k === 'email_domain' && v.trim()) {
         settings.email_domain = v.trim().startsWith('@') ? v.trim() : `@${v.trim()}`;

@@ -58,6 +58,7 @@ export const SetupView: React.FC = () => {
   // Default tab
   const [mailChecked, setMailChecked] = useState(appSettings.mail);
   const [nasChecked, setNasChecked] = useState(appSettings.nas);
+  const [editTsTypeChecked, setEditTsTypeChecked] = useState(Boolean(appSettings.edit_timesheet_type));
   const [emailDomain, setEmailDomain] = useState(appSettings.email_domain);
 
   // Team tab
@@ -117,6 +118,7 @@ export const SetupView: React.FC = () => {
   useEffect(() => {
     setMailChecked(appSettings.mail);
     setNasChecked(appSettings.nas);
+    setEditTsTypeChecked(Boolean(appSettings.edit_timesheet_type));
     setEmailDomain(appSettings.email_domain);
   }, [appSettings]);
 
@@ -287,9 +289,10 @@ export const SetupView: React.FC = () => {
     };
   }, []);
 
-  const handleToggleDefault = async (key: 'mail' | 'nas', val: boolean) => {
+  const handleToggleDefault = async (key: 'mail' | 'nas' | 'edit_timesheet_type', val: boolean) => {
     if (key === 'mail') setMailChecked(val);
-    else setNasChecked(val);
+    else if (key === 'nas') setNasChecked(val);
+    else setEditTsTypeChecked(val);
     await setupService.saveAppSetting(key, val ? 'true' : 'false');
     await initData();
   };
@@ -300,6 +303,7 @@ export const SetupView: React.FC = () => {
     await Promise.all([
       setupService.saveAppSetting('mail', mailChecked ? 'true' : 'false'),
       setupService.saveAppSetting('nas', nasChecked ? 'true' : 'false'),
+      setupService.saveAppSetting('edit_timesheet_type', editTsTypeChecked ? 'true' : 'false'),
       setupService.saveAppSetting('email_domain', emailDomain.trim()),
     ]);
     if (oldDomain && newDomain && oldDomain.toLowerCase() !== newDomain.toLowerCase()) {
@@ -485,9 +489,9 @@ export const SetupView: React.FC = () => {
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {activeSetupTab === 'Default' && (
-          <div className="max-w-[520px] flex flex-col">
+          <div className="max-w-[520px] flex flex-col overflow-y-auto">
             <label className="flex items-center space-x-2 text-[12px] mb-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -497,7 +501,7 @@ export const SetupView: React.FC = () => {
               />
               <span>Mail</span>
             </label>
-            <label className="flex items-center space-x-2 text-[12px] mb-4 cursor-pointer">
+            <label className="flex items-center space-x-2 text-[12px] mb-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={nasChecked}
@@ -505,6 +509,15 @@ export const SetupView: React.FC = () => {
                 className="w-4 h-4"
               />
               <span>NAS</span>
+            </label>
+            <label className="flex items-center space-x-2 text-[12px] mb-4 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editTsTypeChecked}
+                onChange={(e) => handleToggleDefault('edit_timesheet_type', e.target.checked)}
+                className="w-4 h-4"
+              />
+              <span>Edit TimeSheet type</span>
             </label>
             <label className="block text-[12px] mb-1.5">Email Domain</label>
             <ApexTextBox value={emailDomain} onChange={setEmailDomain} className="w-full mb-4" />
@@ -693,10 +706,6 @@ export const SetupView: React.FC = () => {
                           group: 'Leave',
                           keys: ['can_approve', 'can_cc', 'show_approved', 'show_quota'] as PermissionFlag[],
                         },
-                        {
-                          group: 'TimeSheet',
-                          keys: ['timesheet_edit_type'] as PermissionFlag[],
-                        },
                       ].map((grp) => (
                         <div key={grp.group} className="w-[220px] mr-6 mb-4">
                           <div className="text-[12px] font-semibold mb-2">{grp.group}</div>
@@ -728,10 +737,10 @@ export const SetupView: React.FC = () => {
         )}
 
         {activeSetupTab === 'TimeSheet' && adminApp && (
-          <div className="max-w-[980px] flex flex-col">
-            <div className="grid grid-cols-[minmax(480px,1fr),360px] gap-8 mb-4">
+          <div className="max-w-[1040px] flex-1 min-h-0 flex flex-col h-full">
+            <div className="flex-1 min-h-0 grid grid-cols-[minmax(480px,1fr),360px] gap-8 mb-3">
               {/* Left Column: Types (Staged Add/Rename/Delete -> Save, case-preserved, Leave sorted last) */}
-              <div className="flex flex-col">
+              <div className="flex flex-col min-h-0 h-full">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-semibold text-[12px]">
                     Types ({tsTypesDraft.length})
@@ -782,7 +791,7 @@ export const SetupView: React.FC = () => {
                     Add
                   </button>
                 </div>
-                <div className="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
+                <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
                   {tsTypesDraft.map((t) => {
                     const selectedTeams = t.teams || [];
                     const isOpenTeams = openTsTypeTeamsId === t.id;
@@ -875,9 +884,9 @@ export const SetupView: React.FC = () => {
               </div>
 
               {/* Right Column: Sheet Projects */}
-              <div className="flex flex-col">
+              <div className="flex flex-col min-h-0 h-full">
                 <div className="font-semibold text-[12px] mb-2">Sheet Projects</div>
-                <div className="flex items-center space-x-2 mb-2">
+                <div className="flex items-center space-x-2 mb-2 shrink-0">
                   <ApexTextBox value={newTsProjectName} onChange={setNewTsProjectName} className="flex-1" />
                   <button
                     type="button"
@@ -894,7 +903,7 @@ export const SetupView: React.FC = () => {
                     Add
                   </button>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
                   {timesheetProjects.map((p) => (
                     <div key={p.id} className="flex items-center space-x-2">
                       <ApexTextBox

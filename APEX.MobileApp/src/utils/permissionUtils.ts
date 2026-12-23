@@ -69,19 +69,18 @@ export function hasPermission(
   userRoles: { user_id: string; role_id: string }[],
   flag: PermissionFlag
 ): boolean {
-  const roleNorm = normRole(userRoleString);
-  if (roleNorm === 'adminapp') {
-    return true;
-  }
-
   const grants = getUserGrants(userId, userRoleString, roles, userRoles);
   if (grants.length > 0) {
     return grants.some((g) => Boolean(g[flag]));
   }
 
-  // Fallback when APEX_Role isn't populated
+  // Fallback only when APEX_Role isn't populated
+  const roleNorm = normRole(userRoleString);
+  if (roleNorm === 'adminapp') {
+    return flag !== 'see_tasks';
+  }
   if (roleNorm === 'admin') {
-    return flag !== 'can_manage_admins' && flag !== 'can_purge';
+    return flag !== 'can_manage_admins' && flag !== 'can_purge' && flag !== 'see_tasks';
   }
   if (roleNorm === 'lead' || roleNorm === 'leader') {
     return flag === 'can_assign' || flag === 'can_cc' || flag === 'interact';

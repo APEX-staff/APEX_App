@@ -62,7 +62,7 @@ const persistedProjectMindmap: {
   viewport: null,
 };
 
-// Straight arrow edge with animated traveling dots for active tasks
+// Clean orthogonal bracket edge (ZERO S-bends/zigzag in both vertical & horizontal) with animated dots for active tasks
 const SignalEdge: React.FC<EdgeProps> = ({
   id,
   sourceX,
@@ -73,9 +73,26 @@ const SignalEdge: React.FC<EdgeProps> = ({
   markerEnd,
   data,
 }) => {
+  const isVertical = Boolean((data as any)?.isVertical ?? true);
   const isActive = Boolean((data as any)?.isActive);
   const strokeColor = String((style as any)?.stroke || '#94A3B8');
-  const edgePath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
+
+  let edgePath: string;
+  if (isVertical) {
+    if (Math.abs(sourceX - targetX) < 1) {
+      edgePath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
+    } else {
+      const midY = Math.round(sourceY + (targetY - sourceY) / 2);
+      edgePath = `M ${sourceX} ${sourceY} L ${sourceX} ${midY} L ${targetX} ${midY} L ${targetX} ${targetY}`;
+    }
+  } else {
+    if (Math.abs(sourceY - targetY) < 1) {
+      edgePath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
+    } else {
+      const midX = Math.round(sourceX + (targetX - sourceX) / 2);
+      edgePath = `M ${sourceX} ${sourceY} L ${midX} ${sourceY} L ${midX} ${targetY} L ${targetX} ${targetY}`;
+    }
+  }
 
   return (
     <g>

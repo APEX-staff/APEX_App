@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/timesheetService';
 import { getIsoWeekInfo, getIsoWeekRange, workHours } from '@/utils/dateUtils';
 import { canExportTimeSheetExcel } from '@/utils/permissionUtils';
+import { embedPieChartsInXlsx, SheetPieChartSpec } from '@/utils/excelPieChart';
 import { getTaskStatusName } from '@/utils/statusConstants';
 import { notifyService } from '@/services/notifyService';
 import { mailService, resolveUserEmail } from '@/services/mailService';
@@ -66,8 +67,8 @@ export const TimeSheetView: React.FC = () => {
   );
 
   const canEditAllTsTypes = useMemo(
-    () => can('timesheet_edit_type') || isAdminApp(),
-    [can, isAdminApp]
+    () => Boolean(appSettings.edit_timesheet_type),
+    [appSettings.edit_timesheet_type]
   );
 
   const isApexSheetProject = useCallback(
@@ -777,7 +778,18 @@ export const TimeSheetView: React.FC = () => {
         return candidate;
       };
 
-      const saveWorkbook = async (wb: XLSX.WorkBook, defaultFileName: string): Promise<string | null> => {
+      const saveWorkbook = async (
+        wb: XLSX.WorkBook,
+        defaultFileName: string,
+        pieCharts: SheetPieChartSpec[] = []
+      ): Promise<string | null> => {
+        const rawBuf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        const finalBytes =
+          pieCharts.length > 0 ? await embedPieChartsInXlsx(rawBuf, pieCharts) : new Uint8Array(rawBuf);
+        const blob = new Blob([finalBytes as unknown as BlobPart], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+
         const picker = (window as any).showSaveFilePicker;
         if (typeof picker === 'function') {
           try {
@@ -792,13 +804,8 @@ export const TimeSheetView: React.FC = () => {
                 },
               ],
             });
-            const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
             const writable = await handle.createWritable();
-            await writable.write(
-              new Blob([buf], {
-                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              })
-            );
+            await writable.write(blob);
             await writable.close();
             return handle.name || defaultFileName;
           } catch (err: any) {
@@ -806,7 +813,15 @@ export const TimeSheetView: React.FC = () => {
             // Fallback to default browser download if picker fails
           }
         }
-        XLSX.writeFile(wb, defaultFileName);
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = defaultFileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
         return defaultFileName;
       };
 
@@ -867,12 +882,12 @@ export const TimeSheetView: React.FC = () => {
             const isTextCol = c <= textColMaxIdx;
 
             let fillRgb: string | null = null;
-            if (isTotalCol) {
-              fillRgb = 'FFC000';
-            } else if (isHeader) {
+            if (isHeader) {
               fillRgb = '92D050';
             } else if (isTotalRow) {
               fillRgb = 'FFFF00';
+            } else if (isTotalCol) {
+              fillRgb = 'FFC000';
             }
 
             ws[addr].s = {
@@ -976,8 +991,25 @@ export const TimeSheetView: React.FC = () => {
             : XLSX.utils.aoa_to_sheet([[`No TimeSheet data for Week ${selectedWeek} (${selectedYear})`]]);
 
         XLSX.utils.book_append_sheet(wb, ws, makeSheetName(`Week ${selectedWeek}`));
+        const weekSlices = tables.map((t) => ({
+          label: t.projectName,
+          value: Number(t.totalRow[t.totalRow.length - 1]) || 0,
+        }));
+        const pieCharts: SheetPieChartSpec[] =
+          weekSlices.length > 0
+            ? [
+                {
+                  sheetIndex: 1,
+                  anchorCol: headers.length + 1,
+                  anchorRow: 3,
+                  title: `Project Hours Summary — Week ${selectedWeek} (${selectedYear})`,
+                  subtitle: `${weekDates[0]?.label || ''} to ${weekDates[6]?.label || ''}`,
+                  slices: weekSlices,
+                },
+              ]
+            : [];
         const defaultName = `APEX_TimeSheet_W${String(selectedWeek).padStart(2, '0')}_${selectedYear}.xlsx`;
-        const saved = await saveWorkbook(wb, defaultName);
+        const saved = await saveWorkbook(wb, defaultName, pieCharts);
         if (saved) pushToast('Excel Exported', `Saved ${saved} (${projectCount} project${projectCount === 1 ? '' : 's'})`, 'success');
       } else {
         // Export by current Month (auto current month/year at export time):
@@ -1166,8 +1198,34 @@ export const TimeSheetView: React.FC = () => {
             : XLSX.utils.aoa_to_sheet([[`No weekly detail for Month ${monthLabel}`]]);
         XLSX.utils.book_append_sheet(wb, wsWeekly, makeSheetName('Weekly Detail'));
 
+        const monthSlices = monthlyTables.map((t) => ({
+          label: t.projectName,
+          value: Number(t.totalRow[t.totalRow.length - 1]) || 0,
+        }));
+        const monthPieCharts: SheetPieChartSpec[] =
+          monthSlices.length > 0
+            ? [
+                {
+                  sheetIndex: 1,
+                  anchorCol: monthlyHeaders.length + 1,
+                  anchorRow: 3,
+                  title: `Project Hours Summary — Month ${monthLabel}`,
+                  subtitle: `All Projects Monthly Distribution`,
+                  slices: monthSlices,
+                },
+                {
+                  sheetIndex: 2,
+                  anchorCol: weeklyHeaders.length + 1,
+                  anchorRow: 3,
+                  title: `Project Hours Summary — Month ${monthLabel}`,
+                  subtitle: `Weekly Detail Project Distribution`,
+                  slices: monthSlices,
+                },
+              ]
+            : [];
+
         const defaultName = `APEX_TimeSheet_${targetYear}_${String(targetMonth + 1).padStart(2, '0')}.xlsx`;
-        const saved = await saveWorkbook(wb, defaultName);
+        const saved = await saveWorkbook(wb, defaultName, monthPieCharts);
         if (saved) pushToast('Excel Exported', `Saved ${saved} (${projectCount} project${projectCount === 1 ? '' : 's'}, 2 tabs)`, 'success');
       }
     } catch (err) {

@@ -337,6 +337,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   appSettings: {
     mail: false,
     nas: false,
+    edit_timesheet_type: false,
     nas_path: '',
     email_domain: '@apexscengineering.com',
     leave_approver_rank: 4,
