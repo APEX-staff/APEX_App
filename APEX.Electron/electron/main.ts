@@ -742,10 +742,13 @@ if (!gotTheLock) {
           callback({});
         }
       });
-      if (process.argv.includes('--quick-review')) {
-        createQuickReviewWindow();
-      } else {
+      const openQuick = process.argv.includes('--quick-review');
+      const openMain = process.argv.includes('--open-main') || !openQuick;
+      if (openMain) {
         createMainWindow();
+      }
+      if (openQuick) {
+        createQuickReviewWindow();
       }
       setupIpcHandlers();
 
@@ -794,15 +797,28 @@ if (!gotTheLock) {
               if (targetNorm !== currentExeNorm && fs.existsSync(targetExe)) {
                 relaunchScheduled = true;
                 clearInterval(nasTimer);
-                const forwardArgs = process.argv.slice(1).filter((a) => a === '--quick-review');
-                const child = spawn(targetExe, forwardArgs, {
+                const hasMain = Boolean(mainWindow && !mainWindow.isDestroyed());
+                const hasQuick = Boolean(quickReviewWindow && !quickReviewWindow.isDestroyed());
+                const forwardArgs: string[] = [];
+                if (hasQuick) forwardArgs.push('--quick-review');
+                if (hasMain || !hasQuick) forwardArgs.push('--open-main');
+
+                // Release single-instance lock BEFORE exiting and wait ~2s before launching new exe
+                // so the new instance never collides with the outgoing process lock/userData.
+                try {
+                  app.releaseSingleInstanceLock();
+                } catch {
+                  // ignore
+                }
+                const argStr = forwardArgs.join(' ');
+                const cmdLine = `ping -n 3 127.0.0.1 >nul & start "" "${targetExe}"${argStr ? ' ' + argStr : ''}`;
+                const child = spawn('cmd.exe', ['/c', cmdLine], {
                   detached: true,
                   stdio: 'ignore',
+                  windowsHide: true,
                 });
                 child.unref();
-                setTimeout(() => {
-                  app.exit(0);
-                }, 400);
+                app.exit(0);
                 return;
               }
             }

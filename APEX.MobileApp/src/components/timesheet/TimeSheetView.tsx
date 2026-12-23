@@ -511,6 +511,11 @@ export const TimeSheetView: React.FC = () => {
     }
   }, [cacheKey, selectedWeek, selectedYear, isUserMode, currentUser.id, currentUser.team, typesMap, weekTaskProjectIds, projects]);
 
+  const loadSheetsRef = useRef(loadSheets);
+  loadSheetsRef.current = loadSheets;
+  const isUserModeRef = useRef(isUserMode);
+  isUserModeRef.current = isUserMode;
+
   useEffect(() => {
     const cached = timeSheetViewCache.get(cacheKey);
     if (cached) {
@@ -523,17 +528,28 @@ export const TimeSheetView: React.FC = () => {
         return;
       }
     }
-    loadSheets(true);
+    loadSheetsRef.current(true);
     return () => {
       useAppStore.getState().setTabLoading(false);
     };
-  }, [cacheKey, isUserMode, loadSheets]);
+  }, [cacheKey, isUserMode]);
+
+  useEffect(() => {
+    if (!isUserMode && myRows.length > 0) {
+      timeSheetViewCache.set(cacheKey, { myRows });
+    }
+  }, [cacheKey, isUserMode, myRows]);
 
   useEffect(() => {
     const supabase = getSupabase();
     const ch = supabase
       .channel('ts-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => loadSheets(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => {
+        // Only auto-reload in read-only "User" view; in "Of me" edit mode never overwrite unsaved edits
+        if (isUserModeRef.current) {
+          loadSheetsRef.current(false);
+        }
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheetType' }, () => {
         timesheetService
           .fetchTimeSheetTypes()
@@ -547,7 +563,7 @@ export const TimeSheetView: React.FC = () => {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [loadSheets]);
+  }, []);
 
   const commitPeriod = () => {
     const y = Math.max(2000, parseInt(yearInput, 10) || initialWeek.year);
