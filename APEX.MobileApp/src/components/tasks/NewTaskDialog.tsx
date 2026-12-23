@@ -78,7 +78,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   const [zoneBuilding, setZoneBuilding] = useState('');
   const [level, setLevel] = useState('');
   const [projectId, setProjectId] = useState(selectableProjects[0]?.id || '');
-  const [optionType, setOptionType] = useState<'new_design' | 'variation'>('new_design');
+  const [optionType, setOptionType] = useState<'new_design' | 'variation' | 'none'>('new_design');
   const [etaDate, setEtaDate] = useState('');
   const [etaHour, setEtaHour] = useState('17');
   const [etaMinute, setEtaMinute] = useState('30');
@@ -126,7 +126,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setProjectId(targetProjId);
       const targetProj = projects.find((p) => p.id === targetProjId);
       const matchedOpt = targetProj?.options?.find((o) => o.id === src.optionId);
-      setOptionType(matchedOpt?.optionType || 'new_design');
+      setOptionType(matchedOpt?.optionType || (src.optionId ? 'new_design' : 'none'));
       if (src.eta) {
         const etaDt = new Date(src.eta);
         if (!isNaN(etaDt.getTime())) {
@@ -190,7 +190,9 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setProjectId(firstProj?.id || '');
       const ndOpt = firstProj?.options?.find((o) => o.optionType === 'new_design');
       const varOpt = firstProj?.options?.find((o) => o.optionType === 'variation');
-      if (ndOpt?.status === 'deactivate' && varOpt?.status !== 'deactivate') {
+      if (ndOpt?.status === 'deactivate' && varOpt?.status === 'deactivate') {
+        setOptionType('none');
+      } else if (ndOpt?.status === 'deactivate' && varOpt?.status !== 'deactivate') {
         setOptionType('variation');
       } else {
         setOptionType('new_design');
@@ -505,15 +507,16 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     () => selectedProject?.options?.find((o) => o.optionType === 'variation'),
     [selectedProject]
   );
-  const selectedOption = optionType === 'variation' ? variationOption : newDesignOption;
+  const selectedOption =
+    optionType === 'none' ? undefined : optionType === 'variation' ? variationOption : newDesignOption;
 
   // Auto-switch optionType if the currently chosen option is deactivated on the newly selected project
   useEffect(() => {
-    if (!isOpen || !selectedProject) return;
-    if (optionType === 'new_design' && newDesignOption?.status === 'deactivate' && variationOption?.status !== 'deactivate') {
-      setOptionType('variation');
-    } else if (optionType === 'variation' && variationOption?.status === 'deactivate' && newDesignOption?.status !== 'deactivate') {
-      setOptionType('new_design');
+    if (!isOpen || !selectedProject || optionType === 'none') return;
+    if (optionType === 'new_design' && newDesignOption?.status === 'deactivate') {
+      setOptionType(variationOption?.status !== 'deactivate' ? 'variation' : 'none');
+    } else if (optionType === 'variation' && variationOption?.status === 'deactivate') {
+      setOptionType(newDesignOption?.status !== 'deactivate' ? 'new_design' : 'none');
     }
   }, [isOpen, selectedProject, optionType, newDesignOption?.status, variationOption?.status]);
 
@@ -622,7 +625,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
           zone_building: !isModeling ? (zoneBuilding.trim() || undefined) : undefined,
           level: !isModeling ? (level.trim() || undefined) : undefined,
           eta: etaIso,
-          option_id: selectedOption?.id || undefined,
+          option_id: (selectedOption?.id ?? null) as any,
           timesheet_type_id: timesheetTypeId || undefined,
           detail: note.trim() || undefined,
           project_id: selectedProject.id,
@@ -967,6 +970,15 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                       className="w-3.5 h-3.5 rounded border-gray-400 text-black"
                     />
                     <span className="text-gray-800 dark:text-gray-200 font-medium">Variation</span>
+                  </label>
+                  <label className="flex items-center space-x-1.5 text-[11px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={optionType === 'none'}
+                      onChange={() => setOptionType('none')}
+                      className="w-3.5 h-3.5 rounded border-gray-400 text-black"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200 font-medium">None</span>
                   </label>
                 </div>
                 {newDesignBudgetInfo && (
