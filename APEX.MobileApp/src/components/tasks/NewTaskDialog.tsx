@@ -237,14 +237,14 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
 
   const selectedUser = users.find((u) => u.id === assignedToId) || currentUser;
 
-  // Load APEX_TimeSheetType for Task type (excluding Leave types, referencing by UUID id)
+  // Load APEX_TimeSheetType for Task type (only types with showInTask enabled, referencing by UUID id)
   useEffect(() => {
     if (!isOpen) return;
     timesheetService
       .fetchTimeSheetTypes()
       .then((list) => {
-        const nonLeave = list.filter((t) => !isLeaveTimeSheetType(t.type));
-        setTimesheetTypeOptions(nonLeave);
+        const taskTypes = list.filter((t) => t.showInTask);
+        setTimesheetTypeOptions(taskTypes);
       })
       .catch(() => {});
   }, [isOpen]);

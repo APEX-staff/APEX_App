@@ -4,6 +4,7 @@ export interface TimeSheetTypeOption {
   id: string;
   type: string;
   teams: string[];
+  showInTask: boolean;
 }
 
 export interface TimeSheetRow {
@@ -42,7 +43,7 @@ export const timesheetService = {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from('APEX_TimeSheetType')
-      .select('id, type, teams')
+      .select('id, type, teams, show_in_task')
       .order('type', { ascending: true });
 
     if (error || !data) return [];
@@ -51,6 +52,7 @@ export const timesheetService = {
         id: d.id,
         type: d.type,
         teams: Array.isArray(d.teams) ? d.teams.filter(Boolean) : [],
+        showInTask: d.show_in_task !== undefined && d.show_in_task !== null ? Boolean(d.show_in_task) : !isLeaveTimeSheetType(d.type),
       }))
     );
   },

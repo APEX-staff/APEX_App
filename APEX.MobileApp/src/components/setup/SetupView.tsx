@@ -192,7 +192,12 @@ export const SetupView: React.FC = () => {
       pushToast('Duplicate', `Type "${val}" already exists.`, 'info');
       return;
     }
-    setTsTypesDraft((prev) => sortTimeSheetTypes([...prev, { id: `tmp-${crypto.randomUUID()}`, type: val, teams: [] }]));
+    setTsTypesDraft((prev) =>
+      sortTimeSheetTypes([
+        ...prev,
+        { id: `tmp-${crypto.randomUUID()}`, type: val, teams: [], showInTask: !/leave|holiday/i.test(val) },
+      ])
+    );
     setNewTsTypeInput('');
     setTsTypesDirty(true);
   };
@@ -230,15 +235,15 @@ export const SetupView: React.FC = () => {
         if (item.id.startsWith('tmp-')) {
           await supabase
             .from('APEX_TimeSheetType')
-            .insert([{ id: crypto.randomUUID(), type: clean, teams: cleanTeams }]);
+            .insert([{ id: crypto.randomUUID(), type: clean, teams: cleanTeams, show_in_task: Boolean(item.showInTask) }]);
         } else {
           const orig = origMap.get(item.id);
           const origTeamsKey = [...(orig?.teams || [])].sort().join('|');
           const nextTeamsKey = [...cleanTeams].sort().join('|');
-          if (!orig || orig.type !== clean || origTeamsKey !== nextTeamsKey) {
+          if (!orig || orig.type !== clean || origTeamsKey !== nextTeamsKey || Boolean(orig.showInTask) !== Boolean(item.showInTask)) {
             await supabase
               .from('APEX_TimeSheetType')
-              .update({ type: clean, teams: cleanTeams })
+              .update({ type: clean, teams: cleanTeams, show_in_task: Boolean(item.showInTask) })
               .eq('id', item.id);
           }
         }
@@ -875,6 +880,24 @@ export const SetupView: React.FC = () => {
                             </>
                           )}
                         </div>
+                        <label
+                          className="flex items-center space-x-1 text-[11px] shrink-0 cursor-pointer px-1"
+                          title="Show this type in New Task -> Task type"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(t.showInTask)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setTsTypesDraft((prev) =>
+                                prev.map((x) => (x.id === t.id ? { ...x, showInTask: checked } : x))
+                              );
+                              setTsTypesDirty(true);
+                            }}
+                            className="w-3.5 h-3.5 rounded"
+                          />
+                          <span>Task</span>
+                        </label>
                         <button
                           type="button"
                           onClick={() => {

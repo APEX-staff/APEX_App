@@ -182,13 +182,14 @@ export const taskService = {
 
     const rows = await fetchPaged<SupabaseTaskRow>('APEX_Task', '*', (q) => {
       q = q.or(rangeFilter);
-      if (!includeDeleted) {
-        q = q.neq('layout', 'delete');
-      }
       return q.order('created_at', { ascending: true });
     });
 
-    return mapTaskRows(rows);
+    const filtered = includeDeleted
+      ? rows
+      : rows.filter((r) => (r.layout || '').toLowerCase() !== 'delete');
+
+    return mapTaskRows(filtered);
   },
 
   async createTask(payload: Partial<SupabaseTaskRow>): Promise<string> {
