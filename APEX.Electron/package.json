@@ -46,6 +46,10 @@
   "build": {
     "appId": "com.rincovitch.apex",
     "productName": "APEX",
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
     "directories": {
       "output": "release"
     },
