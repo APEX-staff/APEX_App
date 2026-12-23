@@ -79,12 +79,17 @@ const getLevelColor = (pct: number) => {
   return '#DC2626';
 };
 
-// Matches F_Leave DayWeight: raw (end - start).TotalHours; >=7 => 1, >=3 => 0.5, else min(1, h/8)
+// Excludes lunch break (12:30 - 13:30) before calculating hours & DayWeight
 const calcRawHoursAndWeight = (startTime: string, endTime: string) => {
   const [sh, sm] = startTime.split(':').map(Number);
   const [eh, em] = endTime.split(':').map(Number);
   if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return { hours: 8, dayWeight: 1 };
-  const hours = Math.max(0, Math.round(((eh * 60 + em - (sh * 60 + sm)) / 60) * 100) / 100);
+  const sMin = sh * 60 + sm;
+  const eMin = eh * 60 + em;
+  if (eMin <= sMin) return { hours: 0, dayWeight: 0 };
+  const lunchOverlap = Math.max(0, Math.min(eMin, 13 * 60 + 30) - Math.max(sMin, 12 * 60 + 30));
+  const netMin = Math.max(0, eMin - sMin - lunchOverlap);
+  const hours = Math.round((netMin / 60) * 100) / 100;
   const dayWeight = hours >= 7 ? 1 : hours >= 3 ? 0.5 : Math.min(1, Math.round((hours / 8) * 100) / 100);
   return { hours, dayWeight };
 };
