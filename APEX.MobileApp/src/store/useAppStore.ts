@@ -17,6 +17,7 @@ import { calcNetWorkHours, calcTaskPerformance, getIsoWeekInfo, overtimeHours } 
 import { leaveService } from '@/services/leaveService';
 import { invalidateLeaveViewCache } from '@/components/leave/LeaveView';
 import { invalidateTimeSheetViewCache } from '@/components/timesheet/TimeSheetView';
+import { invalidateMessageViewCache } from '@/components/messages/MessageView';
 
 export interface ToastMessage {
   id: string;
@@ -1664,6 +1665,18 @@ openNotification: async (item) => {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => {
         invalidateTimeSheetViewCache();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_Line' }, (payload: any) => {
+        const rid = payload?.new?.room_id || payload?.old?.room_id;
+        invalidateMessageViewCache(rid || undefined);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_File' }, (payload: any) => {
+        const rid = payload?.new?.room_id || payload?.old?.room_id;
+        invalidateMessageViewCache(rid || undefined);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User_Time' }, async () => {
+        const freshUsers = await userService.fetchUsers().catch(() => null);
+        if (freshUsers) set({ users: freshUsers });
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Team' }, () => get().initData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => get().initData())

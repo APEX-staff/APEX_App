@@ -1058,15 +1058,34 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
 
   useEffect(() => {
     if (!task) return;
+    let cancelled = false;
     setLoading(true);
     setViewerIndex(null);
     markTaskRead(task.id, 'file');
     taskService.markTaskAsRead(currentUser.id, task.id, 'file').catch(() => {});
-    setupService.fetchTeams().then(setTeams).catch(() => {});
+    setupService.fetchTeams().then((t) => { if (!cancelled) setTeams(t); }).catch(() => {});
     taskService
       .fetchTaskFiles(task.id)
-      .then(setFiles)
-      .finally(() => setLoading(false));
+      .then((rows) => { if (!cancelled) setFiles(rows); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+
+    const supabase = getSupabase();
+    const ch = supabase
+      .channel(`task-files-${task.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'APEX_Task_File', filter: `task_id=eq.${task.id}` },
+        async () => {
+          const updated = await taskService.fetchTaskFiles(task.id).catch(() => null);
+          if (!cancelled && updated) setFiles(updated);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(ch);
+    };
   }, [task?.id, currentUser.id]);
 
   const resolveUrl = useCallback((storageKey: string) => {

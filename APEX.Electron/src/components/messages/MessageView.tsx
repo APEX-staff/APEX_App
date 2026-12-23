@@ -40,6 +40,15 @@ const isRoomUnread = (r: ChatRoom) =>
 const messageRoomsCache = new Map<string, ChatRoom[]>();
 const messageRoomDataCache = new Map<string, { messages: ChatMessage[]; roomFiles: RoomFileItem[] }>();
 
+export function invalidateMessageViewCache(roomId?: string) {
+  messageRoomsCache.clear();
+  if (roomId) {
+    messageRoomDataCache.delete(roomId);
+  } else {
+    messageRoomDataCache.clear();
+  }
+}
+
 const formatShortTime = (iso?: string) => {
   if (!iso) return '';
   try {
@@ -267,6 +276,13 @@ export const MessageView: React.FC = () => {
             messageService.markRoomRead(activeRoomId, currentUser.id).catch(() => {});
             notifyService.markContextRead(currentUser.id, { roomId: activeRoomId }).catch(() => {});
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'APEX_Message_File', filter: `room_id=eq.${activeRoomId}` },
+        async () => {
+          await refreshActiveRoomData(activeRoomId);
         }
       )
       .subscribe();
