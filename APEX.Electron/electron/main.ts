@@ -10,6 +10,10 @@ import zlib from 'node:zlib';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Allow Electron to launch GPU & renderer processes cleanly when run directly from a Windows SMB/NAS drive (Z:\)
+app.commandLine.appendSwitch('no-sandbox');
+app.commandLine.appendSwitch('disable-gpu-sandbox');
+
 let mainWindow: BrowserWindow | null = null;
 let quickReviewWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
