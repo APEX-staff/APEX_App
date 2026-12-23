@@ -1,6 +1,6 @@
 {
   "name": "apex-mobile",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "APEX Mobile App for Android & iOS - Powered by Capacitor & React",
   "private": true,
   "type": "module",

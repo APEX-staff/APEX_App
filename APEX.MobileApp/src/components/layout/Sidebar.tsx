@@ -186,7 +186,7 @@ export const Sidebar: React.FC = () => {
         <div className="h-[1px] bg-[#E5E5E5] mx-1.5 my-1" />
 
         {/* User Profile Avatar Toggle Button */}
-        <div className="relative p-2 flex justify-center items-center">
+        <div className="relative p-2 flex flex-col justify-center items-center">
           <button
             onClick={() => setShowSettingsPopup(!showSettingsPopup)}
             className="w-10 h-10 rounded-full border-2 border-slate-300 relative overflow-hidden focus:outline-none hover:ring-2 hover:ring-blue-500 transition-all"

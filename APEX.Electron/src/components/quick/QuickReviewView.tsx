@@ -486,9 +486,6 @@ export const QuickReviewView: React.FC = () => {
             title={isRealtimeConnected ? 'Realtime connected' : 'Connecting...'}
           />
           <span className="font-bold text-[12px] tracking-wide truncate">APEX</span>
-          <span className="text-[9px] text-[var(--apex-control-disabled-fg)] tabular-nums shrink-0">
-            v{APP_VERSION}
-          </span>
         </div>
         <div
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -1420,6 +1417,17 @@ export const QuickReviewView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Bottom Status Bar: Version (left) & Loaded Account Email (right) */}
+      <div className="h-6 px-2.5 flex items-center justify-between gap-2 border-t border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] text-[10px] text-[var(--apex-control-disabled-fg)] shrink-0">
+        <span className="tabular-nums font-medium shrink-0">v{APP_VERSION}</span>
+        <span
+          className="truncate text-right"
+          title={currentUser?.email || 'Account not loaded'}
+        >
+          {currentUser?.email || 'Loading account...'}
+        </span>
+      </div>
 
       {/* Drawers & Dialogs matching TaskGrid */}
       <TaskChatDrawer task={chatTask} onClose={() => setChatTask(null)} />
