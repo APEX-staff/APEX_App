@@ -1,6 +1,6 @@
 {
   "name": "apex-electron",
-  "version": "1.0.2",
+  "version": "0.0.0",
   "description": "APEX Collaboration & Task Management - Electron Desktop & Web Application",
   "main": "dist-electron/main.js",
   "type": "module",

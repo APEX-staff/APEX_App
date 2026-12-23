@@ -147,6 +147,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 800,
     title: 'APEXApp',
     frame: true,
+    autoHideMenuBar: true,
     show: true,
     center: true,
     icon: icon,
@@ -158,6 +159,8 @@ function createMainWindow(): BrowserWindow {
       sandbox: false
     }
   });
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.removeMenu();
 
   mainWindow.show();
   mainWindow.focus();
@@ -720,6 +723,7 @@ if (!gotTheLock) {
     }
 
     try {
+      Menu.setApplicationMenu(null);
       session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
         try {
           const sources = await desktopCapturer.getSources({ types: ['screen'] });
