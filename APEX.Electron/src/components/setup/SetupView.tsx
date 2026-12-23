@@ -159,6 +159,33 @@ export const SetupView: React.FC = () => {
   useEffect(() => {
     loadTeams().catch(console.error);
     timesheetService.fetchTimeSheetTypes().then(setTsTypes).catch(console.error);
+
+    const supabase = getSupabase();
+    const ch = supabase
+      .channel('setup-view-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheetType' }, () => {
+        timesheetService.fetchTimeSheetTypes().then(setTsTypes).catch(console.error);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Team' }, () => {
+        loadTeams().catch(console.error);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Type' }, () => {
+        loadTeams().catch(console.error);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Role' }, () => {
+        setupService.fetchRoles().then(setRolesList).catch(console.error);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => {
+        initData().catch(console.error);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Status_Color' }, () => {
+        initData().catch(console.error);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(ch);
+    };
   }, []);
 
   const handleToggleDefault = async (key: 'mail' | 'nas', val: boolean) => {

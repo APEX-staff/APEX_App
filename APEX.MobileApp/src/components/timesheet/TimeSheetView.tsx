@@ -484,7 +484,13 @@ export const TimeSheetView: React.FC = () => {
       .channel('ts-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => loadSheets(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheetType' }, () => {
-        timesheetService.fetchTimeSheetTypes().then(setTypesItems).catch(console.error);
+        timesheetService
+          .fetchTimeSheetTypes()
+          .then((items) => {
+            cachedTimeSheetTypes = items;
+            setTypesItems(items);
+          })
+          .catch(console.error);
       })
       .subscribe();
     return () => {
