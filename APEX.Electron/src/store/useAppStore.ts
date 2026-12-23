@@ -13,7 +13,7 @@ import {
 import { sendDesktopAlert } from '@/services/desktopAlert';
 import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/utils/permissionUtils';
 import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
-import { calcNetWorkHours, calcTaskPerformance, getIsoWeekInfo, overtimeHours } from '@/utils/dateUtils';
+import { calcNetWorkHours, calcTaskPerformance, getIsoWeekInfo, getIsoWeekRange, overtimeHours } from '@/utils/dateUtils';
 import { leaveService } from '@/services/leaveService';
 import { invalidateLeaveViewCache } from '@/components/leave/LeaveView';
 import { invalidateTimeSheetViewCache } from '@/components/timesheet/TimeSheetView';
@@ -90,6 +90,8 @@ interface AppState {
 
   // Tasks & Filtering
   tasks: TaskItem[];
+  loadedTaskRanges: Array<{ start: number; end: number }>;
+  ensureTaskRangeLoaded: (week?: string, month?: string, year?: string) => Promise<void>;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
   cycleViewMode: () => void;
@@ -247,6 +249,74 @@ function hydrateTasks(
       assignedByAvatar: assignedByUser?.avatar,
     };
   });
+}
+
+type TimeRange = { start: number; end: number };
+
+function getDefault3MonthWindow(now = new Date()): TimeRange {
+  const start = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate(), 0, 0, 0).getTime();
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, now.getDate() + 1, 0, 0, 0).getTime();
+  return { start, end };
+}
+
+function computeNeededTaskWindow(weekStr?: string, monthStr?: string, yearStr?: string): TimeRange {
+  const now = new Date();
+  const yr = parseInt((yearStr || '').trim(), 10);
+  const mo = parseInt((monthStr || '').trim(), 10);
+  const wk = parseInt((weekStr || '').trim(), 10);
+  const effectiveYear = !isNaN(yr) && yr >= 2000 && yr <= 2100 ? yr : now.getFullYear();
+
+  if (!isNaN(wk) && wk >= 1 && wk <= 53) {
+    const { monday, sunday } = getIsoWeekRange(effectiveYear, wk);
+    const start = new Date(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() - 7).getTime();
+    const end = new Date(sunday.getUTCFullYear(), sunday.getUTCMonth(), sunday.getUTCDate() + 8).getTime();
+    return { start, end };
+  }
+  if (!isNaN(mo) && mo >= 1 && mo <= 12) {
+    const start = new Date(effectiveYear, mo - 1, 1).getTime();
+    const end = new Date(effectiveYear, mo, 1).getTime();
+    return { start, end };
+  }
+  if (!isNaN(yr) && yr >= 2000 && yr <= 2100) {
+    const start = new Date(yr, 0, 1).getTime();
+    const end = new Date(yr + 1, 0, 1).getTime();
+    return { start, end };
+  }
+  return getDefault3MonthWindow(now);
+}
+
+function computeMissingSlices(loaded: TimeRange[], need: TimeRange): TimeRange[] {
+  if (need.end <= need.start) return [];
+  const sorted = [...loaded].sort((a, b) => a.start - b.start);
+  const missing: TimeRange[] = [];
+  let cursor = need.start;
+  for (const r of sorted) {
+    if (r.end <= cursor) continue;
+    if (r.start >= need.end) break;
+    if (r.start > cursor) {
+      missing.push({ start: cursor, end: Math.min(r.start, need.end) });
+    }
+    cursor = Math.max(cursor, r.end);
+    if (cursor >= need.end) break;
+  }
+  if (cursor < need.end) {
+    missing.push({ start: cursor, end: need.end });
+  }
+  return missing;
+}
+
+function unionTaskRanges(loaded: TimeRange[], add: TimeRange): TimeRange[] {
+  const all = [...loaded, add].sort((a, b) => a.start - b.start);
+  const merged: TimeRange[] = [];
+  for (const r of all) {
+    const last = merged[merged.length - 1];
+    if (!last || r.start > last.end) {
+      merged.push({ ...r });
+    } else {
+      last.end = Math.max(last.end, r.end);
+    }
+  }
+  return merged;
 }
 
 let activeRealtimeCleanup: (() => void) | null = null;
@@ -543,6 +613,81 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   tasks: [],
+  loadedTaskRanges: [],
+  ensureTaskRangeLoaded: async (week, month, year) => {
+    const state = get();
+    const need = computeNeededTaskWindow(
+      week !== undefined ? week : state.filterWeek,
+      month !== undefined ? month : state.filterMonth,
+      year !== undefined ? year : state.filterYear
+    );
+    const missing = computeMissingSlices(state.loadedTaskRanges, need);
+    if (missing.length === 0) return;
+
+    const seeDeleted = state.can('see_deleted');
+    let nextRanges = state.loadedTaskRanges;
+    let mergedTasks = [...state.tasks];
+    const byId = new Map(mergedTasks.map((t) => [t.id, t]));
+
+    for (const slice of missing) {
+      try {
+        const extraRaw = await taskService.fetchTasksInRange(
+          new Date(slice.start).toISOString(),
+          new Date(slice.end).toISOString(),
+          seeDeleted,
+          false
+        );
+        if (extraRaw.length > 0) {
+          const newIds = extraRaw.filter((t) => !byId.has(t.id)).map((t) => t.id);
+          const [meta, holdsMap] =
+            newIds.length > 0
+              ? await Promise.all([
+                  taskService.fetchTaskMeta(newIds, state.currentUser.id).catch(() => ({
+                    fileCounts: {} as Record<string, number>,
+                    chatCounts: {} as Record<string, number>,
+                    likedTaskIds: new Set<string>(),
+                    reactionKinds: {} as Record<string, string>,
+                  })),
+                  taskService.fetchTaskHolds(newIds).catch(() => ({} as Record<string, number>)),
+                ])
+              : [
+                  {
+                    fileCounts: {} as Record<string, number>,
+                    chatCounts: {} as Record<string, number>,
+                    likedTaskIds: new Set<string>(),
+                    reactionKinds: {} as Record<string, string>,
+                  },
+                  {} as Record<string, number>,
+                ];
+          const hydratedExtra = hydrateTasks(extraRaw, state.projects, state.users, holdsMap).map((t) => {
+            const holdHrs = holdsMap[t.id] || 0;
+            const isComplete = t.status === TASK_STATUS.COMPLETE;
+            return {
+              ...t,
+              holdHoursTotal: holdHrs,
+              performance: isComplete
+                ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
+                : 0,
+              fileCount: meta.fileCounts[t.id] ?? 0,
+              chatCount: meta.chatCounts[t.id] ?? 0,
+              hasLike: meta.likedTaskIds.has(t.id),
+            };
+          });
+          hydratedExtra.forEach((t) => {
+            if (!byId.has(t.id)) {
+              byId.set(t.id, t);
+              mergedTasks.push(t);
+            }
+          });
+        }
+        nextRanges = unionTaskRanges(nextRanges, slice);
+      } catch (err) {
+        console.error('Failed to load extra task range:', err);
+      }
+    }
+
+    set({ tasks: mergedTasks, loadedTaskRanges: nextRanges });
+  },
   viewMode: 'table',
   setViewMode: (mode) => set({ viewMode: mode }),
   cycleViewMode: () => {
@@ -574,11 +719,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   filterToday: false,
   setFilterToday: (today) => set({ filterToday: today }),
   filterWeek: String(getIsoWeekInfo(new Date()).week),
-  setFilterWeek: (week) => set({ filterWeek: week }),
+  setFilterWeek: (week) => {
+    set({ filterWeek: week });
+    get().ensureTaskRangeLoaded(week, get().filterMonth, get().filterYear).catch(() => {});
+  },
   filterMonth: String(new Date().getMonth() + 1),
-  setFilterMonth: (month) => set({ filterMonth: month }),
+  setFilterMonth: (month) => {
+    set({ filterMonth: month });
+    get().ensureTaskRangeLoaded(get().filterWeek, month, get().filterYear).catch(() => {});
+  },
   filterYear: String(new Date().getFullYear()),
-  setFilterYear: (year) => set({ filterYear: year }),
+  setFilterYear: (year) => {
+    set({ filterYear: year });
+    get().ensureTaskRangeLoaded(get().filterWeek, get().filterMonth, year).catch(() => {});
+  },
 
   addTask: async (taskData) => {
     const { currentUser } = get();
@@ -1341,10 +1495,18 @@ openNotification: async (item) => {
       }
 
       const seeDeleted = hasPermission(current.id, current.role, roles, userRoles, 'see_deleted');
+      const initialWindow = getDefault3MonthWindow(new Date());
       const [allUsers, allProjects, rawTasks] = await Promise.all([
         seeDeleted ? userService.fetchUsers(true).catch(() => users) : Promise.resolve(users),
         seeDeleted ? projectService.fetchProjects(true).catch(() => projects) : Promise.resolve(projects),
-        taskService.fetchTasks(seeDeleted).catch(() => []),
+        taskService
+          .fetchTasksInRange(
+            new Date(initialWindow.start).toISOString(),
+            new Date(initialWindow.end).toISOString(),
+            seeDeleted,
+            true
+          )
+          .catch(() => []),
       ]);
       const taskIds = rawTasks.map((t) => t.id);
       const [meta, holdsMap] = await Promise.all([
@@ -1394,6 +1556,7 @@ openNotification: async (item) => {
         currentUser: current,
         operatorIsAdminApp,
         tasks: hydrated,
+        loadedTaskRanges: [initialWindow],
         notifications: enrichedNotifs,
         unreadNotifyCount: unreadCount,
         isLoadingData: false,

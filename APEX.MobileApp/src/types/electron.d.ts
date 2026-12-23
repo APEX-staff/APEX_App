@@ -14,6 +14,12 @@ export interface ElectronAPI {
   }) => void;
   stopRemoteControl?: () => void;
   copyToNas?: (payload: { folderPath: string; fileName: string; data: Uint8Array }) => Promise<string>;
+  openQuickReview?: () => void;
+  closeQuickReview?: () => void;
+  setQuickReviewOpacity?: (opacity: number) => void;
+  setQuickReviewPin?: (pinned: boolean) => void;
+  focusMainWindow?: (tab?: string) => void;
+  onNavigateTab?: (cb: (tab: string) => void) => () => void;
   isElectron: boolean;
 }
 

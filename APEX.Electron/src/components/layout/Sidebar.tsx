@@ -21,6 +21,7 @@ import { t } from '@/utils/i18n';
 import { getCurrentEndpoint, switchEndpoint, SupabaseEndpoint } from '@/services/supabase';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { USER_STATUS_COLORS } from '@/utils/statusConstants';
+import { APP_VERSION } from '@/config/version';
 import { ApexAvatar, ApexSelect } from '@/components/ui/ApexControls';
 
 export const Sidebar: React.FC = () => {
@@ -211,6 +212,9 @@ export const Sidebar: React.FC = () => {
               }`}
             />
           </button>
+          <div className="text-[9px] text-[#9A9A9A] mt-1 tabular-nums select-none" title={`APEX v${APP_VERSION}`}>
+            v{APP_VERSION}
+          </div>
         </div>
       </div>
 

@@ -266,7 +266,7 @@ const edgeTypes = {
 };
 
 export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propProjects }) => {
-  const { projects: storeProjects, tasks, users, statusColors } = useAppStore();
+  const { projects: storeProjects, tasks, users, statusColors, ensureTaskRangeLoaded } = useAppStore();
   const [orientation, setOrientation] = useState<'vertical' | 'horizontal'>(
     () => persistedProjectMindmap.orientation
   );
@@ -315,14 +315,17 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
   const updateFilterWeek = (next: string) => {
     persistedProjectMindmap.filterWeek = next;
     setFilterWeek(next);
+    ensureTaskRangeLoaded(next, filterMonth, filterYear).catch(() => {});
   };
   const updateFilterMonth = (next: string) => {
     persistedProjectMindmap.filterMonth = next;
     setFilterMonth(next);
+    ensureTaskRangeLoaded(filterWeek, next, filterYear).catch(() => {});
   };
   const updateFilterYear = (next: string) => {
     persistedProjectMindmap.filterYear = next;
     setFilterYear(next);
+    ensureTaskRangeLoaded(filterWeek, filterMonth, next).catch(() => {});
   };
 
   const teamOptions = useMemo(() => {

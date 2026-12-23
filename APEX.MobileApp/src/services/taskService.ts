@@ -77,6 +77,82 @@ async function fetchPaged<T>(
   return all;
 }
 
+function mapTaskRows(rows: SupabaseTaskRow[]): TaskItem[] {
+  return rows.map((row) => {
+    const status = normalizeTaskStatus(row.status);
+    let deadlineStr = '';
+    if (row.planned_end) {
+      try {
+        const d = new Date(row.planned_end);
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mo = String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = d.getFullYear();
+        deadlineStr = `${hh}:${mm} ${dd}/${mo}/${yyyy}`;
+      } catch {
+        deadlineStr = row.planned_end;
+      }
+    }
+
+    const isComplete = status === TASK_STATUS.COMPLETE;
+    const planned = row.hours_planned ?? 0;
+    const complete = row.hours_complete ?? 0;
+
+    return {
+      id: row.id,
+      name: row.name || 'Untitled Task',
+      detail: row.detail || '',
+      projectId: row.project_id || '',
+      projectName: '',
+      projectKey: '',
+      parentId: row.parent_id || null,
+      status: status as TaskStatus,
+      statusName: getTaskStatusName(status),
+      assignedToId: row.assigned_to_id || '',
+      assignedToName: '',
+      assignedToInitials: '',
+      assignedToColor: '#1E3A8A',
+      assignedById: row.assigned_by_id || '',
+      assignedByName: '',
+      createById: row.create_by_id || '',
+      deadlineText: deadlineStr,
+      plannedStart: row.planned_start,
+      plannedEnd: row.planned_end,
+      hoursPlanned: planned,
+      hoursReport: isComplete ? complete : planned,
+      hoursComplete: complete,
+      hoursOt: row.hours_ot || 0,
+      otNote: row.ot_note || '',
+      progress: row.progress ?? (isComplete ? 100 : 0),
+      performance: isComplete
+        ? calcTaskPerformance(row.planned_start, row.planned_end, row.started_at, row.completed_at, 0)
+        : 0,
+      checkOnly: Boolean(row.check_only),
+      hasLike: false,
+      isHeld: status === TASK_STATUS.HOLD,
+      fileCount: 0,
+      chatCount: 0,
+      folder: row.folder || '',
+      area: row.area,
+      zoneBuilding: row.zone_building || '',
+      level: row.level || '',
+      eta: row.eta || '',
+      optionId: row.option_id || null,
+      timesheetTypeId: row.timesheet_type_id || null,
+      reviewComment: row.review_comment || '',
+      borrowInfo: row.borrow_info || '',
+      layout: row.layout || '',
+      isDeleted: (row.layout || '').toLowerCase() === 'delete',
+      seenAt: row.seen_at,
+      startedAt: row.started_at,
+      checkedAt: row.checked_at,
+      completedAt: row.completed_at,
+      createdAt: row.created_at,
+    };
+  });
+}
+
 export const taskService = {
   async fetchTasks(includeDeleted = false): Promise<TaskItem[]> {
     const rows = await fetchPaged<SupabaseTaskRow>('APEX_Task', '*', (q) => {
@@ -86,79 +162,33 @@ export const taskService = {
       return q.order('created_at', { ascending: true });
     });
 
-    return rows.map((row) => {
-      const status = normalizeTaskStatus(row.status);
-      let deadlineStr = '';
-      if (row.planned_end) {
-        try {
-          const d = new Date(row.planned_end);
-          const hh = String(d.getHours()).padStart(2, '0');
-          const mm = String(d.getMinutes()).padStart(2, '0');
-          const dd = String(d.getDate()).padStart(2, '0');
-          const mo = String(d.getMonth() + 1).padStart(2, '0');
-          const yyyy = d.getFullYear();
-          deadlineStr = `${hh}:${mm} ${dd}/${mo}/${yyyy}`;
-        } catch {
-          deadlineStr = row.planned_end;
-        }
+    return mapTaskRows(rows);
+  },
+
+  /**
+   * Sliding-window query matching APEXApp F_Supabase.GetTasksAsync:
+   * Fetches only tasks whose planned_start, planned_end, or created_at falls within [startIso, endIso)
+   * (plus optionally active non-completed tasks on initial load).
+   */
+  async fetchTasksInRange(
+    startIso: string,
+    endIso: string,
+    includeDeleted = false,
+    includeActive = false
+  ): Promise<TaskItem[]> {
+    const rangeFilter = includeActive
+      ? `and(planned_start.gte.${startIso},planned_start.lt.${endIso}),and(planned_end.gte.${startIso},planned_end.lt.${endIso}),and(created_at.gte.${startIso},created_at.lt.${endIso}),status.in.(1,2,3,4,5)`
+      : `and(planned_start.gte.${startIso},planned_start.lt.${endIso}),and(planned_end.gte.${startIso},planned_end.lt.${endIso}),and(created_at.gte.${startIso},created_at.lt.${endIso})`;
+
+    const rows = await fetchPaged<SupabaseTaskRow>('APEX_Task', '*', (q) => {
+      q = q.or(rangeFilter);
+      if (!includeDeleted) {
+        q = q.neq('layout', 'delete');
       }
-
-      const isComplete = status === TASK_STATUS.COMPLETE;
-      const planned = row.hours_planned ?? 0;
-      const complete = row.hours_complete ?? 0;
-
-      return {
-        id: row.id,
-        name: row.name || 'Untitled Task',
-        detail: row.detail || '',
-        projectId: row.project_id || '',
-        projectName: '',
-        projectKey: '',
-        parentId: row.parent_id || null,
-        status: status as TaskStatus,
-        statusName: getTaskStatusName(status),
-        assignedToId: row.assigned_to_id || '',
-        assignedToName: '',
-        assignedToInitials: '',
-        assignedToColor: '#1E3A8A',
-        assignedById: row.assigned_by_id || '',
-        assignedByName: '',
-        createById: row.create_by_id || '',
-        deadlineText: deadlineStr,
-        plannedStart: row.planned_start,
-        plannedEnd: row.planned_end,
-        hoursPlanned: planned,
-        hoursReport: isComplete ? complete : planned,
-        hoursComplete: complete,
-        hoursOt: row.hours_ot || 0,
-        otNote: row.ot_note || '',
-        progress: row.progress ?? (isComplete ? 100 : 0),
-        performance: isComplete
-          ? calcTaskPerformance(row.planned_start, row.planned_end, row.started_at, row.completed_at, 0)
-          : 0,
-        checkOnly: Boolean(row.check_only),
-        hasLike: false,
-        isHeld: status === TASK_STATUS.HOLD,
-        fileCount: 0,
-        chatCount: 0,
-        folder: row.folder || '',
-        area: row.area,
-        zoneBuilding: row.zone_building || '',
-        level: row.level || '',
-        eta: row.eta || '',
-        optionId: row.option_id || null,
-        timesheetTypeId: row.timesheet_type_id || null,
-        reviewComment: row.review_comment || '',
-        borrowInfo: row.borrow_info || '',
-        layout: row.layout || '',
-        isDeleted: (row.layout || '').toLowerCase() === 'delete',
-        seenAt: row.seen_at,
-        startedAt: row.started_at,
-        checkedAt: row.checked_at,
-        completedAt: row.completed_at,
-        createdAt: row.created_at,
-      };
+      return q.order('created_at', { ascending: true });
     });
+
+    return mapTaskRows(rows);
   },
 
   async createTask(payload: Partial<SupabaseTaskRow>): Promise<string> {

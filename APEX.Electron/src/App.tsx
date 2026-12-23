@@ -16,6 +16,7 @@ import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
 import { QuickReviewView } from '@/components/quick/QuickReviewView';
 import { useAppStore } from '@/store/useAppStore';
 import { ApexDotsLoader } from '@/components/ui/ApexControls';
+import { APP_VERSION } from '@/config/version';
 import { getSupabase } from '@/services/supabase';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
@@ -72,6 +73,38 @@ export const App: React.FC = () => {
     if (!currentUser?.id || authState !== 'authenticated') return;
     return useCallStore.getState().initGlobalListener(currentUser.id);
   }, [currentUser?.id, authState]);
+
+  const [availableWebVersion, setAvailableWebVersion] = useState<string | null>(null);
+
+  // On Web, poll ./version.json every 60s (and on tab focus) to notify user when a new version is deployed
+  useEffect(() => {
+    const isWebClient = typeof window !== 'undefined' && !window.electronAPI?.getSystemUser;
+    if (!isWebClient) return;
+    let cancelled = false;
+    const checkVersion = async () => {
+      try {
+        const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const remote = typeof data?.version === 'string' ? data.version.trim() : '';
+        if (!cancelled && remote && remote !== APP_VERSION) {
+          setAvailableWebVersion(remote);
+        }
+      } catch {
+        // ignore offline/network errors
+      }
+    };
+    const timer = window.setInterval(checkVersion, 60000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkVersion();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   useEffect(() => {
     if (!window.electronAPI?.onNavigateTab) return;
@@ -232,6 +265,22 @@ export const App: React.FC = () => {
       <div className={themeShellClass}>
         <QuickReviewView />
         <CallOverlay />
+
+        {/* Web Auto-Update Banner */}
+        {availableWebVersion && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-[#1A1A1A] dark:bg-[#F3F3F3] text-white dark:text-[#1F1F1F] rounded-[6px] px-4 py-2 shadow-xl border border-white/15 dark:border-black/15 flex items-center space-x-3 text-[12px]">
+            <span>
+              New version <strong>v{availableWebVersion}</strong> is available (current: v{APP_VERSION}).
+            </span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-2.5 py-1 rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-semibold hover:opacity-90"
+            >
+              Reload
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -268,6 +317,22 @@ export const App: React.FC = () => {
         )}
 
         <CallOverlay />
+
+        {/* Web Auto-Update Banner */}
+        {availableWebVersion && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-[#1A1A1A] dark:bg-[#F3F3F3] text-white dark:text-[#1F1F1F] rounded-[6px] px-4 py-2 shadow-xl border border-white/15 dark:border-black/15 flex items-center space-x-3 text-[12px]">
+            <span>
+              New version <strong>v{availableWebVersion}</strong> is available (current: v{APP_VERSION}).
+            </span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-2.5 py-1 rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-semibold hover:opacity-90"
+            >
+              Reload
+            </button>
+          </div>
+        )}
 
         {/* Global Borrow Request Review Overlay */}
         {borrowReviewNotify && (

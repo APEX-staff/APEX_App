@@ -13,6 +13,7 @@ import {
   LucideIcon,
   ChevronDown,
   X,
+  PictureInPicture2,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { NavTab } from '@/types';
@@ -20,6 +21,7 @@ import { t } from '@/utils/i18n';
 import { getCurrentEndpoint, switchEndpoint, SupabaseEndpoint } from '@/services/supabase';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { USER_STATUS_COLORS } from '@/utils/statusConstants';
+import { APP_VERSION } from '@/config/version';
 import { ApexAvatar, ApexSelect } from '@/components/ui/ApexControls';
 
 export const Sidebar: React.FC = () => {
@@ -169,6 +171,18 @@ export const Sidebar: React.FC = () => {
 
         {bottomItems.slice(1).map((item) => renderNavButton(item.id, item.label, item.icon, item.badge))}
 
+        {typeof window !== 'undefined' && window.electronAPI?.openQuickReview && (
+          <button
+            type="button"
+            onClick={() => window.electronAPI?.openQuickReview?.()}
+            className="w-full py-1.5 flex flex-col items-center justify-center text-[#6B7280] hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E] hover:text-[#1F1F1F] dark:hover:text-white transition-colors"
+            title="Open Quick Review (300px Desktop Widget)"
+          >
+            <PictureInPicture2 size={16} />
+            <span className="text-[9px] mt-0.5 leading-none">Quick</span>
+          </button>
+        )}
+
         <div className="h-[1px] bg-[#E5E5E5] mx-1.5 my-1" />
 
         {/* User Profile Avatar Toggle Button */}
@@ -198,6 +212,9 @@ export const Sidebar: React.FC = () => {
               }`}
             />
           </button>
+          <div className="text-[9px] text-[#9A9A9A] mt-1 tabular-nums select-none" title={`APEX v${APP_VERSION}`}>
+            v{APP_VERSION}
+          </div>
         </div>
       </div>
 

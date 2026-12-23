@@ -40,6 +40,7 @@ import { leaveService, LeaveItem } from '@/services/leaveService';
 import { notifyService } from '@/services/notifyService';
 import { getSupabase } from '@/services/supabase';
 import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
+import { APP_VERSION } from '@/config/version';
 import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
 import { MessageView } from '@/components/messages/MessageView';
 import {
@@ -485,6 +486,9 @@ export const QuickReviewView: React.FC = () => {
             title={isRealtimeConnected ? 'Realtime connected' : 'Connecting...'}
           />
           <span className="font-bold text-[12px] tracking-wide truncate">APEX</span>
+          <span className="text-[9px] text-[var(--apex-control-disabled-fg)] tabular-nums shrink-0">
+            v{APP_VERSION}
+          </span>
         </div>
         <div
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}

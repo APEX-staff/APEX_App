@@ -735,13 +735,18 @@ if (!gotTheLock) {
       }
       setupIpcHandlers();
 
-      // Auto-close & relaunch immediately whenever local dist build updates
+      // Auto-close & relaunch immediately whenever local dist build updates OR NAS path.txt points to a newer exe
       const watchedIndex = path.join(__dirname, '../dist/index.html');
       const watchedMain = path.join(__dirname, 'main.js');
+      const nasPathCandidates = [
+        'Z:\\00. TOOLS\\00.R&D\\APP\\path.txt',
+        path.join(path.dirname(path.dirname(process.execPath)), 'path.txt'),
+      ];
+      let relaunchScheduled = false;
+
       if (!process.env.VITE_DEV_SERVER_URL && fs.existsSync(watchedIndex)) {
         const initialIndexMtime = fs.statSync(watchedIndex).mtimeMs;
         const initialMainMtime = fs.existsSync(watchedMain) ? fs.statSync(watchedMain).mtimeMs : 0;
-        let relaunchScheduled = false;
         const watchTimer = setInterval(() => {
           if (relaunchScheduled) return;
           try {
@@ -759,6 +764,38 @@ if (!gotTheLock) {
             // ignore transient file-write errors during rebuild
           }
         }, 2000);
+      }
+
+      // Watch shared NAS path.txt so updating path.txt automatically closes & relaunches all 30 machines
+      if (app.isPackaged) {
+        const currentExeNorm = path.resolve(process.execPath).toLowerCase();
+        const nasTimer = setInterval(() => {
+          if (relaunchScheduled) return;
+          try {
+            for (const cfgPath of nasPathCandidates) {
+              if (!fs.existsSync(cfgPath)) continue;
+              const targetExe = fs.readFileSync(cfgPath, 'utf8').trim();
+              if (!targetExe) continue;
+              const targetNorm = path.resolve(targetExe).toLowerCase();
+              if (targetNorm !== currentExeNorm && fs.existsSync(targetExe)) {
+                relaunchScheduled = true;
+                clearInterval(nasTimer);
+                const forwardArgs = process.argv.slice(1).filter((a) => a === '--quick-review');
+                const child = spawn(targetExe, forwardArgs, {
+                  detached: true,
+                  stdio: 'ignore',
+                });
+                child.unref();
+                setTimeout(() => {
+                  app.exit(0);
+                }, 400);
+                return;
+              }
+            }
+          } catch {
+            // ignore offline NAS errors
+          }
+        }, 15000);
       }
     } catch (err) {
       console.error('Error creating window or IPC:', err);
