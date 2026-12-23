@@ -125,6 +125,8 @@ function createBadgeImage(count: number): Electron.NativeImage {
 // Retrieve application icon with fallback
 function getAppIcon(): Electron.NativeImage {
   const iconCandidates = [
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(__dirname, '../dist/icon.ico'),
     path.join(__dirname, '../public/icon.png'),
     path.join(__dirname, 'icon.png'),
     path.join(process.cwd(), 'public/icon.png')
@@ -132,7 +134,8 @@ function getAppIcon(): Electron.NativeImage {
 
   for (const candidate of iconCandidates) {
     if (fs.existsSync(candidate)) {
-      return nativeImage.createFromPath(candidate);
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) return img;
     }
   }
 

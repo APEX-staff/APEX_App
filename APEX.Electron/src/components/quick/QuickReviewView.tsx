@@ -479,6 +479,7 @@ export const QuickReviewView: React.FC = () => {
         className="h-9 px-2.5 flex items-center justify-between gap-2 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0 cursor-move"
       >
         <div className="flex items-center space-x-1.5 flex-1 min-w-0">
+          <img src="./icon.png" alt="APEX" className="w-4 h-4 rounded-[2px] shrink-0 object-contain" />
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               isRealtimeConnected ? 'bg-emerald-500' : 'bg-amber-500'
