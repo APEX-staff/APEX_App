@@ -25,6 +25,17 @@ export interface TimeSheetRow {
   sun: number | null;
 }
 
+export const isLeaveTimeSheetType = (typeName?: string): boolean =>
+  /leave|holiday/i.test((typeName || '').trim());
+
+export const sortTimeSheetTypes = (items: TimeSheetTypeOption[]): TimeSheetTypeOption[] =>
+  [...items].sort((a, b) => {
+    const aLeave = isLeaveTimeSheetType(a.type) ? 1 : 0;
+    const bLeave = isLeaveTimeSheetType(b.type) ? 1 : 0;
+    if (aLeave !== bLeave) return aLeave - bLeave;
+    return a.type.localeCompare(b.type, undefined, { sensitivity: 'base' });
+  });
+
 export const timesheetService = {
   async fetchTimeSheetTypes(): Promise<TimeSheetTypeOption[]> {
     const supabase = getSupabase();
@@ -34,7 +45,7 @@ export const timesheetService = {
       .order('type', { ascending: true });
 
     if (error || !data) return [];
-    return data.map((d: any) => ({ id: d.id, type: d.type }));
+    return sortTimeSheetTypes(data.map((d: any) => ({ id: d.id, type: d.type })));
   },
 
   async fetchTimeSheets(

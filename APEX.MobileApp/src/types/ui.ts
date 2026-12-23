@@ -107,6 +107,7 @@ export interface TaskItem {
   level?: string;
   eta?: string;
   optionId?: string | null;
+  timesheetTypeId?: string | null;
   reviewComment?: string;
   borrowInfo?: string;
   layout?: string;

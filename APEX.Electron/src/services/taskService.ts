@@ -37,6 +37,7 @@ export interface SupabaseTaskRow {
   level?: string;
   eta?: string;
   option_id?: string | null;
+  timesheet_type_id?: string | null;
   review_comment?: string;
   borrow_info?: string;
   parent_id?: string;
@@ -146,6 +147,7 @@ export const taskService = {
         level: row.level || '',
         eta: row.eta || '',
         optionId: row.option_id || null,
+        timesheetTypeId: row.timesheet_type_id || null,
         reviewComment: row.review_comment || '',
         borrowInfo: row.borrow_info || '',
         layout: row.layout || '',

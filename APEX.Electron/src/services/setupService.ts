@@ -180,6 +180,7 @@ export const setupService = {
       project_edit: Boolean(r.project_edit),
       project_delete: Boolean(r.project_delete),
       project_map: Boolean(r.project_map),
+      timesheet_edit_type: Boolean(r.timesheet_edit_type),
       user_add: Boolean(r.user_add),
       user_edit: Boolean(r.user_edit),
       user_delete: Boolean(r.user_delete),

@@ -65,6 +65,20 @@ export const TimeSheetView: React.FC = () => {
     [currentUser.name, isAdminApp]
   );
 
+  const canEditAllTsTypes = useMemo(
+    () => can('timesheet_edit_type') || isAdminApp(),
+    [can, isAdminApp]
+  );
+
+  const isApexSheetProject = useCallback(
+    (projId: string) => {
+      const p = projects.find((x) => x.id === projId);
+      if (!p) return false;
+      return p.layout === 'timesheet' || (p.key || '').toUpperCase() === 'APEX';
+    },
+    [projects]
+  );
+
   const canViewAllUsers = useMemo(() => {
     if (can('can_setup') || isAdminApp()) return true;
     if (selectedRoleOverride) {
@@ -124,6 +138,42 @@ export const TimeSheetView: React.FC = () => {
     if (!start || !end) return null;
     return { from: start, to: end < start ? start : end };
   }, []);
+
+  const resolveAutoTypeForProject = useCallback(
+    (projId: string): string => {
+      const isApex = isApexSheetProject(projId);
+      if (isApex) {
+        return typesList.find((t) => !/leave|holiday/i.test(t)) || typesList[0] || 'R&D';
+      }
+      const { monday, sunday } = getIsoWeekRange(selectedYear, selectedWeek);
+      const weekStart = new Date(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate(), 0, 0, 0);
+      const weekEnd = new Date(sunday.getUTCFullYear(), sunday.getUTCMonth(), sunday.getUTCDate(), 23, 59, 59);
+
+      const projTasks = tasks.filter(
+        (t) => !t.isDeleted && t.projectId === projId && t.assignedToId === currentUser.id && t.timesheetTypeId
+      );
+      const weekTasks = projTasks.filter((t) => {
+        const span = trySpan(t);
+        if (!span) return false;
+        return span.from <= weekEnd && span.to >= weekStart;
+      });
+      const source = weekTasks.length > 0 ? weekTasks : projTasks;
+      const typeNames = Array.from(
+        new Set(
+          source
+            .map((t) => (t.timesheetTypeId ? typesMap.get(t.timesheetTypeId) : undefined))
+            .filter((n): n is string => Boolean(n))
+        )
+      );
+      if (typeNames.length === 1) return typeNames[0];
+      if (typeNames.length > 1) return typeNames.join(' / ');
+      // Fallback by team against available typesList
+      const fallback = defaultTypeForTeam(currentUser.team, false);
+      const exactMatch = typesList.find((t) => t.toLowerCase() === fallback.toLowerCase());
+      return exactMatch || typesList.find((t) => !/leave|holiday/i.test(t)) || fallback;
+    },
+    [isApexSheetProject, selectedYear, selectedWeek, tasks, currentUser.id, currentUser.team, trySpan, typesMap, typesList]
+  );
 
   const calcNetHours = useCallback(
     (
@@ -531,9 +581,7 @@ export const TimeSheetView: React.FC = () => {
 
   const updateRowField = (id: string, field: keyof UIRow, val: string) => {
     if (field === 'projectId') {
-      const targetProj = projects.find((p) => p.id === val);
-      const isApex = targetProj?.key?.toUpperCase() === 'APEX';
-      const suggestedType = defaultTypeForTeam(currentUser.team, isApex);
+      const suggestedType = resolveAutoTypeForProject(val);
       setMyRows((prev) => prev.map((r) => (r.id === id ? { ...r, projectId: val, type: suggestedType } : r)));
       return;
     }
@@ -1309,11 +1357,21 @@ export const TimeSheetView: React.FC = () => {
                     />
                   </td>
                   <td className="p-2">
-                    <ApexSelect
-                      value={r.type}
-                      onChange={(val) => updateRowField(r.id, 'type', val)}
-                      options={typesList.map((t) => ({ value: t, label: t }))}
-                    />
+                    {(() => {
+                      const isTypeLocked = !canEditAllTsTypes && !isApexSheetProject(r.projectId);
+                      const rowTypeOptions = typesList.includes(r.type)
+                        ? typesList.map((t) => ({ value: t, label: t }))
+                        : [{ value: r.type, label: r.type }, ...typesList.map((t) => ({ value: t, label: t }))];
+                      return (
+                        <ApexSelect
+                          value={r.type}
+                          disabled={isTypeLocked}
+                          searchable
+                          onChange={(val) => updateRowField(r.id, 'type', val)}
+                          options={rowTypeOptions}
+                        />
+                      );
+                    })()}
                   </td>
                   {(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const).map((dayKey, dayIdx) => (
                     <td key={dayKey} className="p-1.5">

@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import { setupService, SetupTeam } from '@/services/setupService';
-import { timesheetService, TimeSheetTypeOption } from '@/services/timesheetService';
+import { timesheetService, TimeSheetTypeOption, sortTimeSheetTypes } from '@/services/timesheetService';
 import { getSupabase } from '@/services/supabase';
 import { useAppStore } from '@/store/useAppStore';
 import { RoleGrant, PermissionFlag } from '@/utils/permissionUtils';
@@ -26,6 +26,7 @@ const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'project_edit', label: 'Project edit' },
   { key: 'project_delete', label: 'Project delete' },
   { key: 'project_map', label: 'Project map' },
+  { key: 'timesheet_edit_type', label: 'Edit TimeSheet type' },
   { key: 'user_add', label: 'User add' },
   { key: 'user_edit', label: 'User edit' },
   { key: 'user_delete', label: 'User delete' },
@@ -74,8 +75,12 @@ export const SetupView: React.FC = () => {
   const [editRoleName, setEditRoleName] = useState<string>('');
   const [newRoleName, setNewRoleName] = useState('');
 
-  // TimeSheet tab
+  // TimeSheet tab (staged Types draft: Add/Edit/Delete only persisted on Save)
   const [tsTypes, setTsTypes] = useState<TimeSheetTypeOption[]>([]);
+  const [tsTypesDraft, setTsTypesDraft] = useState<TimeSheetTypeOption[]>([]);
+  const [tsTypesDeletedIds, setTsTypesDeletedIds] = useState<string[]>([]);
+  const [tsTypesDirty, setTsTypesDirty] = useState(false);
+  const [isSavingTsTypes, setIsSavingTsTypes] = useState(false);
   const [newTsTypeInput, setNewTsTypeInput] = useState('');
   const [newTsProjectName, setNewTsProjectName] = useState('');
   const [tsProjectDrafts, setTsProjectDrafts] = useState<Record<string, string>>({});
@@ -153,6 +158,59 @@ export const SetupView: React.FC = () => {
       setTeamName(data[0].name);
       setNasPath(data[0].nasPath || 'X:\\');
       setTaskTypesText((data[0].taskTypes || []).join('\n'));
+    }
+  };
+
+  useEffect(() => {
+    if (!tsTypesDirty) {
+      setTsTypesDraft(sortTimeSheetTypes(tsTypes));
+      setTsTypesDeletedIds([]);
+    }
+  }, [tsTypes, tsTypesDirty]);
+
+  const handleAddDraftTsType = () => {
+    const val = newTsTypeInput.trim();
+    if (!val) return;
+    if (tsTypesDraft.some((t) => t.type.trim().toLowerCase() === val.toLowerCase())) {
+      pushToast('Duplicate', `Type "${val}" already exists.`, 'info');
+      return;
+    }
+    setTsTypesDraft((prev) => sortTimeSheetTypes([...prev, { id: `tmp-${crypto.randomUUID()}`, type: val }]));
+    setNewTsTypeInput('');
+    setTsTypesDirty(true);
+  };
+
+  const handleSaveTsTypes = async () => {
+    if (!tsTypesDirty || isSavingTsTypes) return;
+    setIsSavingTsTypes(true);
+    try {
+      const supabase = getSupabase();
+      // 1. Delete removed existing types by id
+      for (const delId of tsTypesDeletedIds) {
+        await supabase.from('APEX_TimeSheetType').delete().eq('id', delId);
+      }
+      // 2. Insert new types & update renamed existing types (preserving UUID!)
+      const origMap = new Map(tsTypes.map((t) => [t.id, t.type]));
+      for (const item of tsTypesDraft) {
+        const clean = item.type.trim();
+        if (!clean) continue;
+        if (item.id.startsWith('tmp-')) {
+          await supabase.from('APEX_TimeSheetType').insert([{ id: crypto.randomUUID(), type: clean }]);
+        } else if (origMap.get(item.id) !== clean) {
+          await supabase.from('APEX_TimeSheetType').update({ type: clean }).eq('id', item.id);
+        }
+      }
+      const fresh = await timesheetService.fetchTimeSheetTypes();
+      setTsTypes(fresh);
+      setTsTypesDraft(fresh);
+      setTsTypesDeletedIds([]);
+      setTsTypesDirty(false);
+      pushToast('Saved', 'TimeSheet types saved.', 'success');
+    } catch (err) {
+      console.error('Save TimeSheet types failed:', err);
+      pushToast('Error', 'Could not save TimeSheet types.', 'error');
+    } finally {
+      setIsSavingTsTypes(false);
     }
   };
 
@@ -594,6 +652,10 @@ export const SetupView: React.FC = () => {
                           group: 'Leave',
                           keys: ['can_approve', 'can_cc', 'show_approved', 'show_quota'] as PermissionFlag[],
                         },
+                        {
+                          group: 'TimeSheet',
+                          keys: ['timesheet_edit_type'] as PermissionFlag[],
+                        },
                       ].map((grp) => (
                         <div key={grp.group} className="w-[220px] mr-6 mb-4">
                           <div className="text-[12px] font-semibold mb-2">{grp.group}</div>
@@ -627,33 +689,77 @@ export const SetupView: React.FC = () => {
         {activeSetupTab === 'TimeSheet' && adminApp && (
           <div className="max-w-[900px] flex flex-col">
             <div className="grid grid-cols-[400px,400px] gap-8 mb-4">
-              {/* Left Column: Types */}
+              {/* Left Column: Types (Staged Add/Rename/Delete -> Save, case-preserved, Leave sorted last) */}
               <div className="flex flex-col">
-                <div className="font-semibold text-[12px] mb-2">Types</div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-semibold text-[12px]">
+                    Types ({tsTypesDraft.length})
+                    {tsTypesDirty && <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400">(Unsaved)</span>}
+                  </span>
+                  {tsTypesDirty && (
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTsTypesDraft(sortTimeSheetTypes(tsTypes));
+                          setTsTypesDeletedIds([]);
+                          setTsTypesDirty(false);
+                        }}
+                        className="h-[26px] px-2.5 rounded-[4px] border border-[var(--apex-control-border)] text-[11px] hover:bg-[var(--apex-control-hover-bg)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingTsTypes}
+                        onClick={handleSaveTsTypes}
+                        className="h-[26px] px-3 rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[11px] font-medium disabled:opacity-40"
+                      >
+                        {isSavingTsTypes ? 'Saving...' : 'Save'}
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <div className="flex items-center space-x-2 mb-2">
-                  <ApexTextBox value={newTsTypeInput} onChange={setNewTsTypeInput} className="flex-1" />
+                  <ApexTextBox
+                    value={newTsTypeInput}
+                    onChange={setNewTsTypeInput}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddDraftTsType();
+                      }
+                    }}
+                    hint="New type name (exact case)"
+                    className="flex-1"
+                  />
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!newTsTypeInput.trim()) return;
-                      await setupService.addTimeSheetType(newTsTypeInput.trim().toUpperCase());
-                      setNewTsTypeInput('');
-                      setTsTypes(await timesheetService.fetchTimeSheetTypes());
-                    }}
+                    onClick={handleAddDraftTsType}
                     className={btnDefaultCls}
                   >
                     Add
                   </button>
                 </div>
-                <div className="space-y-1.5">
-                  {tsTypes.map((t) => (
+                <div className="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
+                  {tsTypesDraft.map((t) => (
                     <div key={t.id} className="flex items-center space-x-2">
-                      <ApexTextBox value={t.type} onChange={() => {}} readOnly className="flex-1" />
+                      <ApexTextBox
+                        value={t.type}
+                        onChange={(val) => {
+                          setTsTypesDraft((prev) => prev.map((x) => (x.id === t.id ? { ...x, type: val } : x)));
+                          setTsTypesDirty(true);
+                        }}
+                        className="flex-1"
+                      />
                       <button
                         type="button"
-                        onClick={async () => {
-                          await setupService.deleteTimeSheetType(t.type);
-                          setTsTypes(await timesheetService.fetchTimeSheetTypes());
+                        onClick={() => {
+                          setTsTypesDraft((prev) => prev.filter((x) => x.id !== t.id));
+                          if (!t.id.startsWith('tmp-')) {
+                            setTsTypesDeletedIds((prev) => [...prev, t.id]);
+                          }
+                          setTsTypesDirty(true);
                         }}
                         className="w-[30px] h-[30px] rounded-[4px] flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 hover:text-red-600"
                         title="Delete"

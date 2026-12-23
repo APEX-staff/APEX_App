@@ -7,6 +7,7 @@ import { getTaskStatusColor, getTaskStatusName, USER_STATUS_COLORS } from '@/uti
 import { isEngineerTeam, isPtReoTeam, isModelingTeam } from '@/utils/permissionUtils';
 import { setupService } from '@/services/setupService';
 import { taskService } from '@/services/taskService';
+import { timesheetService, TimeSheetTypeOption, isLeaveTimeSheetType } from '@/services/timesheetService';
 import { notifyService } from '@/services/notifyService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { getSupabase } from '@/services/supabase';
@@ -90,6 +91,8 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   const [sessionBorrowedIds, setSessionBorrowedIds] = useState<string[]>([]);
   const [borrowLines, setBorrowLines] = useState<Record<string, string>>({});
   const [taskType, setTaskType] = useState('YYMMDD');
+  const [timesheetTypeId, setTimesheetTypeId] = useState('');
+  const [timesheetTypeOptions, setTimesheetTypeOptions] = useState<TimeSheetTypeOption[]>([]);
   const [note, setNote] = useState('');
   const [area, setArea] = useState('');
 
@@ -142,6 +145,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       }
       setAssignedToId(lockAssignedToSelf ? currentUser.id : (src.assignedToId || currentUser.id));
       setTaskType(src.folder || 'YYMMDD');
+      setTimesheetTypeId(src.timesheetTypeId || '');
       setNote(src.detail || '');
       setArea(src.area != null ? String(src.area) : '');
 
@@ -202,6 +206,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setBorrowPerson(false);
       setBorrowReason('');
       setTaskType('YYMMDD');
+      setTimesheetTypeId('');
       setNote('');
       setArea('');
       setStartDate('');
@@ -230,7 +235,19 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
 
   const selectedUser = users.find((u) => u.id === assignedToId) || currentUser;
 
-  // Load APEX_Task_Type filtered by selected assignee's team
+  // Load APEX_TimeSheetType for Task type (excluding Leave types, referencing by UUID id)
+  useEffect(() => {
+    if (!isOpen) return;
+    timesheetService
+      .fetchTimeSheetTypes()
+      .then((list) => {
+        const nonLeave = list.filter((t) => !isLeaveTimeSheetType(t.type));
+        setTimesheetTypeOptions(nonLeave);
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  // Load APEX_Task_Type (Folder type) filtered by selected assignee's team
   useEffect(() => {
     if (!isOpen) return;
     setupService
@@ -581,6 +598,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
           level: !isModeling ? (level.trim() || undefined) : undefined,
           eta: etaIso,
           option_id: selectedOption?.id || undefined,
+          timesheet_type_id: timesheetTypeId || undefined,
           detail: note.trim() || undefined,
           project_id: selectedProject.id,
           check_only: onlyCheck,
@@ -637,6 +655,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
         level: !isModeling ? (level.trim() || undefined) : undefined,
         eta: etaIso,
         optionId: selectedOption?.id || undefined,
+        timesheetTypeId: timesheetTypeId || undefined,
         detail: note.trim() || undefined,
         projectId: selectedProject.id,
         projectName: selectedProject.name,
@@ -995,11 +1014,26 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
             <div>
               <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Task type</label>
               <ApexSelect
-                value={taskType}
-                onChange={setTaskType}
-                options={taskTypesList.map((t) => ({ value: t, label: t }))}
+                value={timesheetTypeId}
+                searchable
+                onChange={setTimesheetTypeId}
+                options={[
+                  { value: '', label: 'Select task type...' },
+                  ...timesheetTypeOptions.map((t) => ({ value: t.id, label: t.type })),
+                ]}
               />
             </div>
+
+            {isModeling && (
+              <div>
+                <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">Folder type</label>
+                <ApexSelect
+                  value={taskType}
+                  onChange={setTaskType}
+                  options={taskTypesList.map((t) => ({ value: t, label: t }))}
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-[1fr_88px] gap-2">
               <div>

@@ -15,27 +15,50 @@ import {
   ReactFlowInstance,
   Viewport,
 } from '@xyflow/react';
-import { Workflow, Search } from 'lucide-react';
+import { Workflow, Search, ChevronDown } from 'lucide-react';
 import { Project, TaskItem, User } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
-import { getTaskStatusColor, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
+import { getTaskStatusColor, getTaskStatusName, normalizeTaskStatus, TASK_STATUS_META } from '@/utils/statusConstants';
 import { buildTaskTooltip } from '@/utils/taskPermissionUtils';
-import { ApexAvatar } from '@/components/ui/ApexControls';
+import { filterTasks } from '@/utils/taskFilterUtils';
+import { getIsoWeekInfo } from '@/utils/dateUtils';
+import { ApexAvatar, ApexTextBox } from '@/components/ui/ApexControls';
 
 interface ProjectMindmapProps {
   projects?: Project[];
 }
 
+const MINDMAP_STATUS_OPTIONS = [
+  { id: 1, name: TASK_STATUS_META[1].name, color: TASK_STATUS_META[1].color },
+  { id: 2, name: TASK_STATUS_META[2].name, color: TASK_STATUS_META[2].color },
+  { id: 3, name: TASK_STATUS_META[3].name, color: TASK_STATUS_META[3].color },
+  { id: 4, name: TASK_STATUS_META[4].name, color: TASK_STATUS_META[4].color },
+  { id: 5, name: TASK_STATUS_META[5].name, color: TASK_STATUS_META[5].color },
+  { id: 0, name: TASK_STATUS_META[0].name, color: TASK_STATUS_META[0].color },
+];
+
 // Persistent state across tab switches (never resets when leaving and returning)
 const persistedProjectMindmap: {
   orientation: 'vertical' | 'horizontal';
   selectedProjectId: string;
+  selectedTeam: string;
+  selectedStatuses: number[];
   search: string;
+  filterToday: boolean;
+  filterWeek: string;
+  filterMonth: string;
+  filterYear: string;
   viewport: Viewport | null;
 } = {
   orientation: 'vertical',
   selectedProjectId: 'all',
+  selectedTeam: 'all',
+  selectedStatuses: [1, 2, 3, 4, 5, 0],
   search: '',
+  filterToday: false,
+  filterWeek: String(getIsoWeekInfo(new Date()).week),
+  filterMonth: String(new Date().getMonth() + 1),
+  filterYear: String(new Date().getFullYear()),
   viewport: null,
 };
 
@@ -242,7 +265,18 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     () => persistedProjectMindmap.selectedProjectId
   );
+  const [selectedTeam, setSelectedTeam] = useState<string>(
+    () => persistedProjectMindmap.selectedTeam
+  );
+  const [selectedStatuses, setSelectedStatuses] = useState<number[]>(
+    () => persistedProjectMindmap.selectedStatuses
+  );
+  const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [search, setSearch] = useState<string>(() => persistedProjectMindmap.search);
+  const [filterToday, setFilterToday] = useState<boolean>(() => persistedProjectMindmap.filterToday);
+  const [filterWeek, setFilterWeek] = useState<string>(() => persistedProjectMindmap.filterWeek);
+  const [filterMonth, setFilterMonth] = useState<string>(() => persistedProjectMindmap.filterMonth);
+  const [filterYear, setFilterYear] = useState<string>(() => persistedProjectMindmap.filterYear);
   const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
   const lastMiddleClickRef = useRef(0);
 
@@ -254,10 +288,44 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     persistedProjectMindmap.selectedProjectId = next;
     setSelectedProjectId(next);
   };
+  const updateSelectedTeam = (next: string) => {
+    persistedProjectMindmap.selectedTeam = next;
+    setSelectedTeam(next);
+  };
+  const updateSelectedStatuses = (next: number[]) => {
+    persistedProjectMindmap.selectedStatuses = next;
+    setSelectedStatuses(next);
+  };
   const updateSearch = (next: string) => {
     persistedProjectMindmap.search = next;
     setSearch(next);
   };
+  const updateFilterToday = (next: boolean) => {
+    persistedProjectMindmap.filterToday = next;
+    setFilterToday(next);
+  };
+  const updateFilterWeek = (next: string) => {
+    persistedProjectMindmap.filterWeek = next;
+    setFilterWeek(next);
+  };
+  const updateFilterMonth = (next: string) => {
+    persistedProjectMindmap.filterMonth = next;
+    setFilterMonth(next);
+  };
+  const updateFilterYear = (next: string) => {
+    persistedProjectMindmap.filterYear = next;
+    setFilterYear(next);
+  };
+
+  const teamOptions = useMemo(() => {
+    const set = new Set<string>();
+    users.forEach((u) => {
+      if ((u.layout || '').toLowerCase() !== 'delete' && u.team?.trim()) {
+        set.add(u.team.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [users]);
 
   const handleMiddleDoubleClick = (e: React.MouseEvent) => {
     if (e.button !== 1) return;
@@ -289,16 +357,55 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     const isVertical = orientation === 'vertical';
     const q = search.trim().toLowerCase();
 
-    const activeTasks = tasks.filter((t) => !t.isDeleted);
+    // Apply exact same Task tab filter logic (status, today, week, month, year, search, project) + Team filter
+    const matchedTasks = filterTasks(tasks, {
+      searchTerm: '',
+      selectedProjectId,
+      selectedStatuses,
+      canSeeAllTasks: true,
+      seeDeleted: false,
+      filterToday,
+      filterWeek,
+      filterMonth,
+      filterYear,
+    }).filter((t) => {
+      if (selectedTeam !== 'all') {
+        const assignee = t.assignedToId ? userMap.get(t.assignedToId) : undefined;
+        if ((assignee?.team || '').trim().toLowerCase() !== selectedTeam.toLowerCase()) {
+          return false;
+        }
+      }
+      if (q) {
+        const pName = (t.projectName || '').toLowerCase();
+        const pKey = (t.projectKey || '').toLowerCase();
+        const tName = (t.name || '').toLowerCase();
+        const uName = (t.assignedToName || '').toLowerCase();
+        if (!tName.includes(q) && !pName.includes(q) && !pKey.includes(q) && !uName.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const activeTasks = matchedTasks;
+    const projectIdsWithTasks = new Set(activeTasks.map((t) => t.projectId));
+    const hasActiveFilters =
+      selectedTeam !== 'all' ||
+      selectedStatuses.length < 6 ||
+      filterToday ||
+      filterWeek.trim() !== '' ||
+      q !== '';
+
     const filteredProjects = sourceProjects.filter((p) => {
       if (selectedProjectId !== 'all' && p.id !== selectedProjectId) return false;
-      if (!q) return true;
-      const pMatch =
-        p.name.toLowerCase().includes(q) || (p.key || '').toLowerCase().includes(q);
-      if (pMatch) return true;
-      return activeTasks.some(
-        (t) => t.projectId === p.id && t.name.toLowerCase().includes(q)
-      );
+      if (hasActiveFilters) {
+        if (projectIdsWithTasks.has(p.id)) return true;
+        if (q && (p.name.toLowerCase().includes(q) || (p.key || '').toLowerCase().includes(q)) && selectedTeam === 'all') {
+          return true;
+        }
+        return false;
+      }
+      return true;
     });
 
     const outNodes: Node[] = [];
@@ -422,7 +529,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
     });
 
     return { nodes: outNodes, edges: outEdges };
-  }, [sourceProjects, tasks, userMap, statusColors, orientation, selectedProjectId, search]);
+  }, [sourceProjects, tasks, userMap, statusColors, orientation, selectedProjectId, selectedTeam, selectedStatuses, search, filterToday, filterWeek, filterMonth, filterYear]);
 
   return (
     <div
@@ -453,14 +560,14 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
           zoomable
           className="!bg-white dark:!bg-[#2A2A2A] !border !border-[#D4D4D4] dark:!border-[#555] !rounded-[6px]"
         />
-        <Panel position="top-left" className="flex items-center space-x-2 bg-white/95 dark:bg-[#2A2A2A]/95 border border-[#D4D4D4] dark:border-[#555] rounded-[6px] p-1.5 shadow-sm text-[12px]">
+        <Panel position="top-left" className="flex items-center flex-wrap gap-1.5 bg-white/95 dark:bg-[#2A2A2A]/95 border border-[#D4D4D4] dark:border-[#555] rounded-[6px] p-1.5 shadow-sm text-[12px] max-w-[94vw]">
           <div className="relative">
             <input
               type="text"
               value={search}
               onChange={(e) => updateSearch(e.target.value)}
               placeholder="Search project / task..."
-              className="h-[28px] w-[180px] pl-7 pr-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
+              className="h-[28px] w-[160px] pl-7 pr-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
             />
             <Search size={13} className="absolute left-2 top-2 text-gray-400 pointer-events-none" />
           </div>
@@ -468,7 +575,8 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
           <select
             value={selectedProjectId}
             onChange={(e) => updateSelectedProject(e.target.value)}
-            className="h-[28px] max-w-[220px] px-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
+            className="h-[28px] max-w-[190px] px-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
+            title="Filter by Project"
           >
             <option value="all">All Projects ({sourceProjects.length})</option>
             {sourceProjects.map((p) => (
@@ -477,6 +585,109 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
               </option>
             ))}
           </select>
+
+          <select
+            value={selectedTeam}
+            onChange={(e) => updateSelectedTeam(e.target.value)}
+            className="h-[28px] max-w-[140px] px-2 rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px] focus:outline-none"
+            title="Filter by Team"
+          >
+            <option value="all">All Teams</option>
+            {teamOptions.map((tm) => (
+              <option key={tm} value={tm}>
+                {tm}
+              </option>
+            ))}
+          </select>
+
+          {/* Status Multi-Select Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsStatusOpen((v) => !v)}
+              className="h-[28px] w-[118px] px-2 flex items-center justify-between rounded-[4px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#222] text-[11px]"
+            >
+              <span className="truncate">
+                {selectedStatuses.length === 6 || selectedStatuses.length === 0
+                  ? 'All Status'
+                  : selectedStatuses.length === 1
+                  ? MINDMAP_STATUS_OPTIONS.find((s) => s.id === selectedStatuses[0])?.name || 'Status'
+                  : `Status (${selectedStatuses.length})`}
+              </span>
+              <ChevronDown size={13} className="text-gray-400 shrink-0 ml-1" />
+            </button>
+            {isStatusOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setIsStatusOpen(false)} />
+                <div className="absolute left-0 mt-1 w-[150px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] py-1 z-40 shadow-md text-[11px]">
+                  <label className="w-full px-2.5 py-1 hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-2 cursor-pointer border-b border-gray-100 dark:border-[#444]">
+                    <input
+                      type="checkbox"
+                      checked={selectedStatuses.length === 6}
+                      onChange={() =>
+                        updateSelectedStatuses(selectedStatuses.length === 6 ? [] : [1, 2, 3, 4, 5, 0])
+                      }
+                      className="w-3.5 h-3.5"
+                    />
+                    <span className="font-semibold">All</span>
+                  </label>
+                  {MINDMAP_STATUS_OPTIONS.map((st) => (
+                    <label
+                      key={st.id}
+                      className="w-full px-2.5 py-1 hover:bg-gray-100 dark:hover:bg-[#3A3A3A] flex items-center space-x-2 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedStatuses.includes(st.id)}
+                        onChange={() =>
+                          updateSelectedStatuses(
+                            selectedStatuses.includes(st.id)
+                              ? selectedStatuses.filter((x) => x !== st.id)
+                              : [...selectedStatuses, st.id]
+                          )
+                        }
+                        className="w-3.5 h-3.5"
+                      />
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: st.color }} />
+                      <span>{st.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Time Filters (matching TaskFilterBar) */}
+          <label className="flex items-center space-x-1 text-[11px] cursor-pointer px-1">
+            <input
+              type="checkbox"
+              checked={filterToday}
+              onChange={(e) => updateFilterToday(e.target.checked)}
+              className="w-3.5 h-3.5 rounded"
+            />
+            <span>Today</span>
+          </label>
+          <ApexTextBox
+            value={filterWeek}
+            onChange={updateFilterWeek}
+            hint="Week"
+            align="center"
+            className="w-[58px]"
+          />
+          <ApexTextBox
+            value={filterMonth}
+            onChange={updateFilterMonth}
+            hint="Month"
+            align="center"
+            className="w-[58px]"
+          />
+          <ApexTextBox
+            value={filterYear}
+            onChange={updateFilterYear}
+            hint="Year"
+            align="center"
+            className="w-[68px]"
+          />
 
           <button
             type="button"
