@@ -79,14 +79,14 @@ const SignalEdge: React.FC<EdgeProps> = ({
 
   let edgePath: string;
   if (isVertical) {
-    if (Math.abs(sourceX - targetX) < 12) {
+    if (Math.abs(sourceX - targetX) < 16) {
       edgePath = `M ${targetX} ${sourceY} L ${targetX} ${targetY}`;
     } else {
       const midY = Math.round(sourceY + (targetY - sourceY) / 2);
       edgePath = `M ${sourceX} ${sourceY} L ${sourceX} ${midY} L ${targetX} ${midY} L ${targetX} ${targetY}`;
     }
   } else {
-    if (Math.abs(sourceY - targetY) < 12) {
+    if (Math.abs(sourceY - targetY) < 24) {
       edgePath = `M ${sourceX} ${targetY} L ${targetX} ${targetY}`;
     } else {
       const midX = Math.round(sourceX + (targetX - sourceX) / 2);
@@ -130,8 +130,8 @@ const ProjectHubNode: React.FC<{ data: any }> = ({ data }) => {
   };
   const st = project.status || 'active';
   return (
-    <div className="w-[264px] rounded-[6px] border-2 border-[#16A34A] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-md p-2.5 select-none">
-      <div className="flex items-center space-x-2.5">
+    <div className="w-[264px] min-h-[90px] flex items-center rounded-[6px] border-2 border-[#16A34A] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-md p-2.5 select-none">
+      <div className="flex items-center space-x-2.5 w-full min-w-0">
         <ApexAvatar
           src={project.image}
           name={project.name}
@@ -186,7 +186,7 @@ const ProjectTaskNode: React.FC<{ data: any }> = ({ data }) => {
   return (
     <div
       title={tooltipText}
-      className="w-[264px] rounded-[6px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-sm p-2.5 space-y-1.5 select-none"
+      className="w-[264px] min-h-[90px] rounded-[6px] border border-[#D4D4D4] dark:border-[#555] bg-white dark:bg-[#2A2A2A] text-[#1F1F1F] dark:text-[#F3F3F3] shadow-sm p-2.5 space-y-1.5 select-none"
       style={{ borderLeftWidth: 4, borderLeftColor: statusColor }}
     >
       <Handle

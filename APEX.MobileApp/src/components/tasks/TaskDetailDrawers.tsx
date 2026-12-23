@@ -584,7 +584,7 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
                     </div>
                   )}
 
-                  <div className={`flex items-center space-x-1 max-w-[88%] ${isMe ? 'flex-row-reverse space-x-reverse' : ''}`}>
+                  <div className="relative max-w-[90%] pb-2.5">
                     <div className="flex flex-col">
                       {repliedMsg && (
                         <button
@@ -695,8 +695,16 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
                       ) : null}
                     </div>
 
-                    {/* Hover Actions */}
-                    <div className={`${(m.likedBy?.length || 0) > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} flex items-center space-x-0.5 transition-opacity shrink-0`}>
+                    {/* Hover Actions: bottom-left for own messages, bottom-right for others */}
+                    <div
+                      className={`absolute bottom-0 ${
+                        isMe ? 'left-1' : 'right-1'
+                      } ${
+                        (m.likedBy?.length || 0) > 0
+                          ? 'opacity-100 pointer-events-auto'
+                          : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
+                      } flex items-center space-x-0.5 px-1 py-0.5 rounded-[4px] bg-white/95 dark:bg-[#2E2E2E]/95 border border-gray-200 dark:border-[#555] shadow-sm transition-opacity z-10`}
+                    >
                       <button
                         type="button"
                         onClick={async () => {

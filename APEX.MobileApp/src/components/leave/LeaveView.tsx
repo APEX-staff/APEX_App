@@ -23,6 +23,7 @@ import { leaveService, LeaveItem, LeaveSpanItem } from '@/services/leaveService'
 import { notifyService } from '@/services/notifyService';
 import { mailService, resolveUserEmail } from '@/services/mailService';
 import { ApexAvatar, ApexHoverTooltip, ApexProgressRing, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
+import { isAdminAppRole } from '@/utils/permissionUtils';
 import { getSupabase } from '@/services/supabase';
 
 const LEAVE_KINDS = [
@@ -274,8 +275,13 @@ export const LeaveView: React.FC = () => {
         }
         return true;
       })
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.reason.localeCompare(b.reason));
-  }, [activeSourceList, isToReview, canShowApproved, showApproved, searchTerm, selectedYear, users]);
+      .sort((a, b) => {
+        if (isAllAdminTab) {
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || a.reason.localeCompare(b.reason);
+        }
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.reason.localeCompare(b.reason);
+      });
+  }, [activeSourceList, isToReview, isAllAdminTab, canShowApproved, showApproved, searchTerm, selectedYear, users]);
 
   // Quota left counts ONLY approved annual leaves
   const calcUserQuotaUsed = useCallback(
@@ -596,10 +602,50 @@ export const LeaveView: React.FC = () => {
   };
 
   const handleDelete = async (lv: LeaveItem) => {
-    if (lv.status !== 'draft') return;
-    await leaveService.deleteLeave(lv.id);
-    pushToast('Deleted', 'Leave request deleted.', 'info');
-    await loadLeaves();
+    const canAdminDelete = adminApp && isAllAdminTab;
+    if (lv.status !== 'draft' && !canAdminDelete) return;
+    if (canAdminDelete) {
+      const reqName = users.find((u) => u.id === lv.userId)?.name || 'user';
+      if (!confirm(`Delete leave request of ${reqName} ("${lv.reason || lv.type}")?`)) return;
+    }
+    try {
+      await leaveService.deleteLeave(lv.id);
+      pushToast('Deleted', 'Leave request deleted.', 'info');
+      await loadLeaves();
+    } catch (err) {
+      console.error('Delete leave failed:', err);
+      pushToast('Error', 'Could not delete leave request.', 'error');
+    }
+  };
+
+  const handleRequestDelete = async (lv: LeaveItem) => {
+    if (!confirm('Send a delete request for this leave to AdminApp?')) return;
+    try {
+      const adminAppUsers = users.filter(
+        (u) =>
+          (u.layout || '').toLowerCase() !== 'delete' &&
+          isAdminAppRole(u.id, u.role, roles, userRoles)
+      );
+      if (adminAppUsers.length === 0) {
+        pushToast('No AdminApp', 'No AdminApp user found to notify.', 'error');
+        return;
+      }
+      const uiSpans = lv.spans.map(toUISpan);
+      const timeSummary = formatHoursText(uiSpans);
+      for (const adm of adminAppUsers) {
+        await notifyService.insertNotify({
+          send_to_id: adm.id,
+          create_by_id: currentUser.id,
+          kind: 'leave',
+          title: 'Leave Delete Request',
+          body: `${currentUser.name} requested to delete leave "${lv.reason || lv.type}" (${timeSummary}).`,
+        });
+      }
+      pushToast('Request Sent', 'Delete request sent to AdminApp.', 'success');
+    } catch (err) {
+      console.error('Request delete leave failed:', err);
+      pushToast('Error', 'Could not send delete request.', 'error');
+    }
   };
 
   const teamsMap = useMemo(() => {
@@ -667,6 +713,16 @@ export const LeaveView: React.FC = () => {
             <Trash2 size={15} />
           </button>
         )}
+        {isOwner && !isAllAdminTab && lv.status !== 'draft' && (
+          <button
+            type="button"
+            onClick={() => handleRequestDelete(lv)}
+            className="w-[30px] h-[30px] rounded-[4px] flex items-center justify-center hover:bg-[var(--apex-control-hover-bg)] text-[#D97706]"
+            title="Request delete (notify AdminApp)"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
         {isApprover && lv.status === 'pending' && (
           <>
             <button
@@ -715,19 +771,28 @@ export const LeaveView: React.FC = () => {
       return `${formatDateDMY(ordered[0].date)} ${ordered[0].startTime} - ${ordered[0].endTime}`;
     }
     const uniqueDates = Array.from(new Set(ordered.map((s) => s.date)));
-    let isConsecutive = true;
-    for (let i = 1; i < uniqueDates.length; i++) {
-      const prev = new Date(`${uniqueDates[i - 1]}T00:00:00Z`).getTime();
-      const curr = new Date(`${uniqueDates[i]}T00:00:00Z`).getTime();
-      if (Math.round((curr - prev) / 86400000) !== 1) {
-        isConsecutive = false;
-        break;
+    const runs: string[][] = [];
+    for (const d of uniqueDates) {
+      const lastRun = runs[runs.length - 1];
+      if (!lastRun) {
+        runs.push([d]);
+      } else {
+        const prevMs = new Date(`${lastRun[lastRun.length - 1]}T00:00:00Z`).getTime();
+        const currMs = new Date(`${d}T00:00:00Z`).getTime();
+        if (Math.round((currMs - prevMs) / 86400000) === 1) {
+          lastRun.push(d);
+        } else {
+          runs.push([d]);
+        }
       }
     }
-    if (!isConsecutive) {
-      return uniqueDates.map(formatDateDMY).join(', ');
-    }
-    return `${formatDateDMY(ordered[0].date)} - ${formatDateDMY(ordered[ordered.length - 1].date)}`;
+    return runs
+      .map((run) =>
+        run.length === 1
+          ? formatDateDMY(run[0])
+          : `${formatDateDMY(run[0])} - ${formatDateDMY(run[run.length - 1])}`
+      )
+      .join(', ');
   };
 
   const selectedCcSummary = useMemo(() => {
@@ -905,7 +970,7 @@ export const LeaveView: React.FC = () => {
                           {lv.reply && <div className="text-[11px] text-[#DC2626] mb-1.5 truncate">Reply: {lv.reply}</div>}
                           <div className="flex items-start">
                             {(isToReview || isAllAdminTab) && (
-                              <div className="w-[120px] shrink-0">
+                              <div className="w-[115px] shrink-0">
                                 <div className="text-[11px] text-[#9A9A9A] mb-0.5">User</div>
                                 <div className="flex items-center space-x-2 min-w-0">
                                   <ApexAvatar src={reqUser?.avatar} name={reqUser?.name} initials={reqUser?.initials} color={reqUser?.color} size={30} />
@@ -913,8 +978,8 @@ export const LeaveView: React.FC = () => {
                                 </div>
                               </div>
                             )}
-                            {!isToReview && !isAllAdminTab && (
-                              <div className="w-[120px] shrink-0">
+                            {(!isToReview || isAllAdminTab) && (
+                              <div className={`w-[115px] shrink-0 ${isAllAdminTab ? 'ml-2' : ''}`}>
                                 <div className="text-[11px] text-[#9A9A9A] mb-0.5">Approver</div>
                                 <div className="flex items-center space-x-2 min-w-0">
                                   <ApexAvatar src={appUser?.avatar} name={appUser?.name} initials={appUser?.initials} color={appUser?.color} size={30} />
@@ -959,7 +1024,8 @@ export const LeaveView: React.FC = () => {
                 <th className="py-1.5 px-3 min-w-[200px]">Reason</th>
                 <th className="py-1.5 px-3 w-[110px]">Status</th>
                 <th className="py-1.5 px-3 w-[110px]">Types</th>
-                <th className="py-1.5 px-3 w-[180px]">{isToReview || isAllAdminTab ? 'User' : 'Approver'}</th>
+                <th className="py-1.5 px-3 w-[170px]">{isToReview || isAllAdminTab ? 'User' : 'Approver'}</th>
+                {isAllAdminTab && <th className="py-1.5 px-3 w-[170px]">Approver</th>}
                 <th className="py-1.5 px-3 w-[180px]">Cc</th>
                 <th className="py-1.5 px-3 w-[70px] text-center">Team</th>
                 <th className="py-1.5 px-3 w-[180px]">Hours</th>
@@ -973,7 +1039,7 @@ export const LeaveView: React.FC = () => {
                 return (
                   <React.Fragment key={st}>
                     <tr className="border-b border-[#E5E5E5] dark:border-[#4E4E4E] h-[32px]">
-                      <td colSpan={8} className="px-2 py-1">
+                      <td colSpan={isAllAdminTab ? 9 : 8} className="px-2 py-1">
                         <div className="flex items-center">
                           {renderGroupIcon(st)}
                           <span className="ml-2 text-[16px] font-semibold">{label}</span>
@@ -1014,6 +1080,14 @@ export const LeaveView: React.FC = () => {
                               <span className="truncate">{person?.name || '-'}</span>
                             </div>
                           </td>
+                          {isAllAdminTab && (
+                            <td className="py-1.5 px-3">
+                              <div className="flex items-center space-x-2">
+                                <ApexAvatar src={appUser?.avatar} name={appUser?.name} initials={appUser?.initials} color={appUser?.color} size={30} />
+                                <span className="truncate">{appUser?.name || '-'}</span>
+                              </div>
+                            </td>
+                          )}
                           <td className="py-1.5 px-3" title={ccUsers.map((u) => u!.name).join(', ') || undefined}>
                             {ccUsers.length === 0 ? (
                               <span className="text-[#9A9A9A]">-</span>
