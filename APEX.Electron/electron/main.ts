@@ -704,7 +704,10 @@ if (!gotTheLock) {
         createQuickReviewWindow();
         return;
       }
-      if (mainWindow) {
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        createMainWindow();
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         if (!mainWindow.isVisible()) mainWindow.show();
         mainWindow.focus();
@@ -778,7 +781,7 @@ if (!gotTheLock) {
           try {
             for (const cfgPath of nasPathCandidates) {
               if (!fs.existsSync(cfgPath)) continue;
-              const targetExe = fs.readFileSync(cfgPath, 'utf8').trim();
+              const targetExe = fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '').trim();
               if (!targetExe) continue;
               const targetNorm = path.resolve(targetExe).toLowerCase();
               if (targetNorm !== currentExeNorm && fs.existsSync(targetExe)) {
