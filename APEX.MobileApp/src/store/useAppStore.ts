@@ -1682,9 +1682,14 @@ openNotification: async (item) => {
         const freshUsers = await userService.fetchUsers().catch(() => null);
         if (freshUsers) set({ users: freshUsers });
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Team' }, () => get().initData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => get().initData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project_User' }, () => get().initData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, async () => {
+        const appSettings = await setupService.fetchAppSettings().catch(() => null);
+        if (appSettings) set({ appSettings });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Project_User' }, async () => {
+        const projects = await projectService.fetchProjects(get().can('see_deleted')).catch(() => null);
+        if (projects) set({ projects });
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Borrow' }, () => scheduleRefetchTasks())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, () => scheduleRefetchTasks())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Notify' }, (payload: any) => {

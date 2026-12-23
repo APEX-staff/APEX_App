@@ -110,7 +110,6 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
         updateTaskStatus,
       });
       pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
-      await initData();
     } catch (err) {
       console.error('Drop file upload failed:', err);
       pushToast('Upload Failed', 'Could not upload dropped file(s).', 'error');

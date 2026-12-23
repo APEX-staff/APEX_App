@@ -94,13 +94,12 @@ export const TaskMindmap: React.FC<TaskMindmapProps> = ({ tasks, onEditTask, onD
           updateTaskStatus,
         });
         pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
-        await initData();
       } catch (err) {
         console.error('Drop file upload failed:', err);
         pushToast('Upload Failed', 'Could not upload dropped file(s).', 'error');
       }
     },
-    [canInteract, currentUser, projects, users, appSettings.nas_path, appSettings.nas, updateTaskStatus, pushToast, initData]
+    [canInteract, currentUser, projects, users, appSettings.nas_path, appSettings.nas, updateTaskStatus, pushToast]
   );
 
   // Compute hierarchical layout

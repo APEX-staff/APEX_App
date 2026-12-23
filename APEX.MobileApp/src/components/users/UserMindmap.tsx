@@ -190,8 +190,18 @@ export const UserMindmap: React.FC<UserMindmapProps> = ({ users, onEditUser }) =
         if (change.layout !== undefined) payload.layout = change.layout;
         await userService.updateUser(uid, payload);
       }
+      useAppStore.setState((s) => ({
+        users: s.users.map((u) => {
+          const ch = pendingChanges[u.id];
+          if (!ch) return u;
+          return {
+            ...u,
+            ...(ch.team !== undefined ? { team: ch.team } : {}),
+            ...(ch.layout !== undefined ? { layout: ch.layout } : {}),
+          };
+        }),
+      }));
       setPendingChanges({});
-      await initData();
       pushToast('Saved', `Updated ${entries.length} user(s) in team organization.`, 'success');
     } catch (err) {
       console.error('Save user org changes failed:', err);

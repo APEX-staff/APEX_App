@@ -118,7 +118,6 @@ export const NotifyView: React.FC = () => {
       }
       setBorrowReviewItem(null);
       pushToast(approved ? 'Approved' : 'Rejected', 'Borrow request updated.', approved ? 'success' : 'info');
-      await initData();
     } catch (err) {
       console.error('Borrow decision failed:', err);
       pushToast('Error', 'Could not update borrow request.', 'error');

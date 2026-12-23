@@ -274,13 +274,10 @@ export const SetupView: React.FC = () => {
         loadTeams().catch(console.error);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Role' }, () => {
-        setupService.fetchRoles().then(setRolesList).catch(console.error);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_App_Setting' }, () => {
-        initData().catch(console.error);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Status_Color' }, () => {
-        initData().catch(console.error);
+        setupService.fetchRoles().then((r) => {
+          setRolesList(r);
+          useAppStore.setState({ roles: r });
+        }).catch(console.error);
       })
       .subscribe();
 
@@ -293,8 +290,8 @@ export const SetupView: React.FC = () => {
     if (key === 'mail') setMailChecked(val);
     else if (key === 'nas') setNasChecked(val);
     else setEditTsTypeChecked(val);
+    useAppStore.setState((s) => ({ appSettings: { ...s.appSettings, [key]: val } }));
     await setupService.saveAppSetting(key, val ? 'true' : 'false');
-    await initData();
   };
 
   const handleSaveDefault = async () => {
@@ -320,7 +317,8 @@ export const SetupView: React.FC = () => {
         }
       }
     }
-    await initData();
+    const freshSettings = await setupService.fetchAppSettings().catch(() => null);
+    if (freshSettings) useAppStore.setState({ appSettings: freshSettings });
     pushToast('Saved', 'Default settings saved.', 'success');
   };
 
@@ -380,18 +378,24 @@ export const SetupView: React.FC = () => {
           name: editRoleName.trim(),
           code: editRoleName.trim().toLowerCase().replace(/\s+/g, '_'),
         };
-    setRolesList((prev) => prev.map((r) => (r.id === selectedRole.id ? updated : r)));
+    setRolesList((prev) => {
+      const next = prev.map((r) => (r.id === selectedRole.id ? updated : r));
+      useAppStore.setState({ roles: next });
+      return next;
+    });
     await setupService.upsertRole(updated);
-    await initData();
     pushToast('Saved', `Role "${updated.name}" saved.`, 'success');
   };
 
   const handleToggleRoleFlag = async (flag: PermissionFlag) => {
     if (!selectedRole) return;
     const updated: RoleGrant = { ...selectedRole, [flag]: !selectedRole[flag] };
-    setRolesList((prev) => prev.map((r) => (r.id === selectedRole.id ? updated : r)));
+    setRolesList((prev) => {
+      const next = prev.map((r) => (r.id === selectedRole.id ? updated : r));
+      useAppStore.setState({ roles: next });
+      return next;
+    });
     await setupService.upsertRole(updated);
-    await initData();
   };
 
   const handleCreateRole = async () => {
@@ -407,7 +411,11 @@ export const SetupView: React.FC = () => {
       interact: true,
     });
     setNewRoleName('');
-    await initData();
+    const freshRoles = await setupService.fetchRoles().catch(() => null);
+    if (freshRoles) {
+      setRolesList(freshRoles);
+      useAppStore.setState({ roles: freshRoles });
+    }
     setSelectedRoleId(newId);
   };
 
@@ -422,7 +430,11 @@ export const SetupView: React.FC = () => {
       return;
     }
     await setupService.deleteRole(role.id);
-    await initData();
+    setRolesList((prev) => {
+      const next = prev.filter((r) => r.id !== role.id);
+      useAppStore.setState({ roles: next });
+      return next;
+    });
     pushToast('Deleted', `Role "${role.name}" deleted.`, 'info');
   };
 
@@ -433,7 +445,6 @@ export const SetupView: React.FC = () => {
         await updateProject(p.id, { name: draft }, p.memberIds || []);
       }
     }
-    await initData();
     pushToast('Saved', 'TimeSheet setup saved.', 'success');
   };
 
@@ -454,7 +465,8 @@ export const SetupView: React.FC = () => {
         order_num: item.order,
       })),
     ]);
-    await initData();
+    const freshColors = await setupService.fetchStatusColors().catch(() => null);
+    if (freshColors) useAppStore.setState({ statusColors: freshColors });
     pushToast('Saved', 'Status colors saved.', 'success');
   };
 

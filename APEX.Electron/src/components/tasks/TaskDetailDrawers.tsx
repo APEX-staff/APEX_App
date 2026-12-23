@@ -1215,7 +1215,6 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
       const updated = await taskService.fetchTaskFiles(task.id);
       setFiles(updated);
       pushToast('Uploaded', `Uploaded ${res.count} file(s) to ${res.group}.`, 'success');
-      initData().catch(() => {});
     } catch (err) {
       console.error('Failed to upload dropped task files:', err);
       pushToast('Upload Failed', 'Could not upload file(s).', 'error');
@@ -1642,7 +1641,9 @@ export const ProgressPopupDialog: React.FC<ProgressPopupDialogProps> = ({ task, 
           <button
             onClick={async () => {
               await taskService.updateTaskProgress(task.id, val, currentUser.id);
-              await initData();
+              useAppStore.setState((s) => ({
+                tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, progress: val } : t)),
+              }));
               onClose();
             }}
             className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium transition-colors"
@@ -1708,7 +1709,9 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
               disabled={!canEditComment}
               onClick={async () => {
                 await taskService.updateTaskReviewComment(task.id, comment, currentUser.id);
-                await initData();
+                useAppStore.setState((s) => ({
+                  tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, reviewComment: comment } : t)),
+                }));
                 onClose();
               }}
               className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium disabled:opacity-40 transition-colors"

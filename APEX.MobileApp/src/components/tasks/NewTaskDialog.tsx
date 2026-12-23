@@ -2,7 +2,7 @@
 import { X, Calendar, Paperclip, ChevronDown, Pause, Play } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { TaskItem } from '@/types';
-import { workHours, endDay, addWorkHours, subtractWorkHours } from '@/utils/dateUtils';
+import { workHours, endDay, startDay, addWorkHours, subtractWorkHours } from '@/utils/dateUtils';
 import { getTaskStatusColor, getTaskStatusName, USER_STATUS_COLORS } from '@/utils/statusConstants';
 import { isEngineerTeam, isPtReoTeam, isModelingTeam } from '@/utils/permissionUtils';
 import { setupService } from '@/services/setupService';
@@ -486,16 +486,102 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     return !isNaN(manual) && manual > 0 ? manual : 0;
   }, [hoursInput]);
 
-  const handleHoursInputChange = (val: string) => {
-    setHoursInput(val);
+  const parseHHMM = (hh: string, mm: string): { h: number; m: number } | null => {
+    if (hh.trim() === '') return null;
+    const h = Number(hh);
+    const m = mm.trim() === '' ? 0 : Number(mm);
+    if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return { h, m };
   };
 
-  const syncEndDateFromStart = (_newStartStr: string, _daysStr: string, _wknd: boolean) => {
-    // Do not auto-fill missing Start/End or Hours
+  const applyDatesFromStart = (sDate: string, dStr: string, wk: boolean) => {
+    const days = parseFloat(dStr);
+    if (!sDate.trim() || isNaN(days) || days <= 0) return;
+    const base = new Date(`${sDate}T08:30:00`);
+    if (isNaN(base.getTime())) return;
+    const ed = endDay(base, Math.ceil(days), wk);
+    setEndDate(toInputDate(ed));
+  };
+
+  const applyDatesFromEnd = (eDate: string, dStr: string, wk: boolean) => {
+    const days = parseFloat(dStr);
+    if (!eDate.trim() || isNaN(days) || days <= 0) return;
+    const base = new Date(`${eDate}T17:30:00`);
+    if (isNaN(base.getTime())) return;
+    const sd = startDay(base, Math.ceil(days), wk);
+    setStartDate(toInputDate(sd));
+  };
+
+  const applyTimeFromStart = (hStr: string, mStr: string, hrsStr: string, wk: boolean) => {
+    const hrs = parseFloat(hrsStr);
+    if (isNaN(hrs) || hrs <= 0) return;
+    const parsed = parseHHMM(hStr, mStr);
+    if (!parsed) return;
+    const baseDay = startDate.trim() || toInputDate(new Date());
+    const base = new Date(`${baseDay}T${pad2(parsed.h)}:${pad2(parsed.m)}:00`);
+    if (isNaN(base.getTime())) return;
+    const res = addWorkHours(base, hrs, wk);
+    setHourEnd(pad2(res.getHours()));
+    setMinuteEnd(pad2(res.getMinutes()));
+  };
+
+  const applyTimeFromEnd = (hStr: string, mStr: string, hrsStr: string, wk: boolean) => {
+    const hrs = parseFloat(hrsStr);
+    if (isNaN(hrs) || hrs <= 0) return;
+    const parsed = parseHHMM(hStr, mStr);
+    if (!parsed) return;
+    const baseDay = endDate.trim() || toInputDate(new Date());
+    const base = new Date(`${baseDay}T${pad2(parsed.h)}:${pad2(parsed.m)}:00`);
+    if (isNaN(base.getTime())) return;
+    const res = subtractWorkHours(base, hrs, wk);
+    setHourStart(pad2(res.getHours()));
+    setMinuteStart(pad2(res.getMinutes()));
+  };
+
+  const handleStartDateChange = (val: string) => {
+    setStartDate(val);
+    applyDatesFromStart(val, dayCount, countWeekend);
+  };
+
+  const handleEndDateChange = (val: string) => {
+    setEndDate(val);
+    applyDatesFromEnd(val, dayCount, countWeekend);
   };
 
   const handleDayCountChange = (val: string) => {
     setDayCount(val);
+    const days = parseFloat(val);
+    if (isNaN(days) || days <= 0) return;
+    if (startDate.trim()) applyDatesFromStart(startDate, val, countWeekend);
+    else if (endDate.trim()) applyDatesFromEnd(endDate, val, countWeekend);
+  };
+
+  const handleStartTimeChange = (nextH: string, nextM: string) => {
+    setHourStart(nextH);
+    setMinuteStart(nextM);
+    applyTimeFromStart(nextH, nextM, hoursInput, countWeekend);
+  };
+
+  const handleEndTimeChange = (nextH: string, nextM: string) => {
+    setHourEnd(nextH);
+    setMinuteEnd(nextM);
+    applyTimeFromEnd(nextH, nextM, hoursInput, countWeekend);
+  };
+
+  const handleHoursInputChange = (val: string) => {
+    setHoursInput(val);
+    const hrs = parseFloat(val);
+    if (isNaN(hrs) || hrs <= 0) return;
+    if (parseHHMM(hourStart, minuteStart)) {
+      applyTimeFromStart(hourStart, minuteStart, val, countWeekend);
+    } else if (parseHHMM(hourEnd, minuteEnd)) {
+      applyTimeFromEnd(hourEnd, minuteEnd, val, countWeekend);
+    }
+  };
+
+  const syncEndDateFromStart = (newStartStr: string, daysStr: string, wknd: boolean) => {
+    if (newStartStr.trim()) applyDatesFromStart(newStartStr, daysStr, wknd);
+    else if (endDate.trim()) applyDatesFromEnd(endDate, daysStr, wknd);
   };
 
   const selectedProject = selectableProjects.find((p) => p.id === projectId) || selectableProjects[0] || projects[0];
@@ -667,7 +753,40 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
             task_id: editTask.id,
           });
         }
-        await initData();
+        // Patch edited task directly in store (no full-app reload; realtime syncs other clients)
+        useAppStore.setState((s) => ({
+          tasks: s.tasks.map((t) =>
+            t.id === editTask.id
+              ? {
+                  ...t,
+                  name: finalTaskTitle,
+                  zoneBuilding: !isModeling ? (zoneBuilding.trim() || undefined) : t.zoneBuilding,
+                  level: !isModeling ? (level.trim() || undefined) : t.level,
+                  eta: etaIso,
+                  optionId: selectedOption?.id || undefined,
+                  timesheetTypeId: timesheetTypeId || undefined,
+                  detail: note.trim() || undefined,
+                  projectId: selectedProject.id,
+                  projectName: selectedProject.name,
+                  projectKey: selectedProject.key,
+                  checkOnly: onlyCheck,
+                  assignedToId: selectedUser.id,
+                  assignedToName: selectedUser.name,
+                  assignedToInitials: selectedUser.initials,
+                  assignedToColor: selectedUser.color,
+                  assignedToAvatar: selectedUser.avatar,
+                  folder: taskType,
+                  area: isNaN(areaNum as number) ? undefined : areaNum,
+                  plannedStart: plannedStartIso,
+                  plannedEnd: plannedEndIso,
+                  hoursPlanned: computedHours,
+                  hoursOt: isWeekend || countWeekend ? computedHours : 0,
+                  otNote: isWeekend || countWeekend ? 'Working on the weekend' : undefined,
+                  borrowInfo: borrowLines[selectedUser.id] || t.borrowInfo,
+                }
+              : t
+          ),
+        }));
         if (selectedOption?.id) await recalcOptionBudget(selectedOption.id);
         if (editTask.optionId && editTask.optionId !== selectedOption?.id) {
           await recalcOptionBudget(editTask.optionId);
@@ -1115,7 +1234,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   <input
                     type="date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => handleStartDateChange(e.target.value)}
                     className={`w-full min-w-0 h-[30px] ${compactVertical ? 'px-1 text-[10px]' : 'px-1.5 text-[11px]'} border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] focus:outline-none focus:border-gray-600`}
                   />
                 </div>
@@ -1137,7 +1256,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   <input
                     type="date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => handleEndDateChange(e.target.value)}
                     className={`w-full min-w-0 h-[30px] ${compactVertical ? 'px-1 text-[10px]' : 'px-1.5 text-[11px]'} border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] focus:outline-none focus:border-gray-600`}
                   />
                 </div>
@@ -1150,7 +1269,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                     <input
                       type="text"
                       value={hourStart}
-                      onChange={(e) => setHourStart(e.target.value)}
+                      onChange={(e) => handleStartTimeChange(e.target.value, minuteStart)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />
@@ -1160,7 +1279,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                     <input
                       type="text"
                       value={minuteStart}
-                      onChange={(e) => setMinuteStart(e.target.value)}
+                      onChange={(e) => handleStartTimeChange(hourStart, e.target.value)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />
@@ -1188,7 +1307,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                     <input
                       type="text"
                       value={hourEnd}
-                      onChange={(e) => setHourEnd(e.target.value)}
+                      onChange={(e) => handleEndTimeChange(e.target.value, minuteEnd)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />
@@ -1198,7 +1317,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                     <input
                       type="text"
                       value={minuteEnd}
-                      onChange={(e) => setMinuteEnd(e.target.value)}
+                      onChange={(e) => handleEndTimeChange(hourEnd, e.target.value)}
                       placeholder="--"
                       className="w-full min-w-0 h-[30px] px-1 text-center border border-gray-300 dark:border-[#6A6A6A] dark:bg-[#2A2A2A] rounded-[4px] text-[11px] focus:outline-none"
                     />

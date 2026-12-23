@@ -181,6 +181,26 @@ export function endDay(startDate: Date, dayCount: number, includeWeekend = false
 }
 
 /**
+ * Computes start date from endDate - dayCount skipping weekends when !includeWeekend.
+ */
+export function startDay(endDate: Date, dayCount: number, includeWeekend = false): Date {
+  const days = Math.max(1, Math.floor(dayCount));
+  let cur = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+  if (!includeWeekend) {
+    while (isWeekendDate(cur)) cur.setDate(cur.getDate() - 1);
+  }
+  let remaining = days - 1;
+  while (remaining > 0) {
+    cur.setDate(cur.getDate() - 1);
+    if (includeWeekend || !isWeekendDate(cur)) {
+      remaining--;
+    }
+  }
+  cur.setHours(8, 30, 0, 0);
+  return cur;
+}
+
+/**
  * Computes overtime hours after 17:30 on completion date (matching F_Date.OvertimeHours).
  */
 export function overtimeHours(startIso: string | Date, completedIso: string | Date): number {
