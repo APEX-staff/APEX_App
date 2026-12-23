@@ -408,17 +408,48 @@ export const TimeSheetView: React.FC = () => {
       .catch(console.error);
   }, []);
 
+  // Resolve any raw UUID type values in myRows once typesItems finishes loading
+  useEffect(() => {
+    if (typesItems.length === 0) return;
+    const idToName = new Map(typesItems.map((t) => [t.id, t.type]));
+    setMyRows((prev) => {
+      let changed = false;
+      const next = prev.map((r) => {
+        const mapped = idToName.get(r.type);
+        if (mapped && mapped !== r.type) {
+          changed = true;
+          return { ...r, type: mapped };
+        }
+        return r;
+      });
+      return changed ? next : prev;
+    });
+  }, [typesItems]);
+
   const cacheKey = `${currentUser.id}|${selectedYear}|${selectedWeek}|${isUserMode ? 'user' : 'me'}`;
 
   const loadSheets = useCallback(async (showLoader = false) => {
     const setTabLoading = useAppStore.getState().setTabLoading;
     if (showLoader) setTabLoading(true);
     try {
+      let activeTypesMap = typesMap;
+      if (!cachedTimeSheetTypes || cachedTimeSheetTypes.length === 0) {
+        const fetchedTypes = await timesheetService.fetchTimeSheetTypes();
+        if (fetchedTypes.length > 0) {
+          cachedTimeSheetTypes = fetchedTypes;
+          setTypesItems(fetchedTypes);
+          activeTypesMap = new Map<string, string>();
+          fetchedTypes.forEach((t) => {
+            activeTypesMap.set(t.id, t.type);
+            activeTypesMap.set(t.type, t.id);
+          });
+        }
+      }
       const sheets = await timesheetService.fetchTimeSheets(
         selectedWeek,
         selectedYear,
         isUserMode ? undefined : currentUser.id,
-        typesMap
+        activeTypesMap
       );
       if (isUserMode) {
         timeSheetViewCache.set(cacheKey, { allWeekSheets: sheets });
@@ -431,7 +462,7 @@ export const TimeSheetView: React.FC = () => {
       const savedRows: UIRow[] = sheets.map((s) => ({
         id: s.id || `tmp-${Math.random()}`,
         projectId: s.projectId,
-        type: s.typeName || typesMap.get(s.kind) || s.kind,
+        type: activeTypesMap.get(s.kind) || s.typeName || s.kind,
         mon: s.mon != null ? String(s.mon) : '',
         tue: s.tue != null ? String(s.tue) : '',
         wed: s.wed != null ? String(s.wed) : '',
