@@ -5,7 +5,7 @@ import { UserTable } from './UserTable';
 import { UserGrid } from './UserGrid';
 import { UserMindmap } from './UserMindmap';
 import { EditUserModal } from './EditUserModal';
-import { ApexTextBox } from '@/components/ui/ApexControls';
+import { ApexActionButton, ApexTextBox } from '@/components/ui/ApexControls';
 import { User } from '@/types';
 
 export const UserView: React.FC = () => {
@@ -15,6 +15,7 @@ export const UserView: React.FC = () => {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const canSeeDeleted = isAdminApp();
   const canPurge = can('can_purge');
@@ -146,30 +147,53 @@ export const UserView: React.FC = () => {
               Choose how to remove <strong>{deleteTarget.name}</strong>:
             </p>
             <div className="flex justify-end space-x-2 pt-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3 py-1.5 border rounded text-xs">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => { if (!isDeleting) setDeleteTarget(null); }}
+                className="px-3 py-1.5 border rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+              >
                 Cancel
               </button>
               {(deleteTarget.layout || '').toLowerCase() !== 'delete' && (
-                <button
+                <ApexActionButton
+                  type="button"
+                  variant="amber"
+                  loading={isDeleting}
                   onClick={async () => {
-                    await deleteUser(deleteTarget.id);
-                    setDeleteTarget(null);
+                    if (isDeleting) return;
+                    setIsDeleting(true);
+                    try {
+                      await deleteUser(deleteTarget.id);
+                      setDeleteTarget(null);
+                    } finally {
+                      setIsDeleting(false);
+                    }
                   }}
-                  className="px-3 py-1.5 bg-amber-600 text-white rounded text-xs font-medium"
+                  className="px-3 py-1.5 text-xs"
                 >
                   Delete
-                </button>
+                </ApexActionButton>
               )}
               {(deleteTarget.layout || '').toLowerCase() === 'delete' && canPurge && (
-                <button
+                <ApexActionButton
+                  type="button"
+                  variant="danger"
+                  loading={isDeleting}
                   onClick={async () => {
-                    await purgeUser(deleteTarget.id);
-                    setDeleteTarget(null);
+                    if (isDeleting) return;
+                    setIsDeleting(true);
+                    try {
+                      await purgeUser(deleteTarget.id);
+                      setDeleteTarget(null);
+                    } finally {
+                      setIsDeleting(false);
+                    }
                   }}
-                  className="px-3 py-1.5 bg-red-600 text-white rounded text-xs font-medium"
+                  className="px-3 py-1.5 text-xs"
                 >
                   Delete Permanently
-                </button>
+                </ApexActionButton>
               )}
             </div>
           </div>

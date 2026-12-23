@@ -1175,3 +1175,74 @@ export const ApexDotsLoader: React.FC<{ dotSize?: number; className?: string }> 
     </div>
   );
 };
+
+/* ------------------------------------------------------------------ */
+/* 1:1 Old APEXApp Button Spinner (ProgressBarSpinner in ToogleButton) */
+/* ------------------------------------------------------------------ */
+export const ApexButtonSpinner: React.FC<{ size?: number; className?: string }> = ({
+  size = 15,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    className={`animate-spin shrink-0 ${className}`}
+    role="progressbar"
+    aria-busy="true"
+  >
+    <circle
+      cx="12"
+      cy="12"
+      r="9"
+      stroke="currentColor"
+      strokeOpacity="0.28"
+      strokeWidth="2.4"
+    />
+    <path
+      d="M12 3a9 9 0 0 1 9 9"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export interface ApexActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  loading?: boolean;
+  variant?: 'primary' | 'secondary' | 'danger' | 'amber' | 'emerald';
+  spinnerSize?: number;
+}
+
+export const ApexActionButton: React.FC<ApexActionButtonProps> = ({
+  loading = false,
+  variant = 'primary',
+  spinnerSize = 15,
+  disabled,
+  className = '',
+  children,
+  ...rest
+}) => {
+  const variantClass =
+    variant === 'primary'
+      ? 'bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)]'
+      : variant === 'danger'
+      ? 'bg-red-600 hover:bg-red-700 text-white border border-red-600'
+      : variant === 'amber'
+      ? 'bg-amber-600 hover:bg-amber-700 text-white border border-amber-600'
+      : variant === 'emerald'
+      ? 'bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-600'
+      : 'bg-white dark:bg-[#2A2A2A] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A] text-[#1F1F1F] dark:text-[#F3F3F3] border border-[#D4D4D4] dark:border-[#6A6A6A]';
+
+  return (
+    <button
+      {...rest}
+      disabled={Boolean(disabled || loading)}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-[4px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${variantClass} ${className}`}
+    >
+      {children}
+      {loading && <ApexButtonSpinner size={spinnerSize} />}
+    </button>
+  );
+};

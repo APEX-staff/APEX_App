@@ -11,7 +11,7 @@ import { timesheetService, TimeSheetTypeOption, isLeaveTimeSheetType } from '@/s
 import { notifyService } from '@/services/notifyService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { getSupabase } from '@/services/supabase';
-import { ApexAvatar, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
+import { ApexActionButton, ApexAvatar, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
 
 interface NewTaskDialogProps {
   isOpen: boolean;
@@ -981,8 +981,10 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
           } ${compactVertical ? 'p-4 w-[96vw] max-w-[376px]' : 'p-6 w-[680px] max-w-[95vw]'} max-h-[92vh] overflow-y-auto relative`}
         >
         <button
-          onClick={onClose}
-          className="absolute top-4 right-4 text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+          type="button"
+          disabled={isSaving}
+          onClick={() => { if (!isSaving) onClose(); }}
+          className="absolute top-4 right-4 text-gray-500 hover:text-black dark:hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <X size={18} />
         </button>
@@ -1429,22 +1431,20 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
               <div className="flex items-center space-x-2">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 h-[30px] rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] text-[12px] font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                  disabled={isSaving}
+                  onClick={() => { if (!isSaving) onClose(); }}
+                  className="px-4 h-[30px] rounded-[4px] border border-gray-300 dark:border-[#6A6A6A] text-[12px] font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>
-                <button
+                <ApexActionButton
                   type="submit"
+                  loading={isSaving}
                   disabled={!canSave}
-                  className={`px-5 h-[30px] rounded-[4px] text-[12px] font-medium transition-colors ${
-                    canSave
-                      ? 'bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] shadow-sm'
-                      : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                  }`}
+                  className="px-5 h-[30px] text-[12px] shadow-sm"
                 >
-                  {isSaving ? 'Saving...' : 'Save'}
-                </button>
+                  Save
+                </ApexActionButton>
               </div>
             </div>
           </form>

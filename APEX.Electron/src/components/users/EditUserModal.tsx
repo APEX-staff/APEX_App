@@ -5,7 +5,7 @@ import { User } from '@/types';
 import { setupService } from '@/services/setupService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { USER_STATUS_COLORS } from '@/utils/statusConstants';
-import { ApexAvatar, ApexMultiSelect, ApexProjectCard, ApexSelect, ApexTextBox, ApexUserCard } from '@/components/ui/ApexControls';
+import { ApexActionButton, ApexAvatar, ApexMultiSelect, ApexProjectCard, ApexSelect, ApexTextBox, ApexUserCard } from '@/components/ui/ApexControls';
 
 interface EditUserModalProps {
   user: User | null;
@@ -61,28 +61,47 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, isOpen, onCl
       .catch(() => {});
   }, []);
 
+  const initKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (user) {
-      setName(user.name);
-      const rawEmail = (user.email || '').trim();
-      const localEmail = rawEmail.toLowerCase().endsWith(emailSuffix.toLowerCase())
-        ? rawEmail.slice(0, rawEmail.length - emailSuffix.length)
-        : rawEmail;
-      setEmail(localEmail);
-      setTeam((user.team || 'ENGINEER').toUpperCase());
-      setPosition(user.position || '');
-      setAvatarUrl(user.avatar || '');
-      setSelectedProjectIds(user.projectIds || []);
-      setProjectSearch('');
-      if (user.id) {
-        const assigned = userRoles.filter((ur) => ur.user_id === user.id).map((ur) => ur.role_id);
-        setSelectedRoleIds(assigned);
-      } else {
-        const defaultRole = roles.find((r) => (r.code || r.name).toLowerCase() === 'user');
-        setSelectedRoleIds(defaultRole ? [defaultRole.id] : []);
-      }
+    if (!isOpen || !user) {
+      initKeyRef.current = null;
+      return;
     }
-  }, [user, userRoles, roles, emailSuffix]);
+    const key = `${user.id || 'new'}|${isOpen}`;
+    if (initKeyRef.current === key) return;
+    initKeyRef.current = key;
+
+    setName(user.name);
+    const rawEmail = (user.email || '').trim();
+    const localEmail = rawEmail.toLowerCase().endsWith(emailSuffix.toLowerCase())
+      ? rawEmail.slice(0, rawEmail.length - emailSuffix.length)
+      : rawEmail;
+    setEmail(localEmail);
+    const rawTeam = (user.team || 'ENGINEER').trim();
+    const matched = teams.find((t) => t.name.toLowerCase() === rawTeam.toLowerCase());
+    setTeam(matched ? matched.name : rawTeam.toUpperCase());
+    setPosition(user.position || '');
+    setAvatarUrl(user.avatar || '');
+    setSelectedProjectIds(user.projectIds || []);
+    setProjectSearch('');
+    if (user.id) {
+      const assigned = userRoles.filter((ur) => ur.user_id === user.id).map((ur) => ur.role_id);
+      setSelectedRoleIds(assigned);
+    } else {
+      const defaultRole = roles.find((r) => (r.code || r.name).toLowerCase() === 'user');
+      setSelectedRoleIds(defaultRole ? [defaultRole.id] : []);
+    }
+  }, [isOpen, user, userRoles, roles, emailSuffix, teams]);
+
+  // Keep team value synced with exact casing from fetched teams list without resetting other fields
+  useEffect(() => {
+    if (!isOpen || !team || teams.length === 0) return;
+    const matched = teams.find((t) => t.name.toLowerCase() === team.toLowerCase());
+    if (matched && matched.name !== team) {
+      setTeam(matched.name);
+    }
+  }, [isOpen, teams, team]);
 
   const selectableProjects = useMemo(
     () =>
@@ -194,6 +213,8 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, isOpen, onCl
         );
       }
       onClose();
+    } catch {
+      // Keep dialog open on error; toast already displayed by store
     } finally {
       setIsSaving(false);
     }
@@ -210,7 +231,12 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, isOpen, onCl
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm select-none">
       <div className="bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-6 w-[792px] max-w-[95vw] max-h-[92vh] overflow-y-auto relative">
-        <button onClick={onClose} className="absolute top-3 right-3 text-gray-500 hover:text-black dark:hover:text-white">
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={() => { if (!isSaving) onClose(); }}
+          className="absolute top-3 right-3 text-gray-500 hover:text-black dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+        >
           <X size={18} />
         </button>
 
@@ -265,7 +291,11 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, isOpen, onCl
               <ApexSelect
                 value={team}
                 onChange={setTeam}
-                options={teams.map((t) => ({ value: t.name, label: t.name }))}
+                options={
+                  teams.some((t) => t.name === team) || !team
+                    ? teams.map((t) => ({ value: t.name, label: t.name }))
+                    : [{ value: team, label: team }, ...teams.map((t) => ({ value: t.name, label: t.name }))]
+                }
               />
             </div>
 
@@ -310,18 +340,20 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, isOpen, onCl
             <div className="flex items-center justify-end space-x-2 pt-1">
               <button
                 type="button"
-                onClick={onClose}
-                className="px-4 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A]"
+                disabled={isSaving}
+                onClick={() => { if (!isSaving) onClose(); }}
+                className="px-4 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Cancel
               </button>
-              <button
+              <ApexActionButton
                 type="submit"
-                disabled={!name.trim() || !email.trim() || isSaving}
-                className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-40 transition-colors"
+                loading={isSaving}
+                disabled={!name.trim() || !email.trim()}
+                className="px-4 h-[30px] text-[12px]"
               >
-                {isSaving ? 'Saving...' : 'Save'}
-              </button>
+                Save
+              </ApexActionButton>
             </div>
           </form>
 

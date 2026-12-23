@@ -20,7 +20,7 @@ import { projectService } from '@/services/projectService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { ProjectOption, ProjectStatus } from '@/types';
 import { ProjectMindmap } from './ProjectMindmap';
-import { ApexAvatar, ApexHoverTooltip, ApexProjectCard, ApexSelect, ApexTextBox, ApexUserCard } from '@/components/ui/ApexControls';
+import { ApexActionButton, ApexAvatar, ApexHoverTooltip, ApexProjectCard, ApexSelect, ApexTextBox, ApexUserCard } from '@/components/ui/ApexControls';
 
 export const ProjectView: React.FC = () => {
   const {
@@ -68,6 +68,7 @@ export const ProjectView: React.FC = () => {
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Edit Option Modal state (for New Design / Variation child rows)
   const [editingOptionCtx, setEditingOptionCtx] = useState<{
@@ -924,7 +925,12 @@ export const ProjectView: React.FC = () => {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm select-none">
           <div className="bg-white dark:bg-[#2A2A2A] dark:text-[#F3F3F3] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-6 w-[804px] max-w-[95vw] max-h-[92vh] overflow-y-auto relative">
-            <button onClick={() => setIsModalOpen(false)} className="absolute top-3 right-3 text-gray-500 hover:text-black dark:hover:text-white">
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => { if (!isSaving) setIsModalOpen(false); }}
+              className="absolute top-3 right-3 text-gray-500 hover:text-black dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+            >
               <X size={18} />
             </button>
             <form onSubmit={handleSubmit} className="grid grid-cols-[380px,360px] gap-4 items-stretch">
@@ -1016,18 +1022,20 @@ export const ProjectView: React.FC = () => {
                 <div className="flex justify-end space-x-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-4 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A]"
+                    disabled={isSaving}
+                    onClick={() => { if (!isSaving) setIsModalOpen(false); }}
+                    className="px-4 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A] disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Cancel
                   </button>
-                  <button
+                  <ApexActionButton
                     type="submit"
-                    disabled={!projName.trim() || !projKey.trim() || isSaving}
-                    className="px-5 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-40 transition-colors"
+                    loading={isSaving}
+                    disabled={!projName.trim() || !projKey.trim()}
+                    className="px-5 h-[30px] text-[12px]"
                   >
-                    {isSaving ? 'Saving...' : 'Save'}
-                  </button>
+                    Save
+                  </ApexActionButton>
                 </div>
               </div>
 
@@ -1139,28 +1147,53 @@ export const ProjectView: React.FC = () => {
               </span>
             </div>
             <div className="flex justify-end space-x-2 pt-1">
-              <button onClick={() => setDeleteTargetId(null)} className="px-3 h-[30px] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-[12px]">Cancel</button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => { if (!isDeleting) setDeleteTargetId(null); }}
+                className="px-3 h-[30px] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-[12px] disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Cancel
+              </button>
               {(deleteTarget.layout || '').toLowerCase() !== 'delete' && (
-                <button
+                <ApexActionButton
+                  type="button"
+                  variant="danger"
+                  loading={isDeleting}
                   onClick={async () => {
-                    await deleteProject(deleteTarget.id);
-                    setDeleteTargetId(null);
+                    if (isDeleting) return;
+                    setIsDeleting(true);
+                    try {
+                      await deleteProject(deleteTarget.id);
+                      setDeleteTargetId(null);
+                    } finally {
+                      setIsDeleting(false);
+                    }
                   }}
-                  className="px-3 h-[30px] bg-red-600 text-white rounded-[4px] text-[12px]"
+                  className="px-3 h-[30px] text-[12px]"
                 >
                   Delete
-                </button>
+                </ApexActionButton>
               )}
               {(deleteTarget.layout || '').toLowerCase() === 'delete' && canPurge && (
-                <button
+                <ApexActionButton
+                  type="button"
+                  variant="danger"
+                  loading={isDeleting}
                   onClick={async () => {
-                    await purgeProject(deleteTarget.id);
-                    setDeleteTargetId(null);
+                    if (isDeleting) return;
+                    setIsDeleting(true);
+                    try {
+                      await purgeProject(deleteTarget.id);
+                      setDeleteTargetId(null);
+                    } finally {
+                      setIsDeleting(false);
+                    }
                   }}
-                  className="px-3 h-[30px] bg-red-600 text-white rounded-[4px] text-[12px]"
+                  className="px-3 h-[30px] text-[12px]"
                 >
                   Delete Permanently
-                </button>
+                </ApexActionButton>
               )}
             </div>
           </div>
@@ -1181,8 +1214,9 @@ export const ProjectView: React.FC = () => {
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingOptionCtx(null)}
-                className="text-gray-500 hover:text-black dark:hover:text-white"
+                disabled={isSavingOption}
+                onClick={() => { if (!isSavingOption) setEditingOptionCtx(null); }}
+                className="text-gray-500 hover:text-black dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <X size={16} />
               </button>
@@ -1233,18 +1267,19 @@ export const ProjectView: React.FC = () => {
             <div className="flex justify-end space-x-2 pt-1">
               <button
                 type="button"
-                onClick={() => setEditingOptionCtx(null)}
-                className="px-4 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A]"
+                disabled={isSavingOption}
+                onClick={() => { if (!isSavingOption) setEditingOptionCtx(null); }}
+                className="px-4 h-[30px] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] text-[12px] hover:bg-[#EAEAEA] dark:hover:bg-[#3A3A3A] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Cancel
               </button>
-              <button
+              <ApexActionButton
                 type="submit"
-                disabled={isSavingOption}
-                className="px-5 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium disabled:opacity-40"
+                loading={isSavingOption}
+                className="px-5 h-[30px] text-[12px]"
               >
-                {isSavingOption ? 'Saving...' : 'Save'}
-              </button>
+                Save
+              </ApexActionButton>
             </div>
           </form>
         </div>

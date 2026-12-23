@@ -102,13 +102,19 @@ export const userService = {
     projectIds?: string[]
   ): Promise<void> {
     const supabase = getSupabase();
+    const cleanPayload: Record<string, any> = {
+      update_at: new Date().toISOString(),
+    };
+    Object.entries(updates).forEach(([k, v]) => {
+      if (v !== undefined) cleanPayload[k] = v;
+    });
+    if (updates.name) {
+      cleanPayload.full_name = updates.name;
+    }
+
     const { error } = await supabase
       .from('APEX_User')
-      .update({
-        ...updates,
-        ...(updates.name ? { full_name: updates.name } : {}),
-        update_at: new Date().toISOString(),
-      })
+      .update(cleanPayload)
       .eq('id', userId);
 
     if (error) {
@@ -117,12 +123,20 @@ export const userService = {
     }
 
     if (projectIds) {
-      await supabase.from('APEX_Project_User').delete().eq('user_id', userId);
+      const { error: delErr } = await supabase.from('APEX_Project_User').delete().eq('user_id', userId);
+      if (delErr) {
+        console.error('Error clearing APEX_Project_User:', delErr);
+        throw delErr;
+      }
       const uniqueIds = Array.from(new Set(projectIds));
       if (uniqueIds.length > 0) {
-        await supabase
+        const { error: insErr } = await supabase
           .from('APEX_Project_User')
           .insert(uniqueIds.map((pId) => ({ id: crypto.randomUUID(), user_id: userId, project_id: pId })));
+        if (insErr) {
+          console.error('Error inserting APEX_Project_User:', insErr);
+          throw insErr;
+        }
       }
     }
   },

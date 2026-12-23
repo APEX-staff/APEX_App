@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { RotateCw, Plus, Trash2, Save, Send, FileSpreadsheet } from 'lucide-react';
-import XLSX from 'xlsx-js-style';
 import { useAppStore } from '@/store/useAppStore';
 import { timesheetService, TimeSheetRow, TimeSheetTypeOption } from '@/services/timesheetService';
 import { getIsoWeekInfo, getIsoWeekRange, workHours } from '@/utils/dateUtils';
 import { canExportTimeSheetExcel } from '@/utils/permissionUtils';
-import { embedPieChartsInXlsx, SheetPieChartSpec } from '@/utils/excelPieChart';
+import type { SheetPieChartSpec } from '@/utils/excelPieChart';
 import { getTaskStatusName } from '@/utils/statusConstants';
 import { notifyService } from '@/services/notifyService';
 import { mailService, resolveUserEmail } from '@/services/mailService';
 import { getSupabase } from '@/services/supabase';
-import { ApexAvatar, ApexHoverTooltip, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
+import { ApexAvatar, ApexButtonSpinner, ApexHoverTooltip, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
 
 interface UIRow {
   id: string;
@@ -798,6 +797,10 @@ export const TimeSheetView: React.FC = () => {
     if (!canExportExcel || isExporting) return;
     setIsExporting(true);
     try {
+      const [{ default: XLSX }, { embedPieChartsInXlsx }] = await Promise.all([
+        import('xlsx-js-style'),
+        import('@/utils/excelPieChart'),
+      ]);
       const round2 = (v: number) => Math.round(v * 100) / 100;
       const dayKeys: ('mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun')[] = [
         'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun',
@@ -826,7 +829,7 @@ export const TimeSheetView: React.FC = () => {
       };
 
       const saveWorkbook = async (
-        wb: XLSX.WorkBook,
+        wb: any,
         defaultFileName: string,
         pieCharts: SheetPieChartSpec[] = []
       ): Promise<string | null> => {
@@ -1378,11 +1381,12 @@ export const TimeSheetView: React.FC = () => {
               <button
                 onClick={handleExportExcel}
                 disabled={isExporting}
-                className="px-3 h-[30px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-[4px] text-xs font-medium flex items-center space-x-1.5 transition-colors disabled:opacity-50"
+                className="px-3 h-[30px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-[4px] text-xs font-medium flex items-center space-x-1.5 transition-colors disabled:opacity-40"
                 title={exportByMonth ? 'Export current month TimeSheet (Project => User => Time)' : 'Export selected week TimeSheet (Project => User => Time)'}
               >
                 <FileSpreadsheet size={14} />
-                <span>{isExporting ? 'Exporting...' : 'Export Excel'}</span>
+                <span>Export Excel</span>
+                {isExporting && <ApexButtonSpinner size={14} />}
               </button>
             </div>
           )}
@@ -1399,18 +1403,20 @@ export const TimeSheetView: React.FC = () => {
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1 hover:bg-gray-100 dark:hover:bg-[#3A3A3A]"
+                className="px-3 h-[30px] bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] text-xs font-medium flex items-center space-x-1.5 hover:bg-gray-100 dark:hover:bg-[#3A3A3A] disabled:opacity-40"
               >
                 <Save size={14} />
-                <span>{isSaving ? 'Saving...' : 'Save'}</span>
+                <span>Save</span>
+                {isSaving && <ApexButtonSpinner size={14} />}
               </button>
               <button
                 onClick={handleSendTimesheet}
                 disabled={isSaving}
-                className="px-4 h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded-[4px] text-xs font-medium flex items-center space-x-1 transition-colors"
+                className="px-4 h-[30px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] rounded-[4px] text-xs font-medium flex items-center space-x-1.5 transition-colors disabled:opacity-40"
               >
                 <Send size={13} />
                 <span>Send</span>
+                {isSaving && <ApexButtonSpinner size={14} />}
               </button>
             </>
           )}

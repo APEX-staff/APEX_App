@@ -209,12 +209,20 @@ export const setupService = {
 
   async replaceUserRoles(userId: string, roleIds: string[]): Promise<void> {
     const supabase = getSupabase();
-    await supabase.from('APEX_User_Role').delete().eq('user_id', userId);
+    const { error: delErr } = await supabase.from('APEX_User_Role').delete().eq('user_id', userId);
+    if (delErr) {
+      console.error('Error clearing APEX_User_Role:', delErr);
+      throw delErr;
+    }
     const unique = Array.from(new Set(roleIds));
     if (unique.length > 0) {
-      await supabase
+      const { error: insErr } = await supabase
         .from('APEX_User_Role')
         .insert(unique.map((role_id) => ({ user_id: userId, role_id })));
+      if (insErr) {
+        console.error('Error inserting APEX_User_Role:', insErr);
+        throw insErr;
+      }
     }
   },
 

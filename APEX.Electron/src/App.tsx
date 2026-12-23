@@ -1,25 +1,26 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { X, Bell, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { CallOverlay } from '@/components/messages/CallOverlay';
 import { useCallStore } from '@/services/callService';
-import { TaskView } from '@/components/tasks/TaskView';
-import { UserView } from '@/components/users/UserView';
-import { DashboardView } from '@/components/dashboard/DashboardView';
-import { PlanView } from '@/components/plan/PlanView';
-import { MessageView } from '@/components/messages/MessageView';
-import { ProjectView } from '@/components/projects/ProjectView';
-import { NotifyView } from '@/components/notifications/NotifyView';
-import { LeaveView } from '@/components/leave/LeaveView';
-import { SetupView } from '@/components/setup/SetupView';
-import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
-import { QuickReviewView } from '@/components/quick/QuickReviewView';
 import { useAppStore } from '@/store/useAppStore';
 import { ApexDotsLoader } from '@/components/ui/ApexControls';
 import { APP_VERSION } from '@/config/version';
 import { getSupabase } from '@/services/supabase';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
+
+const TaskView = lazy(() => import('@/components/tasks/TaskView').then((m) => ({ default: m.TaskView })));
+const UserView = lazy(() => import('@/components/users/UserView').then((m) => ({ default: m.UserView })));
+const DashboardView = lazy(() => import('@/components/dashboard/DashboardView').then((m) => ({ default: m.DashboardView })));
+const PlanView = lazy(() => import('@/components/plan/PlanView').then((m) => ({ default: m.PlanView })));
+const MessageView = lazy(() => import('@/components/messages/MessageView').then((m) => ({ default: m.MessageView })));
+const ProjectView = lazy(() => import('@/components/projects/ProjectView').then((m) => ({ default: m.ProjectView })));
+const NotifyView = lazy(() => import('@/components/notifications/NotifyView').then((m) => ({ default: m.NotifyView })));
+const LeaveView = lazy(() => import('@/components/leave/LeaveView').then((m) => ({ default: m.LeaveView })));
+const SetupView = lazy(() => import('@/components/setup/SetupView').then((m) => ({ default: m.SetupView })));
+const TimeSheetView = lazy(() => import('@/components/timesheet/TimeSheetView').then((m) => ({ default: m.TimeSheetView })));
+const QuickReviewView = lazy(() => import('@/components/quick/QuickReviewView').then((m) => ({ default: m.QuickReviewView })));
 
 export const App: React.FC = () => {
   const {
@@ -263,7 +264,15 @@ export const App: React.FC = () => {
   if (isQuickReview) {
     return (
       <div className={themeShellClass}>
-        <QuickReviewView />
+        <Suspense
+          fallback={
+            <div className="flex h-screen w-screen items-center justify-center bg-[var(--apex-base-bg)]">
+              <ApexDotsLoader dotSize={10} />
+            </div>
+          }
+        >
+          <QuickReviewView />
+        </Suspense>
         <CallOverlay />
 
         {/* Web Auto-Update Banner */}
@@ -292,20 +301,28 @@ export const App: React.FC = () => {
 
       {/* Main Content Area (keep visited tabs mounted to preserve all tab state) */}
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-        {tabViews.map(({ key, element }) =>
-          visitedTabs.includes(key) ? (
-            <div
-              key={key}
-              className={
-                canonicalTab === key
-                  ? 'flex-1 flex flex-col h-full w-full overflow-hidden'
-                  : 'hidden'
-              }
-            >
-              {element}
+        <Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center bg-[var(--apex-base-bg)]/45 backdrop-blur-md">
+              <ApexDotsLoader dotSize={11} />
             </div>
-          ) : null
-        )}
+          }
+        >
+          {tabViews.map(({ key, element }) =>
+            visitedTabs.includes(key) ? (
+              <div
+                key={key}
+                className={
+                  canonicalTab === key
+                    ? 'flex-1 flex flex-col h-full w-full overflow-hidden'
+                    : 'hidden'
+                }
+              >
+                {element}
+              </div>
+            ) : null
+          )}
+        </Suspense>
 
         {(isLoadingData || isTabLoading) && (
           <div

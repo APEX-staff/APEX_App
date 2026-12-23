@@ -22,7 +22,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { leaveService, LeaveItem, LeaveSpanItem } from '@/services/leaveService';
 import { notifyService } from '@/services/notifyService';
 import { mailService, resolveUserEmail } from '@/services/mailService';
-import { ApexAvatar, ApexHoverTooltip, ApexProgressRing, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
+import { ApexActionButton, ApexAvatar, ApexHoverTooltip, ApexProgressRing, ApexSegmentedToggle, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
 import { isAdminAppRole } from '@/utils/permissionUtils';
 import { getSupabase } from '@/services/supabase';
 
@@ -168,6 +168,8 @@ export const LeaveView: React.FC = () => {
   // Reject modal state
   const [rejectTarget, setRejectTarget] = useState<LeaveItem | null>(null);
   const [rejectReply, setRejectReply] = useState('');
+  const [savingLeaveMode, setSavingLeaveMode] = useState<'draft' | 'pending' | null>(null);
+  const [isRejecting, setIsRejecting] = useState(false);
 
   const loadLeaves = useCallback(async (showLoader = false) => {
     if (!currentUser?.id) return;
@@ -443,6 +445,8 @@ export const LeaveView: React.FC = () => {
       endAt: new Date(`${sp.date}T${sp.endTime}:00`).toISOString(),
     }));
 
+    if (savingLeaveMode) return;
+    setSavingLeaveMode(submitStatus);
     try {
       if (editingLeave) {
         await leaveService.updateLeave(editingLeave.id, {
@@ -501,11 +505,13 @@ export const LeaveView: React.FC = () => {
         submitStatus === 'draft' ? 'Leave saved as draft.' : 'Leave request sent for approval.',
         'success'
       );
-      setIsModalOpen(false);
       await loadLeaves();
+      setIsModalOpen(false);
     } catch (err) {
       console.error('Save leave error:', err);
       pushToast('Error', 'Could not save leave request.', 'error');
+    } finally {
+      setSavingLeaveMode(null);
     }
   };
 
@@ -578,7 +584,8 @@ export const LeaveView: React.FC = () => {
   };
 
   const handleConfirmReject = async () => {
-    if (!rejectTarget || !rejectReply.trim()) return;
+    if (!rejectTarget || !rejectReply.trim() || isRejecting) return;
+    setIsRejecting(true);
     try {
       await leaveService.updateLeaveStatus(rejectTarget.id, 'rejected', rejectReply.trim());
       const recipients = Array.from(new Set([rejectTarget.userId, ...(rejectTarget.ccIds || [])].filter(Boolean)));
@@ -592,11 +599,14 @@ export const LeaveView: React.FC = () => {
         });
       }
       pushToast('Rejected', 'Leave request rejected.', 'info');
+      await loadLeaves();
       setRejectTarget(null);
       setRejectReply('');
-      await loadLeaves();
     } catch (err) {
       console.error(err);
+      pushToast('Error', 'Could not reject leave request.', 'error');
+    } finally {
+      setIsRejecting(false);
     }
   };
 
@@ -1710,25 +1720,32 @@ export const LeaveView: React.FC = () => {
                 <div className="flex justify-end space-x-2 mt-3 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-4 h-[30px] rounded-[4px] border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[12px] hover:bg-[var(--apex-control-hover-bg)]"
+                    disabled={Boolean(savingLeaveMode)}
+                    onClick={() => { if (!savingLeaveMode) setIsModalOpen(false); }}
+                    className="px-4 h-[30px] rounded-[4px] border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[12px] hover:bg-[var(--apex-control-hover-bg)] disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Cancel
                   </button>
-                  <button
+                  <ApexActionButton
                     type="button"
+                    variant="secondary"
+                    loading={savingLeaveMode === 'draft'}
+                    disabled={Boolean(savingLeaveMode)}
                     onClick={() => handleSaveLeave('draft')}
-                    className="px-4 h-[30px] rounded-[4px] border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] text-[12px] hover:bg-[var(--apex-control-hover-bg)]"
+                    className="px-4 h-[30px] text-[12px]"
                   >
                     Save
-                  </button>
-                  <button
+                  </ApexActionButton>
+                  <ApexActionButton
                     type="button"
+                    variant="primary"
+                    loading={savingLeaveMode === 'pending'}
+                    disabled={Boolean(savingLeaveMode)}
                     onClick={() => handleSaveLeave('pending')}
-                    className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-[12px] font-medium hover:opacity-90"
+                    className="px-4 h-[30px] text-[12px]"
                   >
                     Send
-                  </button>
+                  </ApexActionButton>
                 </div>
               </div>
 
@@ -1829,19 +1846,22 @@ export const LeaveView: React.FC = () => {
             <div className="flex justify-end space-x-2">
               <button
                 type="button"
-                onClick={() => setRejectTarget(null)}
-                className="px-3 h-[30px] rounded-[4px] border border-[var(--apex-control-border)] text-[12px]"
+                disabled={isRejecting}
+                onClick={() => { if (!isRejecting) setRejectTarget(null); }}
+                className="px-3 h-[30px] rounded-[4px] border border-[var(--apex-control-border)] text-[12px] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Cancel
               </button>
-              <button
+              <ApexActionButton
                 type="button"
-                onClick={handleConfirmReject}
+                variant="primary"
+                loading={isRejecting}
                 disabled={!rejectReply.trim()}
-                className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] text-[12px] font-medium disabled:opacity-40"
+                onClick={handleConfirmReject}
+                className="px-4 h-[30px] text-[12px]"
               >
                 Reject
-              </button>
+              </ApexActionButton>
             </div>
           </div>
         </div>

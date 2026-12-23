@@ -509,10 +509,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   updateUser: async (id, updates, roleIds) => {
-    set((state) => ({
-      users: state.users.map((u) => (u.id === id ? { ...u, ...updates } : u)),
-      currentUser: state.currentUser.id === id ? { ...state.currentUser, ...updates } : state.currentUser,
-    }));
+    const prevUsers = get().users;
+    const prevCurrentUser = get().currentUser;
     try {
       await userService.updateUser(
         id,
@@ -531,17 +529,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       if (roleIds) {
         await setupService.replaceUserRoles(id, roleIds);
-        set((state) => ({
-          userRoles: [
-            ...state.userRoles.filter((ur) => ur.user_id !== id),
-            ...roleIds.map((role_id) => ({ user_id: id, role_id })),
-          ],
-        }));
       }
-      get().pushToast('User updated');
-    } catch (err) {
+      set((state) => ({
+        users: state.users.map((u) => (u.id === id ? { ...u, ...updates } : u)),
+        currentUser: state.currentUser.id === id ? { ...state.currentUser, ...updates } : state.currentUser,
+        ...(roleIds
+          ? {
+              userRoles: [
+                ...state.userRoles.filter((ur) => ur.user_id !== id),
+                ...roleIds.map((role_id) => ({ user_id: id, role_id })),
+              ],
+            }
+          : {}),
+      }));
+      get().pushToast('Saved', 'User updated.', 'success');
+    } catch (err: any) {
       console.error('Failed to sync updateUser to Supabase:', err);
-      get().pushToast('Failed to update user');
+      set({ users: prevUsers, currentUser: prevCurrentUser });
+      const msg = err?.message || err?.details || 'Failed to update user.';
+      get().pushToast('Error', msg, 'error');
+      throw err;
     }
   },
 
@@ -1792,8 +1799,15 @@ openNotification: async (item) => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Read' }, () => scheduleRefetchTasks())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User' }, async () => {
         try {
-          const users = await userService.fetchUsers();
-          set({ users });
+          const prevOnline = new Map(get().users.map((u) => [u.id, u.isOnline]));
+          const fetched = await userService.fetchUsers(get().isAdminApp());
+          const users = fetched.map((u) => ({ ...u, isOnline: prevOnline.get(u.id) ?? u.isOnline }));
+          const curId = get().currentUser.id;
+          const updatedMe = users.find((u) => u.id === curId);
+          set((state) => ({
+            users,
+            currentUser: updatedMe ? { ...state.currentUser, ...updatedMe } : state.currentUser,
+          }));
         } catch (e) {
           console.error('Error refetching users:', e);
         }
