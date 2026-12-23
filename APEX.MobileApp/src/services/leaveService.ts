@@ -46,6 +46,17 @@ export const leaveService = {
     return this.attachSpans(data || []);
   },
 
+  async fetchAllLeaves(): Promise<LeaveItem[]> {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_Leave')
+      .select('id, user_id, approver_id, cc_id, kind, reason, status, reply, created_at, updated_at')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return this.attachSpans(data || []);
+  },
+
   async attachSpans(rows: any[]): Promise<LeaveItem[]> {
     const supabase = getSupabase();
     const leaveIds = rows.map((l) => l.id);

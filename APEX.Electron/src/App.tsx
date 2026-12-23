@@ -231,6 +231,7 @@ export const App: React.FC = () => {
     return (
       <div className={themeShellClass}>
         <QuickReviewView />
+        <CallOverlay />
       </div>
     );
   }

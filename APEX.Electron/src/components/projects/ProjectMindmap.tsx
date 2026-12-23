@@ -79,15 +79,15 @@ const SignalEdge: React.FC<EdgeProps> = ({
 
   let edgePath: string;
   if (isVertical) {
-    if (Math.abs(sourceX - targetX) < 1) {
-      edgePath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
+    if (Math.abs(sourceX - targetX) < 12) {
+      edgePath = `M ${targetX} ${sourceY} L ${targetX} ${targetY}`;
     } else {
       const midY = Math.round(sourceY + (targetY - sourceY) / 2);
       edgePath = `M ${sourceX} ${sourceY} L ${sourceX} ${midY} L ${targetX} ${midY} L ${targetX} ${targetY}`;
     }
   } else {
-    if (Math.abs(sourceY - targetY) < 1) {
-      edgePath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
+    if (Math.abs(sourceY - targetY) < 12) {
+      edgePath = `M ${sourceX} ${targetY} L ${targetX} ${targetY}`;
     } else {
       const midX = Math.round(sourceX + (targetX - sourceX) / 2);
       edgePath = `M ${sourceX} ${sourceY} L ${midX} ${sourceY} L ${midX} ${targetY} L ${targetX} ${targetY}`;
@@ -562,6 +562,7 @@ export const ProjectMindmap: React.FC<ProjectMindmapProps> = ({ projects: propPr
       className="flex-1 w-full h-full relative bg-[#F8F9FA] dark:bg-[#1E1E1E]"
     >
       <ReactFlow
+        key={orientation}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}

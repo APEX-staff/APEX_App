@@ -31,6 +31,20 @@ const PIE_PALETTE = [
   '#0284C7', // Sky
   '#E11D48', // Rose
   '#475569', // Slate
+  '#1D4ED8', // Royal Blue
+  '#15803D', // Forest Green
+  '#D97706', // Gold
+  '#B91C1C', // Crimson
+  '#7E22CE', // Deep Purple
+  '#0E7490', // Dark Cyan
+  '#C2410C', // Burnt Orange
+  '#BE185D', // Magenta
+  '#4338CA', // Deep Indigo
+  '#4D7C0F', // Olive
+  '#0F766E', // Deep Teal
+  '#92400E', // Brown
+  '#6D28D9', // Amethyst
+  '#334155', // Charcoal
 ];
 
 function renderPieChartPng(
@@ -47,8 +61,8 @@ function renderPieChartPng(
   if (total <= 0) return null;
 
   const displayWidth = 680;
-  const legendRows = Math.min(slices.length, 18);
-  const displayHeight = Math.max(380, 110 + legendRows * 24 + 24);
+  const rowH = 22;
+  const displayHeight = Math.max(380, 108 + slices.length * rowH + 20);
   const scale = 2;
 
   const canvas = document.createElement('canvas');
@@ -89,10 +103,10 @@ function renderPieChartPng(
     ctx.fillText(subtitle, 18, 41, displayWidth - 36);
   }
 
-  // Pie chart on left
+  // Pie chart on left (fixed comfortable radius, vertically centered)
   const cx = 178;
-  const cy = 56 + (displayHeight - 56) / 2;
-  const radius = Math.min(130, (displayHeight - 104) / 2);
+  const cy = Math.min(56 + (displayHeight - 56) / 2, 230);
+  const radius = 132;
 
   let startAngle = -Math.PI / 2;
   slices.forEach((slice, i) => {
@@ -146,21 +160,7 @@ function renderPieChartPng(
   ctx.stroke();
   curY += 14;
 
-  const maxVisible = 17;
-  const visibleSlices =
-    slices.length > maxVisible
-      ? [
-          ...slices.slice(0, maxVisible - 1),
-          {
-            label: `Others (${slices.length - (maxVisible - 1)} projects)`,
-            value: slices.slice(maxVisible - 1).reduce((a, b) => a + b.value, 0),
-          },
-        ]
-      : slices;
-
-  const rowH = Math.min(23, Math.max(17, Math.floor((displayHeight - curY - 14) / Math.max(1, visibleSlices.length))));
-
-  visibleSlices.forEach((slice, i) => {
+  slices.forEach((slice, i) => {
     const color = PIE_PALETTE[i % PIE_PALETTE.length];
     const pct = ((slice.value / total) * 100).toFixed(1);
     const hrs = Math.round(slice.value * 100) / 100;

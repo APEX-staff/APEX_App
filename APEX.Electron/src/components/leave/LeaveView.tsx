@@ -109,20 +109,23 @@ const toUISpan = (sp: LeaveSpanItem): UISpan => {
 const calcLeaveDays = (lv: LeaveItem): number =>
   Math.round(lv.spans.reduce((sum, sp) => sum + toUISpan(sp).dayWeight, 0) * 100) / 100;
 
-const leaveViewCache = new Map<string, { allUserLeaves: LeaveItem[]; coverageLeaves: LeaveItem[] }>();
+const leaveViewCache = new Map<string, { allUserLeaves: LeaveItem[]; coverageLeaves: LeaveItem[]; allSystemLeaves?: LeaveItem[] }>();
 
 export function invalidateLeaveViewCache() {
   leaveViewCache.clear();
 }
 
 export const LeaveView: React.FC = () => {
-  const { users, currentUser, appSettings, roles, userRoles, leaveIsGridView: isGridView, setLeaveIsGridView: setIsGridView, can, pushToast, refreshPendingLeaveCount } = useAppStore();
+  const { users, currentUser, appSettings, roles, userRoles, leaveIsGridView: isGridView, setLeaveIsGridView: setIsGridView, can, isAdminApp, pushToast, refreshPendingLeaveCount } = useAppStore();
 
   const canInteract = can('interact');
   const canShowApproved = can('show_approved');
   const canShowQuota = can('show_quota');
+  const adminApp = isAdminApp();
 
-  const [isToReview, setIsToReview] = useState(false);
+  const [leaveTab, setLeaveTab] = useState<'my' | 'review' | 'all'>('my');
+  const isToReview = leaveTab === 'review';
+  const isAllAdminTab = leaveTab === 'all' && adminApp;
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
   const [showApproved, setShowApproved] = useState(false);
@@ -138,6 +141,9 @@ export const LeaveView: React.FC = () => {
   );
   const [coverageLeaves, setCoverageLeaves] = useState<LeaveItem[]>(
     () => (currentUser?.id ? leaveViewCache.get(currentUser.id)?.coverageLeaves || [] : [])
+  );
+  const [allSystemLeaves, setAllSystemLeaves] = useState<LeaveItem[]>(
+    () => (currentUser?.id ? leaveViewCache.get(currentUser.id)?.allSystemLeaves || [] : [])
   );
 
   // Modal state (New / Edit)
@@ -162,34 +168,43 @@ export const LeaveView: React.FC = () => {
     const setTabLoading = useAppStore.getState().setTabLoading;
     if (showLoader) setTabLoading(true);
     try {
-      const [mine, cov] = await Promise.all([
+      const [mine, cov, allSys] = await Promise.all([
         leaveService.fetchLeavesForUser(currentUser.id),
         leaveService.fetchCoverageLeaves(),
+        adminApp ? leaveService.fetchAllLeaves() : Promise.resolve([]),
       ]);
-      leaveViewCache.set(currentUser.id, { allUserLeaves: mine, coverageLeaves: cov });
+      leaveViewCache.set(currentUser.id, { allUserLeaves: mine, coverageLeaves: cov, allSystemLeaves: allSys });
       setAllUserLeaves(mine);
       setCoverageLeaves(cov);
+      setAllSystemLeaves(allSys);
       refreshPendingLeaveCount();
     } catch (err) {
       console.error('Failed to load leaves:', err);
     } finally {
       if (showLoader) setTabLoading(false);
     }
-  }, [currentUser?.id, refreshPendingLeaveCount]);
+  }, [currentUser?.id, adminApp, refreshPendingLeaveCount]);
+
+  useEffect(() => {
+    if (!adminApp && leaveTab === 'all') {
+      setLeaveTab('my');
+    }
+  }, [adminApp, leaveTab]);
 
   useEffect(() => {
     if (!currentUser?.id) return;
     const cached = leaveViewCache.get(currentUser.id);
-    if (cached) {
+    if (cached && (!adminApp || (cached.allSystemLeaves && cached.allSystemLeaves.length > 0))) {
       setAllUserLeaves(cached.allUserLeaves);
       setCoverageLeaves(cached.coverageLeaves);
+      if (cached.allSystemLeaves) setAllSystemLeaves(cached.allSystemLeaves);
       return;
     }
     loadLeaves(true);
     return () => {
       useAppStore.getState().setTabLoading(false);
     };
-  }, [currentUser?.id, loadLeaves]);
+  }, [currentUser?.id, adminApp, loadLeaves]);
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -229,7 +244,7 @@ export const LeaveView: React.FC = () => {
 
   const myLeaves = useMemo(() => allUserLeaves.filter((l) => l.userId === currentUser.id), [allUserLeaves, currentUser.id]);
   const toReviewLeaves = useMemo(() => allUserLeaves.filter((l) => l.userId !== currentUser.id), [allUserLeaves, currentUser.id]);
-  const activeSourceList = isToReview ? toReviewLeaves : myLeaves;
+  const activeSourceList = isAllAdminTab ? allSystemLeaves : isToReview ? toReviewLeaves : myLeaves;
 
   const filteredLeaves = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -642,7 +657,7 @@ export const LeaveView: React.FC = () => {
             <Undo2 size={15} />
           </button>
         )}
-        {isOwner && lv.status === 'draft' && (
+        {((isOwner && lv.status === 'draft') || isAllAdminTab) && (
           <button
             type="button"
             onClick={() => handleDelete(lv)}
@@ -699,6 +714,19 @@ export const LeaveView: React.FC = () => {
     if (ordered.length === 1) {
       return `${formatDateDMY(ordered[0].date)} ${ordered[0].startTime} - ${ordered[0].endTime}`;
     }
+    const uniqueDates = Array.from(new Set(ordered.map((s) => s.date)));
+    let isConsecutive = true;
+    for (let i = 1; i < uniqueDates.length; i++) {
+      const prev = new Date(`${uniqueDates[i - 1]}T00:00:00Z`).getTime();
+      const curr = new Date(`${uniqueDates[i]}T00:00:00Z`).getTime();
+      if (Math.round((curr - prev) / 86400000) !== 1) {
+        isConsecutive = false;
+        break;
+      }
+    }
+    if (!isConsecutive) {
+      return uniqueDates.map(formatDateDMY).join(', ');
+    }
     return `${formatDateDMY(ordered[0].date)} - ${formatDateDMY(ordered[ordered.length - 1].date)}`;
   };
 
@@ -733,9 +761,24 @@ export const LeaveView: React.FC = () => {
           <ApexSegmentedToggle
             leftLabel="My leave"
             rightLabel="To review"
-            isRightActive={isToReview}
-            onChange={setIsToReview}
+            isRightActive={leaveTab === 'review'}
+            onChange={(right) => setLeaveTab(right ? 'review' : 'my')}
           />
+
+          {adminApp && (
+            <button
+              type="button"
+              onClick={() => setLeaveTab('all')}
+              className={`ml-1.5 h-[30px] px-3 rounded-[4px] border text-[12px] font-medium transition-colors ${
+                isAllAdminTab
+                  ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border-[var(--apex-theme-action-border)]'
+                  : 'bg-[var(--apex-control-bg)] text-[var(--apex-control-fg)] border-[var(--apex-control-border)] hover:bg-[var(--apex-control-hover-bg)]'
+              }`}
+              title="All leaves (AdminApp)"
+            >
+              All ({allSystemLeaves.length})
+            </button>
+          )}
 
           <ApexTextBox
             value={selectedYear}
@@ -757,7 +800,7 @@ export const LeaveView: React.FC = () => {
             </label>
           )}
 
-          {!isToReview && (
+          {leaveTab === 'my' && (
             <div className="flex items-center ml-3" title={`${myQuotaLeft} left · ${myQuotaUsed} used`}>
               <div className="w-[202px] h-[20px] mr-2 bg-white dark:bg-[#2A2A2A] border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[5px] overflow-hidden p-[1px]">
                 <div
@@ -861,7 +904,7 @@ export const LeaveView: React.FC = () => {
                           </div>
                           {lv.reply && <div className="text-[11px] text-[#DC2626] mb-1.5 truncate">Reply: {lv.reply}</div>}
                           <div className="flex items-start">
-                            {isToReview && (
+                            {(isToReview || isAllAdminTab) && (
                               <div className="w-[120px] shrink-0">
                                 <div className="text-[11px] text-[#9A9A9A] mb-0.5">User</div>
                                 <div className="flex items-center space-x-2 min-w-0">
@@ -870,7 +913,7 @@ export const LeaveView: React.FC = () => {
                                 </div>
                               </div>
                             )}
-                            {!isToReview && (
+                            {!isToReview && !isAllAdminTab && (
                               <div className="w-[120px] shrink-0">
                                 <div className="text-[11px] text-[#9A9A9A] mb-0.5">Approver</div>
                                 <div className="flex items-center space-x-2 min-w-0">
@@ -916,7 +959,7 @@ export const LeaveView: React.FC = () => {
                 <th className="py-1.5 px-3 min-w-[200px]">Reason</th>
                 <th className="py-1.5 px-3 w-[110px]">Status</th>
                 <th className="py-1.5 px-3 w-[110px]">Types</th>
-                <th className="py-1.5 px-3 w-[180px]">{isToReview ? 'User' : 'Approver'}</th>
+                <th className="py-1.5 px-3 w-[180px]">{isToReview || isAllAdminTab ? 'User' : 'Approver'}</th>
                 <th className="py-1.5 px-3 w-[180px]">Cc</th>
                 <th className="py-1.5 px-3 w-[70px] text-center">Team</th>
                 <th className="py-1.5 px-3 w-[180px]">Hours</th>
@@ -941,7 +984,7 @@ export const LeaveView: React.FC = () => {
                     {items.map((lv) => {
                       const reqUser = users.find((u) => u.id === lv.userId);
                       const appUser = users.find((u) => u.id === lv.approverId);
-                      const person = isToReview ? reqUser : appUser;
+                      const person = isToReview || isAllAdminTab ? reqUser : appUser;
                       const ccUsers = (lv.ccIds || []).map((id) => users.find((u) => u.id === id)).filter(Boolean);
                       const uiSpans = lv.spans.map(toUISpan);
                       const covPct = calcTeamRemainingForSpans(lv.userId, uiSpans.map((s) => s.date), lv.id);

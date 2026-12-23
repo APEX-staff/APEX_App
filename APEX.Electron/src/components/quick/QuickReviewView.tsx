@@ -18,6 +18,7 @@ import {
   CalendarDays,
   Check,
   Paperclip,
+  MessageSquare,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -40,6 +41,7 @@ import { notifyService } from '@/services/notifyService';
 import { getSupabase } from '@/services/supabase';
 import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
 import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
+import { MessageView } from '@/components/messages/MessageView';
 import {
   ApexAvatar,
   ApexDotsLoader,
@@ -105,7 +107,8 @@ export const QuickReviewView: React.FC = () => {
     pushToast,
   } = useAppStore();
 
-  const [tab, setTab] = useState<'tasks' | 'leave' | 'notify'>('tasks');
+  const [tab, setTab] = useState<'tasks' | 'leave' | 'message' | 'notify'>('tasks');
+  const [hasVisitedMessage, setHasVisitedMessage] = useState(false);
   const [taskScope, setTaskScope] = useState<'to' | 'by'>('to');
   const [selectedStatuses, setSelectedStatuses] = useState<number[]>([...ACTIVE_STATUSES]);
   const [isStatusOpen, setIsStatusOpen] = useState(false);
@@ -585,58 +588,80 @@ export const QuickReviewView: React.FC = () => {
         </div>
       )}
 
-      {/* Tasks / Leave / Notify Switcher */}
-      <div className="grid grid-cols-3 border-b border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0">
+      {/* Tasks / Leave / Message / Notify Switcher */}
+      <div className="grid grid-cols-4 border-b border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0">
         <button
           type="button"
           onClick={() => setTab('tasks')}
-          className={`h-8 flex items-center justify-center space-x-1 text-[11px] font-medium border-b-2 transition-colors ${
+          className={`h-8 flex items-center justify-center space-x-1 text-[10.5px] font-medium border-b-2 transition-colors ${
             tab === 'tasks'
               ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
               : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
           }`}
         >
-          <ListTodo size={13} />
+          <ListTodo size={12} />
           <span>Tasks ({activeTasks.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setTab('leave')}
-          className={`h-8 flex items-center justify-center space-x-1 text-[11px] font-medium border-b-2 transition-colors ${
+          className={`h-8 flex items-center justify-center space-x-1 text-[10.5px] font-medium border-b-2 transition-colors ${
             tab === 'leave'
               ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
               : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
           }`}
         >
-          <CalendarDays size={13} />
+          <CalendarDays size={12} />
           <span>Leave</span>
           {pendingApprovalLeaves.length > 0 && (
-            <span className="px-1.5 min-w-[16px] h-[16px] rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center">
+            <span className="px-1 min-w-[15px] h-[15px] rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center">
               {pendingApprovalLeaves.length}
             </span>
           )}
         </button>
         <button
           type="button"
+          onClick={() => {
+            setHasVisitedMessage(true);
+            setTab('message');
+          }}
+          className={`h-8 flex items-center justify-center space-x-1 text-[10.5px] font-medium border-b-2 transition-colors ${
+            tab === 'message'
+              ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
+              : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
+          }`}
+        >
+          <MessageSquare size={12} />
+          <span>Msg</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('notify')}
-          className={`h-8 flex items-center justify-center space-x-1 text-[11px] font-medium border-b-2 transition-colors ${
+          className={`h-8 flex items-center justify-center space-x-1 text-[10.5px] font-medium border-b-2 transition-colors ${
             tab === 'notify'
               ? 'border-[var(--apex-theme-action-bg)] text-[var(--apex-base-fg)]'
               : 'border-transparent text-[var(--apex-control-disabled-fg)] hover:text-[var(--apex-base-fg)]'
           }`}
         >
-          <Bell size={13} />
+          <Bell size={12} />
           <span>Notify</span>
           {unreadNotifyCount > 0 && (
-            <span className="px-1.5 min-w-[16px] h-[16px] rounded-full bg-[var(--apex-badge-bg)] text-[var(--apex-badge-fg)] text-[9px] font-bold flex items-center justify-center">
+            <span className="px-1 min-w-[15px] h-[15px] rounded-full bg-[var(--apex-badge-bg)] text-[var(--apex-badge-fg)] text-[9px] font-bold flex items-center justify-center">
               {unreadNotifyCount > 99 ? '99+' : unreadNotifyCount}
             </span>
           )}
         </button>
       </div>
 
+      {/* Persistent Quick Message Tab (kept mounted once opened) */}
+      {hasVisitedMessage && (
+        <div className={tab === 'message' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
+          <MessageView compactMode />
+        </div>
+      )}
+
       {/* Body */}
-      {tab === 'tasks' ? (
+      {tab === 'message' ? null : tab === 'tasks' ? (
         <div className="flex-1 flex flex-col min-h-0">
           {/* Compact To Me / By Me Checkboxes + Search + Status Multi-Select Combobox */}
           <div className="p-2 space-y-1.5 border-b border-[var(--apex-base-border)] shrink-0">

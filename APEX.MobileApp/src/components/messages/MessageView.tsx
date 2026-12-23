@@ -32,7 +32,7 @@ import { notifyService } from '@/services/notifyService';
 import { storageService, BUCKETS } from '@/services/storageService';
 import { useCallStore } from '@/services/callService';
 import { getSupabase } from '@/services/supabase';
-import { ApexDotsLoader, ApexFileViewerModal, ApexViewerItem, classifyViewerKind } from '../ui/ApexControls';
+import { ApexAvatar, ApexDotsLoader, ApexFileViewerModal, ApexSelect, ApexViewerItem, classifyViewerKind } from '../ui/ApexControls';
 
 const isRoomUnread = (r: ChatRoom) =>
   Boolean(r.lastAt && (!r.lastReadAt || new Date(r.lastAt) > new Date(r.lastReadAt)));
@@ -65,7 +65,7 @@ const formatShortTime = (iso?: string) => {
   }
 };
 
-export const MessageView: React.FC = () => {
+export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode = false }) => {
   const { users, currentUser, activeMessageRoomId, setActiveMessageRoomId, can, pushToast } = useAppStore();
 
   const canInteract = can('interact');
@@ -81,7 +81,7 @@ export const MessageView: React.FC = () => {
   const [searchUser, setSearchUser] = useState('');
   const [chatQuery, setChatQuery] = useState('');
   const [isSearchInChatOpen, setIsSearchInChatOpen] = useState(false);
-  const [isInfoOpen, setIsInfoOpen] = useState(true);
+  const [isInfoOpen, setIsInfoOpen] = useState(!compactMode);
   const [inputText, setInputText] = useState('');
   const [draftFiles, setDraftFiles] = useState<File[]>([]);
 
@@ -651,9 +651,120 @@ export const MessageView: React.FC = () => {
     setLightboxIdx(fallbackIdx);
   };
 
+  const compactOptions = useMemo(() => {
+    const grpOpts = rooms
+      .filter((r) => r.kind === 'group')
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
+      .map((r) => ({
+        value: `room:${r.id}`,
+        label: r.title,
+        searchText: `${r.title} group`,
+      }));
+    const userOpts = otherUsers
+      .slice()
+      .sort((a, b) => {
+        const rA = rooms.find((r) => r.kind === 'direct' && r.memberIds.includes(a.id));
+        const rB = rooms.find((r) => r.kind === 'direct' && r.memberIds.includes(b.id));
+        return Number(Boolean(rB?.pinned)) - Number(Boolean(rA?.pinned)) || a.name.localeCompare(b.name);
+      })
+      .map((u) => ({
+        value: `user:${u.id}`,
+        label: u.name,
+        searchText: `${u.name} ${u.team || ''} ${u.email || ''}`,
+      }));
+    return [...grpOpts, ...userOpts];
+  }, [rooms, otherUsers]);
+
+  const compactSelectedValue =
+    selectedMode === 'room' && activeRoomId ? `room:${activeRoomId}` : `user:${activeUserId}`;
+
   return (
-    <div className="flex-1 flex h-full overflow-hidden bg-white dark:bg-[#2A2A2A] select-none text-[#1F1F1F] dark:text-[#F3F3F3]">
-      {/* Left Sidebar: Groups & Users */}
+    <div
+      className={`flex-1 flex ${
+        compactMode ? 'flex-col relative' : 'flex-row'
+      } h-full min-h-0 overflow-hidden bg-white dark:bg-[#2A2A2A] select-none text-[#1F1F1F] dark:text-[#F3F3F3]`}
+    >
+      {compactMode ? (
+        /* Compact Top Card Combobox with Filter for Quick Review */
+        <div className="p-2 border-b border-[#E5E5E5] dark:border-[#4E4E4E] bg-[#F3F3F3] dark:bg-[#3A3A3A] flex items-center space-x-1.5 shrink-0">
+          <div className="flex-1 min-w-0">
+            <ApexSelect
+              value={compactSelectedValue}
+              searchable
+              itemVariant="card"
+              onChange={(val) => {
+                if (val.startsWith('room:')) {
+                  setSelectedMode('room');
+                  setActiveRoomId(val.slice(5));
+                } else if (val.startsWith('user:')) {
+                  setSelectedMode('user');
+                  setActiveUserId(val.slice(5));
+                }
+              }}
+              options={compactOptions}
+              renderOption={(opt) => {
+                if (opt.value.startsWith('room:')) {
+                  const r = rooms.find((x) => x.id === opt.value.slice(5));
+                  return (
+                    <div className="flex items-center justify-between gap-2 min-w-0 w-full">
+                      <div className="flex items-center space-x-2 min-w-0">
+                        {r?.image ? (
+                          <img src={r.image} alt={opt.label} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                            <UsersIcon size={13} />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold truncate">{opt.label}</div>
+                          <div className="text-[10px] text-[#9A9A9A] truncate">Group · {r?.memberIds.length || 0} members</div>
+                        </div>
+                      </div>
+                      {r && isRoomUnread(r) && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}
+                    </div>
+                  );
+                }
+                const u = otherUsers.find((x) => x.id === opt.value.slice(5));
+                const dmRoom = u ? rooms.find((r) => r.kind === 'direct' && r.memberIds.includes(u.id)) : undefined;
+                return (
+                  <div className="flex items-center justify-between gap-2 min-w-0 w-full">
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <ApexAvatar
+                        src={u?.avatar}
+                        name={u?.name || opt.label}
+                        initials={u?.initials}
+                        color={u?.color || '#1E3A8A'}
+                        size={28}
+                      />
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          u?.isOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-medium truncate">{opt.label}</div>
+                        {u?.team && <div className="text-[10px] text-[#9A9A9A] truncate">{u.team}</div>}
+                      </div>
+                    </div>
+                    {dmRoom && isRoomUnread(dmRoom) && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}
+                  </div>
+                );
+              }}
+            />
+          </div>
+          {canInteract && (
+            <button
+              type="button"
+              onClick={() => setIsNewGroupOpen(true)}
+              className="apex-icon-btn shrink-0"
+              title="New Group"
+            >
+              <UserPlus size={16} />
+            </button>
+          )}
+        </div>
+      ) : (
+      /* Left Sidebar: Groups & Users */
       <div className="w-[280px] border-r border-[#E5E5E5] dark:border-[#4E4E4E] flex flex-col bg-[#F3F3F3] dark:bg-[#3A3A3A]">
         <div className="p-2.5 border-b border-[#E5E5E5] dark:border-[#4E4E4E] flex items-center space-x-2">
           <div className="relative flex-1">
@@ -790,10 +901,11 @@ export const MessageView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Center Chat Area */}
       <div
-        className="flex-1 flex flex-col min-w-0"
+        className="flex-1 flex flex-col min-w-0 min-h-0"
         onPaste={handlePaste}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -1195,8 +1307,26 @@ export const MessageView: React.FC = () => {
 
       {/* Right Sidebar: Chat Info */}
       {isInfoOpen && (
-        <div className="w-[240px] border-l border-gray-200 dark:border-[#4E4E4E] bg-[#FAFAFA] dark:bg-[#202020] flex flex-col overflow-y-auto p-3 space-y-3">
-          <div className="text-xs font-bold uppercase text-gray-400">Chat Info</div>
+        <div
+          className={
+            compactMode
+              ? 'absolute inset-0 z-20 bg-[#FAFAFA] dark:bg-[#202020] flex flex-col overflow-y-auto p-3 space-y-3'
+              : 'w-[240px] border-l border-gray-200 dark:border-[#4E4E4E] bg-[#FAFAFA] dark:bg-[#202020] flex flex-col overflow-y-auto p-3 space-y-3'
+          }
+        >
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-bold uppercase text-gray-400">Chat Info</div>
+            {compactMode && (
+              <button
+                type="button"
+                onClick={() => setIsInfoOpen(false)}
+                className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-500"
+                title="Close"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
 
           {selectedMode === 'user' && activePeer && (
             <div className="p-2.5 border border-[#D4D4D4] dark:border-[#6A6A6A] rounded-[4px] bg-white dark:bg-[#2A2A2A] flex items-center space-x-2.5">
