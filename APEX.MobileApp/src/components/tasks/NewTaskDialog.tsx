@@ -782,8 +782,8 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
           changes.push(`Folder: ${editTask.folder || '-'} → ${taskType || '-'}`);
         }
         if ((editTask.timesheetTypeId || '') !== (timesheetTypeId || '')) {
-          const oldTs = tsTypeOptions.find((t) => t.id === editTask.timesheetTypeId)?.type || '-';
-          const newTs = tsTypeOptions.find((t) => t.id === timesheetTypeId)?.type || '-';
+          const oldTs = timesheetTypeOptions.find((t) => t.id === editTask.timesheetTypeId)?.type || '-';
+          const newTs = timesheetTypeOptions.find((t) => t.id === timesheetTypeId)?.type || '-';
           changes.push(`Type: ${oldTs} → ${newTs}`);
         }
         if (Boolean(editTask.checkOnly) !== Boolean(onlyCheck)) {
