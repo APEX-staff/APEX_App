@@ -473,24 +473,18 @@ export const QuickReviewView: React.FC = () => {
 
   return (
     <div className="relative w-full h-screen flex flex-col overflow-hidden bg-[var(--apex-base-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-base-border)] select-none text-[12px]">
-      {/* Draggable Title Bar: APEX title + draggable area + compact Opacity + Pin/Close */}
+      {/* Draggable Title Bar: APEX logo + title + compact Opacity + Pin/Close */}
       <div
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-        className="h-9 px-2.5 flex items-center justify-between gap-2 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0 cursor-move"
+        className="h-9 px-2 flex items-center justify-between gap-1.5 bg-[var(--apex-control-bg)] border-b border-[var(--apex-base-border)] shrink-0 cursor-move"
       >
-        <div className="flex items-center space-x-1.5 flex-1 min-w-0">
-          <img src="./icon.png" alt="APEX" className="w-4 h-4 rounded-[2px] shrink-0 object-contain" />
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              isRealtimeConnected ? 'bg-emerald-500' : 'bg-amber-500'
-            }`}
-            title={isRealtimeConnected ? 'Realtime connected' : 'Connecting...'}
-          />
-          <span className="font-bold text-[12px] tracking-wide truncate">APEX</span>
+        <div className="flex items-center space-x-1.5 shrink-0">
+          <img src="./icon.png" alt="APEX" className="w-[22px] h-[22px] rounded-[3px] shrink-0 object-cover" />
+          <span className="font-bold text-[13px] tracking-wide whitespace-nowrap">APEX</span>
         </div>
         <div
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          className="flex items-center space-x-1.5 shrink-0"
+          className="flex items-center space-x-1 shrink-0"
         >
           <Eye size={12} className="text-[var(--apex-control-disabled-fg)] shrink-0" />
           <input
@@ -500,12 +494,9 @@ export const QuickReviewView: React.FC = () => {
             step={0.05}
             value={opacity}
             onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
-            className="w-[76px] h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
-            title="Window opacity"
+            className="w-[62px] h-1 accent-[var(--apex-theme-action-bg)] cursor-pointer"
+            title={`Window opacity: ${Math.round(opacity * 100)}%`}
           />
-          <span className="text-[10px] tabular-nums w-7 text-right text-[var(--apex-control-disabled-fg)] shrink-0">
-            {Math.round(opacity * 100)}%
-          </span>
           <button
             type="button"
             onClick={handleTogglePin}

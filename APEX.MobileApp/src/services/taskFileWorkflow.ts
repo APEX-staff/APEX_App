@@ -80,7 +80,9 @@ export function buildTaskNasFolder(params: {
       ? `${baseRoot}\\${projectFolder}\\${stageFolder}\\${day}`
       : `${baseRoot}\\${projectFolder}\\${stageFolder}\\${cleanNasSegment(taskType)}\\${day}`;
 
-  return rFolder ? `${dateFolder}\\${rFolder}\\${assigneeFolder}` : `${dateFolder}\\${assigneeFolder}`;
+  const baseWithRev = rFolder ? `${dateFolder}\\${rFolder}` : dateFolder;
+  // Only Drawing creates a subfolder per user; Markup stays directly under dateFolder(/Rxxxx)
+  return isDrawing ? `${baseWithRev}\\${assigneeFolder}` : baseWithRev;
 }
 
 function getLatestCheckVersion(existingFiles: TaskFileRow[]): number {
