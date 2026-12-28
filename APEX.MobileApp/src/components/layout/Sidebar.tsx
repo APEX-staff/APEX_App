@@ -6,6 +6,7 @@ import {
   User as UserIcon,
   MessageSquare,
   Briefcase,
+  FlaskConical,
   Bell,
   Palmtree,
   Settings,
@@ -100,6 +101,7 @@ export const Sidebar: React.FC = () => {
 
   const middleItems2: { id: NavTab; label: string; icon: LucideIcon }[] = [
     { id: 'Project', label: t(language, 'Project'), icon: Briefcase },
+    { id: 'RD', label: 'R&D', icon: FlaskConical },
   ];
 
   const bottomItems: { id: NavTab; label: string; icon: LucideIcon; badge?: number | null }[] = [
@@ -131,7 +133,7 @@ export const Sidebar: React.FC = () => {
         <div className="relative">
           <Icon size={22} className="stroke-[1.75]" />
           {badge !== null && badge !== undefined && badge > 0 && (
-            <span className="absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 bg-[#C2410C] dark:bg-[#FB923C] text-white dark:text-[#111111] text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
+            <span className="absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 bg-[#ED1C24] text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
               {badge}
             </span>
           )}

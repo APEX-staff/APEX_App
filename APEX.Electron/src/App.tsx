@@ -16,6 +16,7 @@ const DashboardView = lazy(() => import('@/components/dashboard/DashboardView').
 const PlanView = lazy(() => import('@/components/plan/PlanView').then((m) => ({ default: m.PlanView })));
 const MessageView = lazy(() => import('@/components/messages/MessageView').then((m) => ({ default: m.MessageView })));
 const ProjectView = lazy(() => import('@/components/projects/ProjectView').then((m) => ({ default: m.ProjectView })));
+const RdView = lazy(() => import('@/components/rd/RdView').then((m) => ({ default: m.RdView })));
 const NotifyView = lazy(() => import('@/components/notifications/NotifyView').then((m) => ({ default: m.NotifyView })));
 const LeaveView = lazy(() => import('@/components/leave/LeaveView').then((m) => ({ default: m.LeaveView })));
 const SetupView = lazy(() => import('@/components/setup/SetupView').then((m) => ({ default: m.SetupView })));
@@ -132,6 +133,9 @@ export const App: React.FC = () => {
         return 'Message';
       case 'Project':
         return 'Project';
+      case 'RD':
+      case 'rd':
+        return 'RD';
       case 'Notify':
       case 'notifications':
         return 'Notify';
@@ -162,6 +166,7 @@ export const App: React.FC = () => {
     { key: 'User', element: <UserView /> },
     { key: 'Message', element: <MessageView /> },
     { key: 'Project', element: <ProjectView /> },
+    { key: 'RD', element: <RdView /> },
     { key: 'Notify', element: <NotifyView /> },
     { key: 'Leave', element: <LeaveView /> },
     { key: 'Setup', element: <SetupView /> },
