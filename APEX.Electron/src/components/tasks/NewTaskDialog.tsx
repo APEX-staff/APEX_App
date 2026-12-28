@@ -743,13 +743,71 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
         users
           .filter((u) => u.email?.toLowerCase() === 'khanh.nguyen@rincovitch.com.au')
           .forEach((u) => adminIds.add(u.id));
+        // Build concise change summary (no new DB column needed)
+        const fmtDt = (iso?: string | null) => {
+          if (!iso) return '-';
+          const d = new Date(iso);
+          if (isNaN(d.getTime())) return '-';
+          return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+        };
+        const changes: string[] = [];
+        if ((editTask.projectId || '') !== (selectedProject.id || '')) {
+          changes.push(`Project: ${editTask.projectKey || editTask.projectName || '-'} → ${selectedProject.key || selectedProject.name}`);
+        }
+        if ((editTask.name || '') !== finalTaskTitle) {
+          changes.push(`Name: "${editTask.name || '-'}" → "${finalTaskTitle}"`);
+        }
+        if ((editTask.assignedToId || '') !== (selectedUser.id || '')) {
+          changes.push(`Assignee: ${editTask.assignedToName || '-'} → ${selectedUser.name}`);
+        }
+        if (fmtDt(editTask.plannedStart) !== fmtDt(plannedStartIso)) {
+          changes.push(`Start: ${fmtDt(editTask.plannedStart)} → ${fmtDt(plannedStartIso)}`);
+        }
+        if (fmtDt(editTask.plannedEnd) !== fmtDt(plannedEndIso)) {
+          changes.push(`End: ${fmtDt(editTask.plannedEnd)} → ${fmtDt(plannedEndIso)}`);
+        }
+        if (Number(editTask.hoursPlanned ?? 0) !== Number(computedHours ?? 0)) {
+          changes.push(`Hours: ${editTask.hoursPlanned ?? 0}h → ${computedHours ?? 0}h`);
+        }
+        if (!isModeling && fmtDt(editTask.eta) !== fmtDt(etaIso)) {
+          changes.push(`ETA: ${fmtDt(editTask.eta)} → ${fmtDt(etaIso)}`);
+        }
+        if (!isModeling && (editTask.zoneBuilding || '') !== zoneBuilding.trim()) {
+          changes.push(`Zone: ${editTask.zoneBuilding || '-'} → ${zoneBuilding.trim() || '-'}`);
+        }
+        if (!isModeling && (editTask.level || '') !== level.trim()) {
+          changes.push(`Level: ${editTask.level || '-'} → ${level.trim() || '-'}`);
+        }
+        if ((editTask.folder || '') !== (taskType || '')) {
+          changes.push(`Folder: ${editTask.folder || '-'} → ${taskType || '-'}`);
+        }
+        if ((editTask.timesheetTypeId || '') !== (timesheetTypeId || '')) {
+          const oldTs = tsTypeOptions.find((t) => t.id === editTask.timesheetTypeId)?.type || '-';
+          const newTs = tsTypeOptions.find((t) => t.id === timesheetTypeId)?.type || '-';
+          changes.push(`Type: ${oldTs} → ${newTs}`);
+        }
+        if (Boolean(editTask.checkOnly) !== Boolean(onlyCheck)) {
+          changes.push(`OnlyCheck: ${editTask.checkOnly ? 'Yes' : 'No'} → ${onlyCheck ? 'Yes' : 'No'}`);
+        }
+        const nextArea = isNaN(areaNum as number) ? undefined : areaNum;
+        if ((editTask.area ?? undefined) !== nextArea) {
+          changes.push(`Area: ${editTask.area ?? '-'} → ${nextArea ?? '-'}`);
+        }
+        if ((editTask.detail || '').trim() !== note.trim()) {
+          changes.push(`Note: "${(editTask.detail || '').trim() || '-'}" → "${note.trim() || '-'}"`);
+        }
+        const notifyBody =
+          changes.length > 0
+            ? `${currentUser.name} edited task: ${finalTaskTitle}\nChanges: ${changes.join('; ')}`
+            : `${currentUser.name} edited task: ${finalTaskTitle}`;
+
         for (const adminId of adminIds) {
           await notifyService.insertNotify({
             send_to_id: adminId,
             create_by_id: currentUser.id,
             kind: 'task_edit',
             title: 'Task Edited',
-            body: `${currentUser.name} edited task: ${finalTaskTitle}`,
+            body: notifyBody,
             task_id: editTask.id,
           });
         }
