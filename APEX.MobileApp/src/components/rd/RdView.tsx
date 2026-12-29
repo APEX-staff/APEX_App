@@ -493,7 +493,7 @@ export const RdView: React.FC = () => {
             className="w-[210px]"
           />
 
-          <div className="flex items-center rounded-[4px] border border-[var(--apex-base-border)] overflow-hidden text-[11px]">
+          <div className="flex items-center rounded-[4px] border border-[var(--apex-base-border)] overflow-hidden text-[12px]">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -505,7 +505,7 @@ export const RdView: React.FC = () => {
                 key={opt.id}
                 type="button"
                 onClick={() => setScopeFilter(opt.id)}
-                className={`px-2.5 h-[28px] transition-colors ${
+                className={`px-3 h-[28px] transition-colors ${
                   scopeFilter === opt.id
                     ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-medium'
                     : 'bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)]'

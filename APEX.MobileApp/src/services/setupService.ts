@@ -234,6 +234,36 @@ export const setupService = {
     }
   },
 
+  async addUserToRole(userId: string, roleId: string): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase
+      .from('APEX_User_Role')
+      .upsert([{ user_id: userId, role_id: roleId }], { onConflict: 'user_id,role_id' });
+    if (error) {
+      // Fallback if composite unique constraint is not named in PostgREST conflict target
+      const { error: insErr } = await supabase
+        .from('APEX_User_Role')
+        .insert([{ user_id: userId, role_id: roleId }]);
+      if (insErr && !String(insErr.code || '').includes('23505')) {
+        console.error('Error adding user to role:', insErr);
+        throw insErr;
+      }
+    }
+  },
+
+  async removeUserFromRole(userId: string, roleId: string): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase
+      .from('APEX_User_Role')
+      .delete()
+      .eq('user_id', userId)
+      .eq('role_id', roleId);
+    if (error) {
+      console.error('Error removing user from role:', error);
+      throw error;
+    }
+  },
+
   async addTimeSheetType(type: string): Promise<void> {
     const supabase = getSupabase();
     await supabase

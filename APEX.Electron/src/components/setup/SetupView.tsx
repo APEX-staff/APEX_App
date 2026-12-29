@@ -1,12 +1,12 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Trash2, ChevronDown } from 'lucide-react';
+import { Trash2, ChevronDown, X, Plus, Users, Shield } from 'lucide-react';
 import { setupService, SetupTeam } from '@/services/setupService';
 import { timesheetService, TimeSheetTypeOption, sortTimeSheetTypes } from '@/services/timesheetService';
 import { rdService, RdOption, RdOptionKind } from '@/services/rdService';
 import { getSupabase } from '@/services/supabase';
 import { useAppStore } from '@/store/useAppStore';
 import { RoleGrant, PermissionFlag } from '@/utils/permissionUtils';
-import { ApexTextBox } from '@/components/ui/ApexControls';
+import { ApexAvatar, ApexSelect, ApexTextBox } from '@/components/ui/ApexControls';
 
 const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'see_all', label: 'See all' },
@@ -145,6 +145,11 @@ export const SetupView: React.FC = () => {
   const [selectedRoleId, setSelectedRoleId] = useState<string>(storeRoles[0]?.id || '');
   const [editRoleName, setEditRoleName] = useState<string>('');
   const [newRoleName, setNewRoleName] = useState('');
+  const [roleViewMode, setRoleViewMode] = useState<'roles' | 'by_user'>('roles');
+  const [roleUserPickId, setRoleUserPickId] = useState<string>('');
+  const [byUserSearch, setByUserSearch] = useState<string>('');
+  const [byUserRoleFilter, setByUserRoleFilter] = useState<string>('all');
+  const [savingRoleUserKey, setSavingRoleUserKey] = useState<string | null>(null);
 
   // TimeSheet tab (staged Types draft: Add/Edit/Delete only persisted on Save)
   const [tsTypes, setTsTypes] = useState<TimeSheetTypeOption[]>([]);
@@ -354,6 +359,11 @@ export const SetupView: React.FC = () => {
           useAppStore.setState({ roles: r });
         }).catch(console.error);
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User_Role' }, () => {
+        setupService.fetchUserRoles().then((ur) => {
+          useAppStore.setState({ userRoles: ur });
+        }).catch(console.error);
+      })
       .subscribe();
 
     return () => {
@@ -438,6 +448,134 @@ export const SetupView: React.FC = () => {
   };
 
   const selectedRole = rolesList.find((r) => r.id === selectedRoleId);
+
+  const activeUsers = useMemo(
+    () =>
+      users
+        .filter((u) => (u.layout || '').toLowerCase() !== 'delete')
+        .sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name)),
+    [users]
+  );
+
+  const userMapById = useMemo(() => {
+    const map = new Map<string, (typeof users)[number]>();
+    users.forEach((u) => map.set(u.id, u));
+    return map;
+  }, [users]);
+
+  const roleIdsByUserId = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    userRoles.forEach((ur) => {
+      if (!ur.user_id || !ur.role_id) return;
+      let set = map.get(ur.user_id);
+      if (!set) {
+        set = new Set<string>();
+        map.set(ur.user_id, set);
+      }
+      set.add(ur.role_id);
+    });
+    return map;
+  }, [userRoles]);
+
+  const userCountByRoleId = useMemo(() => {
+    const map = new Map<string, number>();
+    userRoles.forEach((ur) => {
+      if (!ur.user_id || !ur.role_id) return;
+      const u = userMapById.get(ur.user_id);
+      if (!u || (u.layout || '').toLowerCase() === 'delete') return;
+      map.set(ur.role_id, (map.get(ur.role_id) || 0) + 1);
+    });
+    return map;
+  }, [userRoles, userMapById]);
+
+  const selectedRoleGroupedUsers = useMemo(() => {
+    if (!selectedRole) return [] as { team: string; members: (typeof users)[number][] }[];
+    const ids = new Set(
+      userRoles.filter((ur) => ur.role_id === selectedRole.id).map((ur) => ur.user_id)
+    );
+    const groups = new Map<string, (typeof users)[number][]>();
+    activeUsers
+      .filter((u) => ids.has(u.id))
+      .forEach((u) => {
+        const tm = (u.team || '').trim() || 'No Team';
+        const list = groups.get(tm) || [];
+        list.push(u);
+        groups.set(tm, list);
+      });
+    return Array.from(groups.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([team, members]) => ({ team, members }));
+  }, [selectedRole, userRoles, activeUsers]);
+
+  const selectedRoleCandidates = useMemo(() => {
+    if (!selectedRole) return [];
+    const assigned = new Set(
+      userRoles.filter((ur) => ur.role_id === selectedRole.id).map((ur) => ur.user_id)
+    );
+    return activeUsers.filter((u) => !assigned.has(u.id));
+  }, [selectedRole, userRoles, activeUsers]);
+
+  const byUserGroupedList = useMemo(() => {
+    const q = byUserSearch.trim().toLowerCase();
+    const groups = new Map<string, (typeof users)[number][]>();
+    activeUsers.forEach((u) => {
+      const assigned = roleIdsByUserId.get(u.id);
+      if (byUserRoleFilter !== 'all' && !assigned?.has(byUserRoleFilter)) return;
+      if (q) {
+        const hay = `${u.name} ${u.team || ''} ${u.position || ''} ${u.email || ''}`.toLowerCase();
+        if (!hay.includes(q)) return;
+      }
+      const tm = (u.team || '').trim() || 'No Team';
+      const list = groups.get(tm) || [];
+      list.push(u);
+      groups.set(tm, list);
+    });
+    return Array.from(groups.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([team, members]) => ({ team, members }));
+  }, [activeUsers, roleIdsByUserId, byUserSearch, byUserRoleFilter]);
+
+  const handleAddUserToRole = async (userId: string, roleId: string) => {
+    if (!userId || !roleId) return;
+    if (userRoles.some((ur) => ur.user_id === userId && ur.role_id === roleId)) return;
+    const key = `${userId}:${roleId}`;
+    setSavingRoleUserKey(key);
+    const prev = userRoles;
+    useAppStore.setState({ userRoles: [...prev, { user_id: userId, role_id: roleId }] });
+    try {
+      await setupService.addUserToRole(userId, roleId);
+      setRoleUserPickId('');
+    } catch (err: any) {
+      useAppStore.setState({ userRoles: prev });
+      pushToast('Error', err?.message || 'Could not assign user to role.', 'error');
+    } finally {
+      setSavingRoleUserKey(null);
+    }
+  };
+
+  const handleRemoveUserFromRole = async (userId: string, roleId: string) => {
+    if (!userId || !roleId) return;
+    const key = `${userId}:${roleId}`;
+    setSavingRoleUserKey(key);
+    const prev = userRoles;
+    useAppStore.setState({
+      userRoles: prev.filter((ur) => !(ur.user_id === userId && ur.role_id === roleId)),
+    });
+    try {
+      await setupService.removeUserFromRole(userId, roleId);
+    } catch (err: any) {
+      useAppStore.setState({ userRoles: prev });
+      pushToast('Error', err?.message || 'Could not remove user from role.', 'error');
+    } finally {
+      setSavingRoleUserKey(null);
+    }
+  };
+
+  const handleToggleUserRole = async (userId: string, roleId: string) => {
+    const has = userRoles.some((ur) => ur.user_id === userId && ur.role_id === roleId);
+    if (has) await handleRemoveUserFromRole(userId, roleId);
+    else await handleAddUserToRole(userId, roleId);
+  };
 
   useEffect(() => {
     setEditRoleName(selectedRole?.name || '');
@@ -727,42 +865,104 @@ export const SetupView: React.FC = () => {
         {activeSetupTab === 'Role' && (
           <div className="flex flex-col h-full min-h-0">
             <div className="flex items-center space-x-2 mb-3 shrink-0">
-              <ApexTextBox
-                value={newRoleName}
-                onChange={setNewRoleName}
-                hint="Role Name"
-                className="flex-1"
-              />
-              <button type="button" onClick={handleCreateRole} className={btnDefaultCls}>
-                Add Role
-              </button>
+              <div className="flex items-center rounded-[4px] border border-[var(--apex-control-border)] overflow-hidden text-[12px] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRoleViewMode('roles')}
+                  className={`h-[28px] px-3 flex items-center gap-1.5 transition-colors ${
+                    roleViewMode === 'roles'
+                      ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-medium'
+                      : 'bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)]'
+                  }`}
+                >
+                  <Shield size={13} />
+                  <span>By Role</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoleViewMode('by_user')}
+                  className={`h-[28px] px-3 flex items-center gap-1.5 transition-colors ${
+                    roleViewMode === 'by_user'
+                      ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-medium'
+                      : 'bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)]'
+                  }`}
+                >
+                  <Users size={13} />
+                  <span>By User</span>
+                </button>
+              </div>
+
+              {roleViewMode === 'roles' ? (
+                <>
+                  <ApexTextBox
+                    value={newRoleName}
+                    onChange={setNewRoleName}
+                    hint="Role Name"
+                    className="flex-1"
+                  />
+                  <button type="button" onClick={handleCreateRole} className={btnDefaultCls}>
+                    Add Role
+                  </button>
+                </>
+              ) : (
+                <>
+                  <ApexTextBox
+                    value={byUserSearch}
+                    onChange={setByUserSearch}
+                    hint="Search user, team, position..."
+                    isSearch
+                    className="flex-1"
+                  />
+                  <ApexSelect
+                    value={byUserRoleFilter}
+                    onChange={setByUserRoleFilter}
+                    className="w-[180px]"
+                    options={[
+                      { value: 'all', label: 'All Roles' },
+                      ...rolesList.map((r) => ({
+                        value: r.id,
+                        label: `${r.name} (${userCountByRoleId.get(r.id) || 0})`,
+                      })),
+                    ]}
+                  />
+                </>
+              )}
             </div>
 
+            {roleViewMode === 'roles' ? (
             <div className="flex flex-1 min-h-0 space-x-4">
               {/* Left 220px Role List */}
               <div className="w-[220px] shrink-0 overflow-y-auto space-y-0.5">
                 {rolesList.map((r) => {
                   const selected = selectedRoleId === r.id;
+                  const count = userCountByRoleId.get(r.id) || 0;
                   return (
                     <button
                       key={r.id}
                       type="button"
-                      onClick={() => setSelectedRoleId(r.id)}
-                      className={`w-full text-left px-3 h-[30px] rounded-[4px] text-[12px] truncate transition-colors ${
+                      onClick={() => {
+                        setSelectedRoleId(r.id);
+                        setRoleUserPickId('');
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 text-left px-3 h-[30px] rounded-[4px] text-[12px] transition-colors ${
                         selected
                           ? 'bg-[var(--apex-control-hover-bg)] text-[var(--apex-control-hover-fg)] font-medium'
                           : 'hover:bg-[var(--apex-control-hover-bg)]/60'
                       }`}
                     >
-                      {r.name}
+                      <span className="truncate">{r.name}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--apex-control-bg)] border border-[var(--apex-control-border)] text-[#9A9A9A] shrink-0">
+                        {count}
+                      </span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Right Role Editor */}
+              {/* Right Role Editor + Users in Role */}
               {selectedRole && (
-                <div className="flex-1 flex flex-col min-w-0 min-h-0">
+                <div className="flex-1 flex min-w-0 min-h-0 gap-4">
+                  <div className="flex-1 flex flex-col min-w-0 min-h-0">
                   <div className="flex items-end gap-2.5 mb-3">
                     <div className="flex-1 min-w-0">
                       <label className="block text-[10px] text-[#9A9A9A] mb-1">Role Name</label>
@@ -862,7 +1062,7 @@ export const SetupView: React.FC = () => {
                           keys: ['timesheet_view_all', 'timesheet_export', 'timesheet_edit_type'] as PermissionFlag[],
                         },
                       ].map((grp) => (
-                        <div key={grp.group} className="w-[220px] mr-6 mb-4">
+                        <div key={grp.group} className="w-[210px] mr-5 mb-4">
                           <div className="text-[12px] font-semibold mb-2">{grp.group}</div>
                           <div className="space-y-1.5">
                             {grp.keys.map((flagKey) => {
@@ -885,9 +1085,167 @@ export const SetupView: React.FC = () => {
                       ))}
                     </div>
                   </div>
+                  </div>
+
+                  {/* Right panel: Users grouped by team in this Role */}
+                  <div className="w-[290px] shrink-0 flex flex-col min-h-0 border-l border-[var(--apex-base-border)] pl-4">
+                    <div className="flex items-center justify-between mb-2 shrink-0">
+                      <span className="text-[12px] font-semibold truncate">
+                        Users in {selectedRole.name} ({userCountByRoleId.get(selectedRole.id) || 0})
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 mb-2.5 shrink-0">
+                      <ApexSelect
+                        value={roleUserPickId}
+                        onChange={setRoleUserPickId}
+                        searchable
+                        itemVariant="card"
+                        hint="Add user..."
+                        className="flex-1 min-w-0"
+                        options={selectedRoleCandidates.map((u) => ({ value: u.id, label: u.name }))}
+                        renderValue={(opt) => {
+                          const u = userMapById.get(opt?.value || '');
+                          if (!u) return undefined;
+                          return (
+                            <div className="flex items-center space-x-2 min-w-0">
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={20} />
+                              <span className="truncate">{u.name}</span>
+                            </div>
+                          );
+                        }}
+                        renderOption={(opt) => {
+                          const u = userMapById.get(opt.value);
+                          if (!u) return <span>{opt.label}</span>;
+                          return (
+                            <div className="flex items-center space-x-2 min-w-0">
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
+                              <div className="min-w-0 leading-tight">
+                                <div className="text-[12px] font-medium truncate">{u.name}</div>
+                                <div className="text-[10px] text-[#9A9A9A] truncate">{u.team || u.position || '-'}</div>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={!roleUserPickId || savingRoleUserKey !== null}
+                        onClick={() => handleAddUserToRole(roleUserPickId, selectedRole.id)}
+                        className="h-[30px] px-2.5 rounded-[4px] border border-[var(--apex-theme-action-border)] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] text-[12px] font-medium disabled:opacity-40 shrink-0"
+                        title="Add user to this role"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
+                      {selectedRoleGroupedUsers.length === 0 ? (
+                        <div className="text-[11px] text-[#9A9A9A] py-4 text-center">
+                          No users assigned to this role.
+                        </div>
+                      ) : (
+                        selectedRoleGroupedUsers.map((grp) => (
+                          <div key={grp.team}>
+                            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-[#9A9A9A] mb-1 px-1">
+                              <span>{grp.team}</span>
+                              <span>{grp.members.length}</span>
+                            </div>
+                            <div className="space-y-1">
+                              {grp.members.map((u) => {
+                                const busy = savingRoleUserKey === `${u.id}:${selectedRole.id}`;
+                                return (
+                                  <div
+                                    key={u.id}
+                                    className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-control-bg)]"
+                                  >
+                                    <div className="flex items-center space-x-2 min-w-0">
+                                      <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={24} />
+                                      <div className="min-w-0 leading-tight">
+                                        <div className="text-[12px] font-medium truncate">{u.name}</div>
+                                        <div className="text-[10px] text-[#9A9A9A] truncate">{u.position || '-'}</div>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleRemoveUserFromRole(u.id, selectedRole.id)}
+                                      className="p-1 rounded hover:bg-[#DC2626]/10 text-[#9A9A9A] hover:text-[#DC2626] disabled:opacity-40 shrink-0"
+                                      title={`Remove ${u.name} from ${selectedRole.name}`}
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
+            ) : (
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1">
+              {byUserGroupedList.length === 0 ? (
+                <div className="text-[12px] text-[#9A9A9A] py-8 text-center">No matching users.</div>
+              ) : (
+                byUserGroupedList.map((grp) => (
+                  <div key={grp.team} className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#9A9A9A] pb-1 border-b border-[var(--apex-base-border)]">
+                      <span>{grp.team}</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--apex-control-bg)] border border-[var(--apex-control-border)] text-[10px]">
+                        {grp.members.length}
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      {grp.members.map((u) => {
+                        const assigned = roleIdsByUserId.get(u.id) || new Set<string>();
+                        return (
+                          <div
+                            key={u.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-control-bg)]"
+                          >
+                            <div className="flex items-center space-x-2.5 w-[220px] shrink-0 min-w-0">
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
+                              <div className="min-w-0 leading-tight">
+                                <div className="text-[12px] font-medium truncate">{u.name}</div>
+                                <div className="text-[10px] text-[#9A9A9A] truncate">{u.position || grp.team}</div>
+                              </div>
+                            </div>
+                            <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-[260px]">
+                              {rolesList.map((r) => {
+                                const active = assigned.has(r.id);
+                                const busy = savingRoleUserKey === `${u.id}:${r.id}`;
+                                return (
+                                  <button
+                                    key={r.id}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleToggleUserRole(u.id, r.id)}
+                                    className={`h-[24px] px-2.5 rounded-[4px] text-[11px] border transition-colors disabled:opacity-40 ${
+                                      active
+                                        ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] border-[var(--apex-theme-action-border)] font-medium'
+                                        : 'bg-transparent text-[#9A9A9A] border-[var(--apex-control-border)] hover:text-[var(--apex-control-fg)] hover:bg-[var(--apex-control-hover-bg)]'
+                                    }`}
+                                    title={active ? `Remove ${r.name}` : `Assign ${r.name}`}
+                                  >
+                                    {r.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            )}
           </div>
         )}
 
