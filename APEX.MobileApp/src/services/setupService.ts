@@ -156,6 +156,7 @@ export const setupService = {
     const { data, error } = await supabase
       .from('APEX_Role')
       .select('*')
+      .order('rank', { ascending: false })
       .order('name', { ascending: true });
 
     if (error || !data) return [];

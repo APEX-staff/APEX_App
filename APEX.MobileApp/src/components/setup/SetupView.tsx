@@ -391,7 +391,9 @@ export const SetupView: React.FC = () => {
           code: editRoleName.trim().toLowerCase().replace(/\s+/g, '_'),
         };
     setRolesList((prev) => {
-      const next = prev.map((r) => (r.id === selectedRole.id ? updated : r));
+      const next = prev
+        .map((r) => (r.id === selectedRole.id ? updated : r))
+        .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0) || a.name.localeCompare(b.name));
       useAppStore.setState({ roles: next });
       return next;
     });
@@ -403,7 +405,9 @@ export const SetupView: React.FC = () => {
     if (!selectedRole) return;
     const updated: RoleGrant = { ...selectedRole, [flag]: !selectedRole[flag] };
     setRolesList((prev) => {
-      const next = prev.map((r) => (r.id === selectedRole.id ? updated : r));
+      const next = prev
+        .map((r) => (r.id === selectedRole.id ? updated : r))
+        .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0) || a.name.localeCompare(b.name));
       useAppStore.setState({ roles: next });
       return next;
     });
@@ -428,7 +432,7 @@ export const SetupView: React.FC = () => {
     };
     await setupService.upsertRole(duplicated);
     setRolesList((prev) => {
-      const next = [...prev, duplicated].sort((a, b) => a.name.localeCompare(b.name));
+      const next = [...prev, duplicated].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0) || a.name.localeCompare(b.name));
       useAppStore.setState({ roles: next });
       return next;
     });
