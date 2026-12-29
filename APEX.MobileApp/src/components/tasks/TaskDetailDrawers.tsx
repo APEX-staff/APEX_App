@@ -1878,23 +1878,30 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm select-none">
-      <div className={`bg-white dark:bg-[#2A2A2A] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-3.5 ${isModeling ? 'w-[340px]' : 'w-[280px]'} max-w-[94vw] text-[#1F1F1F] dark:text-[#F3F3F3] space-y-3`}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-[13px] font-semibold">Performance{isModeling ? ' · Modeling Point' : ''}</h3>
+      <div className={`bg-white dark:bg-[#2A2A2A] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-4 ${isModeling ? 'w-[420px]' : 'w-[400px]'} max-w-[94vw] text-[#1F1F1F] dark:text-[#F3F3F3]`}>
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 size={18} className="text-green-700 dark:text-green-400" />
+            <h3 className="text-[14px] font-semibold">
+              Performance Review{isModeling ? ' · MODELLING Point' : ''}
+            </h3>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-[#9A9A9A] font-medium">
+              Locked
+            </span>
+          </div>
           <button onClick={onClose} className="text-[#9A9A9A] hover:text-[#1F1F1F] dark:hover:text-white">
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
-        {isModeling && task.status === 0 && (
-          <div className="p-2.5 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/60 space-y-2 text-[12px] opacity-90">
-            <div className="flex items-center justify-between text-[10px] text-[#9A9A9A] uppercase font-semibold tracking-wide">
-              <span>Locked Point Summary</span>
-              {isScored && <span className="text-emerald-600">Scored</span>}
-            </div>
+        <p className="text-xs text-[#9A9A9A] mb-3">
+          Task: <span className="font-semibold text-[#1F1F1F] dark:text-[#F3F3F3]">{task.name}</span>
+        </p>
 
+        {isModeling && (
+          <div className="mb-3 p-3 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/60 space-y-2.5 text-[12px] opacity-90">
             {/* Auto Timeline info */}
-            <div className="flex items-center justify-between pb-1.5 border-b border-[var(--apex-base-border)]">
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--apex-base-border)]">
               <div className="leading-tight">
                 <div className="text-[11px] font-semibold">Timeline (Auto)</div>
                 <div className="text-[10px] text-[#9A9A9A]">
@@ -1920,12 +1927,7 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
             {/* OT Checkbox (locked view) */}
             <label className="flex items-center justify-between py-0.5">
               <span className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
-                  checked={otApproved}
-                  disabled
-                  className="w-4 h-4"
-                />
+                <input type="checkbox" checked={otApproved} disabled className="w-4 h-4" />
                 <span className="text-[12px]">OT approved (after 18h)</span>
               </span>
               <span className={`text-[11px] font-semibold ${otPoint > 0 ? 'text-emerald-600' : 'text-[#9A9A9A]'}`}>
@@ -1934,7 +1936,7 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
             </label>
 
             {/* QA Miss (locked view) */}
-            <div className="pt-1 border-t border-[var(--apex-base-border)] space-y-1">
+            <div className="pt-1 border-t border-[var(--apex-base-border)] space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold">QA check missing</span>
                 <span className={`font-semibold ${qaPoint < 0 ? 'text-red-600' : 'text-[#9A9A9A]'}`}>
@@ -1954,8 +1956,10 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
             </div>
 
             {/* Total Point Summary */}
-            <div className="flex items-center justify-between pt-1.5 border-t border-[var(--apex-base-border)]">
-              <span className="text-[11px] font-semibold">Total Point</span>
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--apex-base-border)]">
+              <span className="text-[11px] font-semibold">
+                Total Point {isScored && <span className="text-emerald-600 font-normal">(Scored)</span>}
+              </span>
               <span
                 className={`px-2 py-0.5 rounded font-bold text-[12px] ${
                   totalPoint > 0
@@ -1971,53 +1975,22 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
           </div>
         )}
 
-        <div>
-          <textarea
-            value={comment}
-            disabled={!canEditComment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={isModeling && task.status === 0 ? 3 : 4}
-            className="w-full min-h-[68px] p-2 bg-white dark:bg-[#2A2A2A] border border-[#EDEDED] dark:border-[#1F1F1F] rounded-[4px] text-xs resize-none focus:outline-none disabled:bg-[#E6E6E6] dark:disabled:bg-[#323232] disabled:text-[#9A9A9A] dark:disabled:text-[#8A8A8A]"
-          />
-        </div>
+        <label className="block text-[11px] font-medium mb-1">Review Comment</label>
+        <textarea
+          value={comment}
+          disabled
+          rows={3}
+          className="w-full p-2 bg-[#E6E6E6] dark:bg-[#323232] text-[#9A9A9A] dark:text-[#8A8A8A] border border-[#EDEDED] dark:border-[#1F1F1F] rounded-[4px] text-[12px] focus:outline-none resize-none mb-4"
+        />
 
-        <div className="flex items-center justify-between">
-          <label className="flex items-center space-x-1.5 text-[12px] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={canEditComment}
-              onChange={(e) => setCanEditComment(e.target.checked)}
-              className="w-3.5 h-3.5"
-            />
-            <span>Edit comment</span>
-          </label>
-          <div className="flex space-x-2">
-            <button onClick={onClose} disabled={savingPoint} className="px-3 h-[30px] rounded-[4px] border border-[#EDEDED] dark:border-[#4E4E4E] text-xs hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E]">
-              Cancel
-            </button>
-            <button
-              disabled={savingPoint || !canEditComment}
-              onClick={async () => {
-                setSavingPoint(true);
-                try {
-                  if (canEditComment) {
-                    await taskService.updateTaskReviewComment(task.id, comment, currentUser.id);
-                    useAppStore.setState((s) => ({
-                      tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, reviewComment: comment } : t)),
-                    }));
-                  }
-                  onClose();
-                } catch (err: any) {
-                  pushToast('Error', err?.message || 'Could not save comment.', 'error');
-                } finally {
-                  setSavingPoint(false);
-                }
-              }}
-              className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium disabled:opacity-40 transition-colors"
-            >
-              {savingPoint ? 'Saving...' : 'Save'}
-            </button>
-          </div>
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 h-[30px] rounded-[4px] border border-[#EDEDED] dark:border-[#4E4E4E] text-[12px] hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E]"
+          >
+            Close
+          </button>
         </div>
       </div>
     </div>

@@ -799,7 +799,8 @@ export const QuickReviewView: React.FC = () => {
                             canInteract,
                             canAssign,
                             adminApp,
-                            canPurge
+                            canPurge,
+                            can('can_edit_task_20m')
                           );
                           const pct = Math.max(0, Math.min(100, task.progress ?? 0));
                           const perf = Math.max(0, task.performance ?? 0);
@@ -1158,7 +1159,7 @@ export const QuickReviewView: React.FC = () => {
                   onClick={() => {
                     if (!n.isRead) markNotificationAsRead(n.id);
                     openNotification(n);
-                    window.electronAPI?.focusMainWindow?.('Notify');
+                    window.electronAPI?.focusMainWindow?.();
                   }}
                   className={`rounded-[4px] border p-2 cursor-pointer transition-colors ${
                     n.isRead
