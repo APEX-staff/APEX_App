@@ -6,12 +6,14 @@ import { notifyService } from '@/services/notifyService';
 import { NotificationItem } from '@/types';
 import { ApexSelect } from '@/components/ui/ApexControls';
 
-const classifyKind = (n: NotificationItem): 'Task' | 'TimeSheet' | 'Leave' | 'Message' | 'Other' => {
+const classifyKind = (n: NotificationItem): 'Task' | 'TimeSheet' | 'Leave' | 'Message' | 'Meeting' | 'R&D' | 'Other' => {
   const k = (n.kind || '').toLowerCase();
   const title = (n.title || '').toLowerCase();
   const body = (n.body || '').toLowerCase();
   if (k === 'leave') return 'Leave';
   if (k === 'timesheet' || title.includes('timesheet') || body.includes('timesheet')) return 'TimeSheet';
+  if (k === 'rd' || title.startsWith('[r&d]') || title.startsWith('r&d ')) return 'R&D';
+  if (k === 'meeting' || title.startsWith('[meeting]') || title.startsWith('meeting ')) return 'Meeting';
   if (k === 'message' || Boolean(n.roomId)) return 'Message';
   if (
     Boolean(n.taskId) ||
@@ -36,7 +38,7 @@ export const NotifyView: React.FC = () => {
     pushToast,
   } = useAppStore();
 
-  const [activeFilter, setActiveFilter] = useState<'All' | 'Task' | 'TimeSheet' | 'Leave' | 'Message' | 'Other'>('All');
+  const [activeFilter, setActiveFilter] = useState<'All' | 'Task' | 'TimeSheet' | 'Leave' | 'Message' | 'Meeting' | 'R&D' | 'Other'>('All');
   const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
   const [decidedBorrowIds, setDecidedBorrowIds] = useState<Record<string, 'approved' | 'rejected'>>({});
   const [borrowReviewItem, setBorrowReviewItem] = useState<NotificationItem | null>(null);
@@ -86,6 +88,8 @@ export const NotifyView: React.FC = () => {
       task_start: 'Start',
       task_file: 'File',
       task_chat: 'Task chat',
+      rd: 'R&D',
+      meeting: 'Meeting',
       like: 'Like',
       leave: 'Leave',
       timesheet: 'TimeSheet',
@@ -148,7 +152,7 @@ export const NotifyView: React.FC = () => {
             value={activeFilter}
             onChange={(v) => setActiveFilter(v as typeof activeFilter)}
             className="w-[140px]"
-            options={(['All', 'Task', 'TimeSheet', 'Leave', 'Message', 'Other'] as const).map((f) => ({
+            options={(['All', 'Task', 'TimeSheet', 'Leave', 'Message', 'Meeting', 'R&D', 'Other'] as const).map((f) => ({
               value: f,
               label: f,
             }))}

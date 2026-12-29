@@ -1190,6 +1190,30 @@ openNotification: async (item) => {
   } else if (k === 'meeting' || titleLower.startsWith('[meeting]') || titleLower.startsWith('meeting ')) {
     set({ activeTab: 'Meeting' });
   } else if (item.roomId) {
+    // Fallback for old notifications saved before kind='rd'/'meeting' fix
+    try {
+      const supabase = getSupabase();
+      const { data: rdMatch } = await supabase
+        .from('APEX_RD_Request')
+        .select('id')
+        .eq('chat_room_id', item.roomId)
+        .maybeSingle();
+      if (rdMatch) {
+        set({ activeTab: 'RD', activeRdRoomId: item.roomId });
+        return;
+      }
+      const { data: mtgMatch } = await supabase
+        .from('APEX_Meeting')
+        .select('id')
+        .eq('chat_room_id', item.roomId)
+        .maybeSingle();
+      if (mtgMatch) {
+        set({ activeTab: 'Meeting' });
+        return;
+      }
+    } catch {
+      // fall through to Message
+    }
     set({ activeTab: 'Message', activeMessageRoomId: item.roomId });
   } else if (item.taskId) {
     set({ activeTab: 'Task', activeChatTaskId: item.taskId });
