@@ -951,7 +951,7 @@ export const MessageView: React.FC<{
             <button onClick={() => startCall(true)} className="apex-icon-btn" title="Video Call / Screen Share">
               <Video size={17} />
             </button>
-            {selectedMode === 'room' && activeRoom && (
+            {!embeddedRoomId && selectedMode === 'room' && activeRoom && (
               <button
                 onClick={() => {
                   setEditGroupTitle(activeRoom.title);
@@ -965,13 +965,15 @@ export const MessageView: React.FC<{
                 Group Settings
               </button>
             )}
-            <button
-              onClick={() => setIsInfoOpen(!isInfoOpen)}
-              className="p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
-              title="Toggle Info"
-            >
-              <PanelRight size={16} />
-            </button>
+            {!embeddedRoomId && (
+              <button
+                onClick={() => setIsInfoOpen(!isInfoOpen)}
+                className="p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
+                title="Toggle Info"
+              >
+                <PanelRight size={16} />
+              </button>
+            )}
           </div>
         </div>
 

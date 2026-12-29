@@ -1306,33 +1306,6 @@ export const RdView: React.FC = () => {
         <div className="fixed inset-0 z-40 flex justify-end">
           <div className="flex-1 bg-black/30" onClick={() => setSelectedId(null)} />
           <div className="w-[980px] max-w-[96vw] h-full bg-[var(--apex-control-bg)] border-l border-[var(--apex-popup-border)] flex flex-col shadow-2xl">
-            {/* Drawer Header */}
-            <div className="px-4 py-3 border-b border-[var(--apex-base-border)] flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--apex-base-bg)] text-[#9A9A9A]">
-                  {selectedRequest.code}
-                </span>
-                <h3 className="text-[14px] font-semibold truncate select-text">{selectedRequest.title}</h3>
-                <span className="text-[11px] text-[#9A9A9A] shrink-0">· {selectedRequest.targetApp}</span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {(isRdManager || selectedRequest.createdById === currentUser.id) && (
-                  <button
-                    type="button"
-                    disabled={isDeletingReq}
-                    onClick={() => handleDeleteRequest(selectedRequest)}
-                    className="apex-icon-btn text-red-500"
-                    title="Delete request"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                )}
-                <button type="button" onClick={() => setSelectedId(null)} className="apex-icon-btn" title="Close">
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-
             {/* 2-Column Body */}
             <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
               {/* LEFT COLUMN: Real Embedded Chat (identical to main Chat & Task Chat) */}
@@ -1351,8 +1324,8 @@ export const RdView: React.FC = () => {
 
               {/* RIGHT COLUMN: Order Details, Assignment Lock, Description & Attachments */}
               <div className="w-full md:w-[400px] shrink-0 overflow-y-auto p-4 space-y-4 bg-[var(--apex-control-bg)]">
-                {/* Requester & Created */}
-                <div className="flex items-center justify-between text-[11px] text-[#9A9A9A]">
+                {/* Requester, Created Date + Delete/Close */}
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#9A9A9A]">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <ApexAvatar
                       src={userMap.get(selectedRequest.createdById)?.avatar}
@@ -1365,7 +1338,23 @@ export const RdView: React.FC = () => {
                       {userMap.get(selectedRequest.createdById)?.name || '-'}
                     </span>
                   </div>
-                  <span>{formatDateShort(selectedRequest.createdAt)}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="mr-1">{formatDateShort(selectedRequest.createdAt)}</span>
+                    {(isRdManager || selectedRequest.createdById === currentUser.id) && (
+                      <button
+                        type="button"
+                        disabled={isDeletingReq}
+                        onClick={() => handleDeleteRequest(selectedRequest)}
+                        className="apex-icon-btn text-red-500"
+                        title="Delete request"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setSelectedId(null)} className="apex-icon-btn" title="Close">
+                      <X size={16} />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Stage / Priority / Type */}
