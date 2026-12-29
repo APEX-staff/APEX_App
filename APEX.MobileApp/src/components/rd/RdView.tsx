@@ -108,7 +108,6 @@ export const RdView: React.FC = () => {
   const [newCategory, setNewCategory] = useState<RdCategory>('new');
   const [newPriority, setNewPriority] = useState<RdPriority>('medium');
   const [newTargetApp, setNewTargetApp] = useState<string>('APEX App');
-  const [newAssigneeId, setNewAssigneeId] = useState<string>('');
   const [newDueDate, setNewDueDate] = useState<string>('');
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
@@ -270,14 +269,66 @@ export const RdView: React.FC = () => {
     setNewCategory('new');
     setNewPriority('medium');
     setNewTargetApp('APEX App');
-    setNewAssigneeId('');
     setNewDueDate('');
     setNewFiles([]);
   };
 
+  const extractClipboardFiles = (e: React.ClipboardEvent): File[] => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const result: File[] = [];
+    for (const item of items) {
+      if (item.kind === 'file') {
+        const raw = item.getAsFile();
+        if (raw) {
+          const ext = raw.type.split('/')[1] || 'png';
+          const isGeneric = !raw.name || raw.name === 'image.png';
+          const file = isGeneric
+            ? new File([raw], `screenshot_${Date.now()}_${result.length + 1}.${ext}`, { type: raw.type || 'image/png' })
+            : raw;
+          result.push(file);
+        }
+      }
+    }
+    return result;
+  };
+
+  const renderUserCardOption = (opt: { value: string; label: string }) => {
+    const u = userMap.get(opt.value);
+    if (!u) return <span className="text-[12px] text-[#9A9A9A]">{opt.label}</span>;
+    const rdRole = memberRoleMap.get(u.id);
+    return (
+      <div className="flex items-center space-x-2 min-w-0">
+        <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
+        <div className="min-w-0 leading-tight">
+          <div className="text-[12px] font-medium truncate">
+            {u.name}
+            {rdRole ? <span className="ml-1 text-[10px] text-[#9A9A9A]">(R&D · {rdRole})</span> : null}
+          </div>
+          <div className="text-[10px] text-[#9A9A9A] truncate">{u.team || u.position || '-'}</div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderUserCardValue = (opt?: { value: string; label: string }) => {
+    const u = opt?.value ? userMap.get(opt.value) : undefined;
+    if (!u) return undefined;
+    return (
+      <div className="flex items-center space-x-1.5 min-w-0">
+        <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={20} />
+        <span className="truncate">{u.name}</span>
+      </div>
+    );
+  };
+
   const handleCreateRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || isSubmittingNew) return;
+    if (!newTitle.trim() || !newDesc.trim() || newFiles.length === 0 || isSubmittingNew) {
+      if (newFiles.length === 0) {
+        pushToast('Validation', 'Please attach or paste at least one image, PDF, or video.', 'error');
+      }
+      return;
+    }
     setIsSubmittingNew(true);
     try {
       const created = await rdService.createRequest({
@@ -287,7 +338,7 @@ export const RdView: React.FC = () => {
         priority: newPriority,
         targetApp: newTargetApp,
         createdById: currentUser.id,
-        assignedToId: newAssigneeId || undefined,
+        assignedToId: undefined,
         dueDate: newDueDate ? new Date(`${newDueDate}T17:30:00`).toISOString() : undefined,
         existingCount: requests.length,
       });
@@ -297,9 +348,8 @@ export const RdView: React.FC = () => {
       }
 
       const managerIds = members.filter((m) => m.role === 'manager').map((m) => m.userId);
-      const recipients = [...managerIds, ...(newAssigneeId ? [newAssigneeId] : [])];
       await notifyRdUsers(
-        recipients,
+        managerIds,
         `New R&D Request (${created.code})`,
         `${currentUser.name} submitted [${newCategory.toUpperCase()}] ${created.title}`
       );
@@ -737,6 +787,13 @@ export const RdView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <form
             onSubmit={handleCreateRequest}
+            onPaste={(e) => {
+              const pasted = extractClipboardFiles(e);
+              if (pasted.length > 0) {
+                setNewFiles((prev) => [...prev, ...pasted]);
+                pushToast('Pasted', `Added ${pasted.length} file(s) from clipboard.`, 'info');
+              }
+            }}
             className="bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-popup-border)] rounded-[6px] p-5 w-[560px] max-w-[95vw] max-h-[92vh] overflow-y-auto space-y-3 relative"
           >
             <button
@@ -781,32 +838,14 @@ export const RdView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-medium text-[#9A9A9A] mb-1">Assign To (Optional)</label>
-                <ApexSelect
-                  value={newAssigneeId}
-                  onChange={setNewAssigneeId}
-                  searchable
-                  hint="Unassigned"
-                  options={[
-                    { value: '', label: 'Unassigned' },
-                    ...handlerCandidates.map((u) => ({
-                      value: u.id,
-                      label: memberRoleMap.has(u.id) ? `${u.name} (R&D)` : u.name,
-                    })),
-                  ]}
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-[#9A9A9A] mb-1">Target Date (Optional)</label>
-                <input
-                  type="date"
-                  value={newDueDate}
-                  onChange={(e) => setNewDueDate(e.target.value)}
-                  className="w-full h-[30px] px-2.5 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px]"
-                />
-              </div>
+            <div>
+              <label className="block text-[11px] font-medium text-[#9A9A9A] mb-1">Target Date (Optional)</label>
+              <input
+                type="date"
+                value={newDueDate}
+                onChange={(e) => setNewDueDate(e.target.value)}
+                className="w-full h-[30px] px-2.5 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px]"
+              />
             </div>
 
             <div>
@@ -820,10 +859,10 @@ export const RdView: React.FC = () => {
               />
             </div>
 
-            {/* Drag & Drop Attachments (Images, PDF, Video, Docs) */}
+            {/* Drag & Drop + Paste (Ctrl+V) Attachments (Required) */}
             <div>
               <label className="block text-[11px] font-medium text-[#9A9A9A] mb-1">
-                Attachments (Images, PDF, Video...)
+                Attachments * (Images, PDF, Video — drag/drop or Ctrl+V paste screenshot)
               </label>
               <input
                 ref={newFileInputRef}
@@ -854,7 +893,7 @@ export const RdView: React.FC = () => {
                 }`}
               >
                 <Upload size={18} className="mx-auto mb-1 text-[#9A9A9A]" />
-                <div className="text-[11px] text-[#9A9A9A]">Click or drag & drop images, PDF, or videos here</div>
+                <div className="text-[11px] text-[#9A9A9A]">Click, drag & drop, or press Ctrl+V to paste screenshot</div>
               </div>
 
               {newFiles.length > 0 && (
@@ -891,7 +930,7 @@ export const RdView: React.FC = () => {
               <ApexActionButton
                 type="submit"
                 loading={isSubmittingNew}
-                disabled={!newTitle.trim() || !newDesc.trim()}
+                disabled={!newTitle.trim() || !newDesc.trim() || newFiles.length === 0}
                 className="px-5 h-[30px] text-[12px]"
               >
                 Submit
@@ -905,7 +944,26 @@ export const RdView: React.FC = () => {
       {selectedRequest && (
         <div className="fixed inset-0 z-40 flex justify-end">
           <div className="flex-1 bg-black/30" onClick={() => setSelectedId(null)} />
-          <div className="w-[460px] max-w-[96vw] h-full bg-[var(--apex-control-bg)] border-l border-[var(--apex-popup-border)] flex flex-col shadow-2xl">
+          <div
+            onPaste={async (e) => {
+              if (!canEditSelected(selectedRequest) || isUploadingMore) return;
+              const pasted = extractClipboardFiles(e);
+              if (pasted.length === 0) return;
+              setIsUploadingMore(true);
+              try {
+                for (const f of pasted) {
+                  await rdService.uploadFile(selectedRequest.id, f, currentUser.id);
+                }
+                await loadAll(false);
+                pushToast('Uploaded', `Pasted ${pasted.length} file(s).`, 'success');
+              } catch (err: any) {
+                pushToast('Error', err?.message || 'Paste upload failed.', 'error');
+              } finally {
+                setIsUploadingMore(false);
+              }
+            }}
+            className="w-[460px] max-w-[96vw] h-full bg-[var(--apex-control-bg)] border-l border-[var(--apex-popup-border)] flex flex-col shadow-2xl"
+          >
             <div className="px-4 py-3 border-b border-[var(--apex-base-border)] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--apex-base-bg)] text-[#9A9A9A]">
@@ -975,15 +1033,18 @@ export const RdView: React.FC = () => {
                   <ApexSelect
                     value={selectedRequest.assignedToId || ''}
                     searchable
+                    itemVariant="card"
                     disabled={!isRdManager && !isRdHandler}
                     onChange={(v) => handleUpdateField(selectedRequest, { assignedToId: v || null }, 'Assignee updated.')}
                     options={[
                       { value: '', label: 'Unassigned' },
                       ...handlerCandidates.map((u) => ({
                         value: u.id,
-                        label: memberRoleMap.has(u.id) ? `${u.name} (R&D)` : u.name,
+                        label: u.name,
                       })),
                     ]}
+                    renderValue={renderUserCardValue}
+                    renderOption={renderUserCardOption}
                   />
                 </div>
                 <div className="col-span-2 flex items-center justify-between text-[11px] pt-1">
@@ -1216,11 +1277,14 @@ export const RdView: React.FC = () => {
                 value={addMemberUserId}
                 onChange={setAddMemberUserId}
                 searchable
+                itemVariant="card"
                 hint="Select user..."
                 className="flex-1"
                 options={users
                   .filter((u) => (u.layout || '').toLowerCase() !== 'delete' && !memberRoleMap.has(u.id))
                   .map((u) => ({ value: u.id, label: u.name }))}
+                renderValue={renderUserCardValue}
+                renderOption={renderUserCardOption}
               />
               <ApexSelect
                 value={addMemberRole}
