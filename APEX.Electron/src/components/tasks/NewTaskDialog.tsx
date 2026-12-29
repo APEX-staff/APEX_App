@@ -302,41 +302,48 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
     setBorrowLines({});
   }, [isOpen]);
 
-  // Helper matching F_Permission.NormalizeRole
-  const normalizeUserRole = (u: (typeof users)[number]): string => {
+  // Dynamic role helpers driven by APEX_Role checkboxes & rank (no hard-coded role names!)
+  const getUserMaxRank = (u: (typeof users)[number]): number => {
     const assignedRoleIds = userRoles.filter((ur) => ur.user_id === u.id).map((ur) => ur.role_id);
-    const matched = roles
-      .filter((r) => assignedRoleIds.includes(r.id))
-      .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0));
-    const raw = (matched[0]?.code || matched[0]?.name || u.role || 'User').toLowerCase().replace(/\s+/g, '');
-    if (raw === 'admin_app' || raw === 'adminapp') return 'adminapp';
-    if (raw === 'admin') return 'admin';
-    if (raw === 'leader' || raw === 'teamleader') return 'leader';
-    if (raw === 'assistant') return 'assistant';
-    return 'user';
+    const matched = roles.filter((r) => assignedRoleIds.includes(r.id));
+    if (matched.length === 0) return 0;
+    return Math.max(...matched.map((r) => r.rank ?? 0));
   };
 
-  // Exact port of TaskViewModel.BorrowApprover
+  const userHasFlag = (u: (typeof users)[number], flag: 'can_be_borrowed' | 'can_approve_borrow' | 'notify_task_edit'): boolean => {
+    const assignedRoleIds = userRoles.filter((ur) => ur.user_id === u.id).map((ur) => ur.role_id);
+    const matched = roles.filter((r) => assignedRoleIds.includes(r.id));
+    if (matched.length === 0) {
+      return flag === 'can_be_borrowed';
+    }
+    return matched.some((r) => Boolean(r[flag]));
+  };
+
+  // Pick direct superior in same team with can_approve_borrow & higher rank; else highest-rank approver overall
   const resolveBorrowApprover = (borrowed: (typeof users)[number]) => {
-    const teamUsers = users.filter(
-      (u) =>
-        (u.layout || '').toLowerCase() !== 'delete' &&
-        borrowed.team &&
-        u.team?.toLowerCase() === borrowed.team.toLowerCase()
+    const active = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete');
+    const borrowedRank = getUserMaxRank(borrowed);
+    const sameTeam = active.filter(
+      (u) => borrowed.team && u.team?.toLowerCase() === borrowed.team.toLowerCase()
     );
-    const pool = teamUsers.length > 0 ? teamUsers : [borrowed];
-    const leaders = pool.filter((u) => normalizeUserRole(u) === 'leader');
-    const admins = pool.filter((u) => normalizeUserRole(u) === 'admin');
-    const borrowedIsLeader = normalizeUserRole(borrowed) === 'leader';
 
-    if (borrowedIsLeader && pool.length === 1) return borrowed;
-    if (borrowedIsLeader) return admins[0] || null;
-    if (leaders.length === 1 && admins.length === 0) return leaders[0];
-    if (leaders.length >= 2) return admins[0] || null;
-    return admins[0] || leaders[0] || null;
+    const teamSuperiors = sameTeam
+      .filter((u) => u.id !== borrowed.id && userHasFlag(u, 'can_approve_borrow') && getUserMaxRank(u) > borrowedRank)
+      .sort((a, b) => getUserMaxRank(a) - getUserMaxRank(b));
+    if (teamSuperiors.length > 0) return teamSuperiors[0];
+
+    const anyHigherApprovers = active
+      .filter((u) => u.id !== borrowed.id && userHasFlag(u, 'can_approve_borrow') && getUserMaxRank(u) > borrowedRank)
+      .sort((a, b) => getUserMaxRank(b) - getUserMaxRank(a));
+    if (anyHigherApprovers.length > 0) return anyHigherApprovers[0];
+
+    const fallbackApprovers = active
+      .filter((u) => u.id !== borrowed.id && userHasFlag(u, 'can_approve_borrow'))
+      .sort((a, b) => getUserMaxRank(b) - getUserMaxRank(a));
+    return fallbackApprovers[0] || null;
   };
 
-  // Exact port of TaskViewModel.FillBorrowPicks + CanBorrowUser
+  // Dynamic Borrow candidate list driven by can_be_borrowed checkbox in APEX_Role
   const borrowGroups = useMemo(() => {
     if (!borrowPerson || !projectMemberIds || projectMemberIds.length === 0) return [];
     const memberSet = new Set(projectMemberIds);
@@ -344,8 +351,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       .filter((u) => {
         if ((u.layout || '').toLowerCase() === 'delete' || u.id === currentUser.id) return false;
         if (!memberSet.has(u.id)) return false;
-        const role = normalizeUserRole(u);
-        if (role === 'admin' || role === 'adminapp' || role === 'assistant') return false;
+        if (!userHasFlag(u, 'can_be_borrowed')) return false;
         if (currentUser.team && u.team && u.team.toLowerCase() === currentUser.team.toLowerCase()) return false;
         return true;
       })
@@ -727,22 +733,11 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
           update_by_id: currentUser.id,
           borrow_info: borrowLines[selectedUser.id] || undefined,
         });
-        // Notify all Admin App users on every task edit
-        const adminRoleIds = new Set(
-          roles
-            .filter(
-              (r) =>
-                (r.code || '').toLowerCase().replace(/\s+/g, '') === 'adminapp' ||
-                r.name.toLowerCase().replace(/\s+/g, '') === 'adminapp'
-            )
-            .map((r) => r.id)
-        );
+        // Notify all users whose role has notify_task_edit = true (Setup -> Role)
+        const notifyRoleIds = new Set(roles.filter((r) => Boolean(r.notify_task_edit)).map((r) => r.id));
         const adminIds = new Set(
-          userRoles.filter((ur) => adminRoleIds.has(ur.role_id)).map((ur) => ur.user_id)
+          userRoles.filter((ur) => notifyRoleIds.has(ur.role_id)).map((ur) => ur.user_id)
         );
-        users
-          .filter((u) => u.email?.toLowerCase() === 'khanh.nguyen@rincovitch.com.au')
-          .forEach((u) => adminIds.add(u.id));
         // Build concise change summary (no new DB column needed)
         const fmtDt = (iso?: string | null) => {
           if (!iso) return '-';

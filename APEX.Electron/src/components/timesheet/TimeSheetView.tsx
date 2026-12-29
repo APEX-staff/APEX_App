@@ -61,8 +61,8 @@ export const TimeSheetView: React.FC = () => {
   const [isExporting, setIsExporting] = useState(false);
 
   const canExportExcel = useMemo(
-    () => canExportTimeSheetExcel(currentUser.name, isAdminApp()),
-    [currentUser.name, isAdminApp]
+    () => can('timesheet_export') || canExportTimeSheetExcel(currentUser.name, isAdminApp()),
+    [can, currentUser.name, isAdminApp]
   );
 
   const canEditAllTsTypes = useMemo(
@@ -79,16 +79,7 @@ export const TimeSheetView: React.FC = () => {
     [projects]
   );
 
-  const canViewAllUsers = useMemo(() => {
-    if (can('can_setup') || isAdminApp()) return true;
-    if (selectedRoleOverride) {
-      const ov = roles.find((r) => r.id === selectedRoleOverride);
-      return !!ov && /^admin(_app)?$/i.test(ov.name);
-    }
-    const assignedRoleIds = userRoles.filter((ur) => ur.user_id === currentUser.id).map((ur) => ur.role_id);
-    const hasAdminRole = roles.some((r) => assignedRoleIds.includes(r.id) && /^admin(_app)?$/i.test(r.name));
-    return hasAdminRole || /^admin(_app)?$/i.test(currentUser.role || '');
-  }, [can, isAdminApp, selectedRoleOverride, roles, userRoles, currentUser.id, currentUser.role]);
+  const canViewAllUsers = can('timesheet_view_all') || can('can_setup') || isAdminApp();
 
   const typesList = useMemo(
     () =>

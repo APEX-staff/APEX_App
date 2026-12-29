@@ -8,6 +8,8 @@ export interface RoleGrant {
   see_tasks: boolean;
   interact: boolean;
   can_assign: boolean;
+  can_be_borrowed?: boolean;
+  can_approve_borrow?: boolean;
   can_write: boolean;
   can_delete: boolean;
   can_setup: boolean;
@@ -18,11 +20,16 @@ export interface RoleGrant {
   can_cc: boolean;
   show_approved: boolean;
   show_quota: boolean;
+  leave_view_all?: boolean;
   project_add: boolean;
   project_edit: boolean;
   project_delete: boolean;
+  project_archive?: boolean;
   project_map?: boolean;
   timesheet_edit_type?: boolean;
+  timesheet_view_all?: boolean;
+  timesheet_export?: boolean;
+  notify_task_edit?: boolean;
   user_add: boolean;
   user_edit: boolean;
   user_delete: boolean;
@@ -77,15 +84,29 @@ export function hasPermission(
   // Fallback only when APEX_Role isn't populated
   const roleNorm = normRole(userRoleString);
   if (roleNorm === 'adminapp') {
-    return flag !== 'see_tasks';
+    return flag !== 'see_tasks' && flag !== 'can_be_borrowed';
   }
   if (roleNorm === 'admin') {
-    return flag !== 'can_manage_admins' && flag !== 'can_purge' && flag !== 'see_tasks';
+    return (
+      flag !== 'can_manage_admins' &&
+      flag !== 'can_purge' &&
+      flag !== 'see_tasks' &&
+      flag !== 'can_be_borrowed' &&
+      flag !== 'leave_view_all' &&
+      flag !== 'timesheet_export' &&
+      flag !== 'notify_task_edit'
+    );
   }
   if (roleNorm === 'lead' || roleNorm === 'leader') {
-    return flag === 'can_assign' || flag === 'can_cc' || flag === 'interact';
+    return (
+      flag === 'can_assign' ||
+      flag === 'can_cc' ||
+      flag === 'interact' ||
+      flag === 'can_be_borrowed' ||
+      flag === 'can_approve_borrow'
+    );
   }
-  return flag === 'interact';
+  return flag === 'interact' || flag === 'can_be_borrowed';
 }
 
 export function isEngineerTeam(team?: string | null): boolean {

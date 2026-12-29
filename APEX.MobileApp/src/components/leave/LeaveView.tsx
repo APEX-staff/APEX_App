@@ -127,7 +127,7 @@ export const LeaveView: React.FC = () => {
   const canInteract = can('interact');
   const canShowApproved = can('show_approved');
   const canShowQuota = can('show_quota');
-  const adminApp = isAdminApp();
+  const adminApp = can('leave_view_all') || isAdminApp();
 
   const [leaveTab, setLeaveTab] = useState<'my' | 'review' | 'all'>('my');
   const isToReview = leaveTab === 'review';

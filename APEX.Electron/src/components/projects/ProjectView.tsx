@@ -50,16 +50,7 @@ export const ProjectView: React.FC = () => {
   const canSeeDeleted = can('see_deleted');
   const canPurge = can('can_purge');
   const canSeeProjectMap = can('project_map') || isAdminApp();
-  const canArchiveRestore = useMemo(() => {
-    if (isAdminApp() || can('can_setup')) return true;
-    if (selectedRoleOverride) {
-      const ov = roles.find((r) => r.id === selectedRoleOverride);
-      return !!ov && /^admin(_app)?$/i.test(ov.name);
-    }
-    const assignedRoleIds = userRoles.filter((ur) => ur.user_id === currentUser.id).map((ur) => ur.role_id);
-    const hasAdminRole = roles.some((r) => assignedRoleIds.includes(r.id) && /^admin(_app)?$/i.test(r.name));
-    return hasAdminRole || /^admin(_app)?$/i.test(currentUser.role || '');
-  }, [isAdminApp, can, selectedRoleOverride, roles, userRoles, currentUser.id, currentUser.role]);
+  const canArchiveRestore = can('project_archive') || can('can_setup') || isAdminApp();
 
   const [showArchived, setShowArchived] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');

@@ -12,6 +12,8 @@ const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'see_tasks', label: 'See tasks' },
   { key: 'interact', label: 'Interact' },
   { key: 'can_assign', label: 'Can assign' },
+  { key: 'can_be_borrowed', label: 'Can be borrowed' },
+  { key: 'can_approve_borrow', label: 'Approve borrow' },
   { key: 'can_write', label: 'Can write' },
   { key: 'can_delete', label: 'Can delete' },
   { key: 'can_setup', label: 'Can setup' },
@@ -22,11 +24,16 @@ const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'can_cc', label: 'Can CC' },
   { key: 'show_approved', label: 'Show approved' },
   { key: 'show_quota', label: 'Show quota' },
+  { key: 'leave_view_all', label: 'View all leaves' },
   { key: 'project_add', label: 'Project add' },
   { key: 'project_edit', label: 'Project edit' },
   { key: 'project_delete', label: 'Project delete' },
+  { key: 'project_archive', label: 'Project archive/restore' },
   { key: 'project_map', label: 'Project map' },
   { key: 'timesheet_edit_type', label: 'Edit TimeSheet type' },
+  { key: 'timesheet_view_all', label: 'View all timesheets' },
+  { key: 'timesheet_export', label: 'Export Excel' },
+  { key: 'notify_task_edit', label: 'Receive task edit notify' },
   { key: 'user_add', label: 'User add' },
   { key: 'user_edit', label: 'User edit' },
   { key: 'user_delete', label: 'User delete' },
@@ -412,8 +419,9 @@ export const SetupView: React.FC = () => {
       name: newRoleName.trim(),
       code: newRoleName.trim().toLowerCase().replace(/\s+/g, '_'),
       sort_order: nextOrder,
-      rank: 1,
+      rank: 10,
       interact: true,
+      can_be_borrowed: true,
     });
     setNewRoleName('');
     const freshRoles = await setupService.fetchRoles().catch(() => null);
@@ -661,13 +669,34 @@ export const SetupView: React.FC = () => {
               {/* Right Role Editor */}
               {selectedRole && (
                 <div className="flex-1 flex flex-col min-w-0 min-h-0">
-                  <ApexTextBox
-                    value={editRoleName}
-                    onChange={setEditRoleName}
-                    hint="Role Name"
-                    disabled={['user', 'admin_app'].includes((selectedRole.code || selectedRole.name).toLowerCase())}
-                    className="w-full mb-3"
-                  />
+                  <div className="flex items-end gap-2.5 mb-3">
+                    <div className="flex-1 min-w-0">
+                      <label className="block text-[10px] text-[#9A9A9A] mb-1">Role Name</label>
+                      <ApexTextBox
+                        value={editRoleName}
+                        onChange={setEditRoleName}
+                        hint="Role Name"
+                        disabled={['user', 'admin_app'].includes((selectedRole.code || selectedRole.name).toLowerCase())}
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="w-[88px] shrink-0">
+                      <label className="block text-[10px] text-[#9A9A9A] mb-1" title="Higher rank takes priority for Borrow approver & primary role label">
+                        Rank
+                      </label>
+                      <input
+                        type="number"
+                        value={selectedRole.rank ?? 10}
+                        onChange={(e) => {
+                          const nextRank = parseInt(e.target.value, 10) || 0;
+                          setRolesList((prev) =>
+                            prev.map((r) => (r.id === selectedRole.id ? { ...r, rank: nextRank } : r))
+                          );
+                        }}
+                        className="w-full h-[30px] px-2 text-center rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px]"
+                      />
+                    </div>
+                  </div>
 
                   <div className="flex items-center space-x-2 mb-3">
                     <button type="button" onClick={handleSaveRole} className={btnMainCls}>
@@ -709,11 +738,15 @@ export const SetupView: React.FC = () => {
                         },
                         {
                           group: 'Task',
-                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete'] as PermissionFlag[],
+                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete', 'notify_task_edit'] as PermissionFlag[],
+                        },
+                        {
+                          group: 'Borrow',
+                          keys: ['can_be_borrowed', 'can_approve_borrow'] as PermissionFlag[],
                         },
                         {
                           group: 'Project',
-                          keys: ['project_add', 'project_edit', 'project_delete', 'project_map'] as PermissionFlag[],
+                          keys: ['project_add', 'project_edit', 'project_delete', 'project_archive', 'project_map'] as PermissionFlag[],
                         },
                         {
                           group: 'User',
@@ -721,7 +754,11 @@ export const SetupView: React.FC = () => {
                         },
                         {
                           group: 'Leave',
-                          keys: ['can_approve', 'can_cc', 'show_approved', 'show_quota'] as PermissionFlag[],
+                          keys: ['can_approve', 'can_cc', 'show_approved', 'show_quota', 'leave_view_all'] as PermissionFlag[],
+                        },
+                        {
+                          group: 'TimeSheet',
+                          keys: ['timesheet_view_all', 'timesheet_export', 'timesheet_edit_type'] as PermissionFlag[],
                         },
                       ].map((grp) => (
                         <div key={grp.group} className="w-[220px] mr-6 mb-4">
