@@ -410,6 +410,33 @@ export const SetupView: React.FC = () => {
     await setupService.upsertRole(updated);
   };
 
+  const handleDuplicateRole = async (source: RoleGrant) => {
+    const existingNames = new Set(rolesList.map((r) => r.name.toLowerCase()));
+    let copyName = `${source.name} Copy`;
+    let idx = 2;
+    while (existingNames.has(copyName.toLowerCase())) {
+      copyName = `${source.name} Copy ${idx++}`;
+    }
+    const newId = crypto.randomUUID();
+    const nextOrder = rolesList.reduce((max, r) => Math.max(max, r.sort_order ?? 0), 0) + 1;
+    const duplicated: RoleGrant = {
+      ...source,
+      id: newId,
+      name: copyName,
+      code: copyName.toLowerCase().replace(/\s+/g, '_'),
+      sort_order: nextOrder,
+    };
+    await setupService.upsertRole(duplicated);
+    setRolesList((prev) => {
+      const next = [...prev, duplicated].sort((a, b) => a.name.localeCompare(b.name));
+      useAppStore.setState({ roles: next });
+      return next;
+    });
+    setSelectedRoleId(newId);
+    setEditRoleName(copyName);
+    pushToast('Duplicated', `Created role "${copyName}" from "${source.name}".`, 'success');
+  };
+
   const handleCreateRole = async () => {
     if (!newRoleName.trim()) return;
     const newId = crypto.randomUUID();
@@ -701,6 +728,13 @@ export const SetupView: React.FC = () => {
                   <div className="flex items-center space-x-2 mb-3">
                     <button type="button" onClick={handleSaveRole} className={btnMainCls}>
                       Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateRole(selectedRole)}
+                      className="px-4 h-[30px] rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)] text-[12px] font-medium transition-colors"
+                    >
+                      Duplicate
                     </button>
                     {!['user', 'admin_app'].includes((selectedRole.code || selectedRole.name).toLowerCase()) && (
                       <button type="button" onClick={() => handleDeleteRole(selectedRole)} className={btnRedCls}>
