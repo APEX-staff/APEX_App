@@ -138,6 +138,14 @@ export const MessageView: React.FC<{
   const groupAvatarRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const containerRef = useRef<HTMLDivElement>(null);
+  const activeRoomViewersRef = useRef<Set<string>>(new Set());
+
+  const isChatVisible = () => {
+    if (typeof document !== 'undefined' && document.hidden) return false;
+    const el = containerRef.current;
+    return Boolean(el && el.offsetParent !== null);
+  };
 
   useEffect(() => {
     if (embeddedRoomId) {
@@ -276,6 +284,63 @@ export const MessageView: React.FC<{
     };
   }, [selectedMode, activeUserId, selectedMode === 'room' ? activeRoomId : null, currentUser?.id, users]);
 
+  // Realtime Presence: track who is ACTIVELY viewing this chat room so we don't spam notify when focused
+  useEffect(() => {
+    if (!activeRoomId || !currentUser?.id) {
+      activeRoomViewersRef.current = new Set();
+      return;
+    }
+    const supabase = getSupabase();
+    const presenceCh = supabase.channel(`presence-room-${activeRoomId}`, {
+      config: { presence: { key: currentUser.id } },
+    });
+
+    let isTracked = false;
+    const syncPresenceState = () => {
+      const state = presenceCh.presenceState();
+      const viewers = new Set<string>();
+      Object.keys(state).forEach((k) => {
+        if (state[k] && state[k].length > 0) viewers.add(k);
+      });
+      activeRoomViewersRef.current = viewers;
+    };
+
+    const updateMyPresence = () => {
+      const visible = isChatVisible();
+      if (visible && !isTracked) {
+        isTracked = true;
+        presenceCh.track({ user_id: currentUser.id, at: Date.now() }).catch(() => {});
+      } else if (!visible && isTracked) {
+        isTracked = false;
+        presenceCh.untrack().catch(() => {});
+      }
+    };
+
+    presenceCh
+      .on('presence', { event: 'sync' }, syncPresenceState)
+      .on('presence', { event: 'join' }, syncPresenceState)
+      .on('presence', { event: 'leave' }, syncPresenceState)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          updateMyPresence();
+        }
+      });
+
+    const visTimer = window.setInterval(updateMyPresence, 2000);
+    document.addEventListener('visibilitychange', updateMyPresence);
+    window.addEventListener('focus', updateMyPresence);
+    window.addEventListener('blur', updateMyPresence);
+
+    return () => {
+      window.clearInterval(visTimer);
+      document.removeEventListener('visibilitychange', updateMyPresence);
+      window.removeEventListener('focus', updateMyPresence);
+      window.removeEventListener('blur', updateMyPresence);
+      activeRoomViewersRef.current = new Set();
+      supabase.removeChannel(presenceCh);
+    };
+  }, [activeRoomId, currentUser?.id]);
+
   useEffect(() => {
     if (!activeRoomId) return;
     const supabase = getSupabase();
@@ -286,7 +351,8 @@ export const MessageView: React.FC<{
         { event: '*', schema: 'public', table: 'APEX_Message_Line', filter: `room_id=eq.${activeRoomId}` },
         async () => {
           await refreshActiveRoomData(activeRoomId);
-          if (currentUser?.id) {
+          // Only mark read when this exact chat room is actually visible to the user
+          if (currentUser?.id && isChatVisible()) {
             messageService.markRoomRead(activeRoomId, currentUser.id).catch(() => {});
             notifyService.markContextRead(currentUser.id, { roomId: activeRoomId }).catch(() => {});
           }
@@ -341,6 +407,42 @@ export const MessageView: React.FC<{
     }
     await messageService.togglePinRoom(roomId, currentUser.id, !currentlyPinned);
     reloadRooms();
+  };
+
+  const notifyAbsentRoomMembers = async (roomId: string, previewText: string) => {
+    try {
+      let memberIds = rooms.find((r) => r.id === roomId)?.memberIds || [];
+      if (memberIds.length === 0) {
+        const { data } = await getSupabase()
+          .from('APEX_Message_Member')
+          .select('user_id')
+          .eq('room_id', roomId);
+        memberIds = (data || []).map((r: any) => r.user_id).filter(Boolean);
+      }
+      const viewers = activeRoomViewersRef.current;
+      const recipients = Array.from(
+        new Set(memberIds.filter((uid) => uid && uid !== currentUser.id && !viewers.has(uid)))
+      );
+      if (recipients.length === 0) return;
+
+      const roomTitle = rooms.find((r) => r.id === roomId)?.title || headerTitle || 'Message';
+      const title = selectedMode === 'room' ? `${roomTitle}` : `Message from ${currentUser.name}`;
+      const body = `${currentUser.name}: ${previewText.slice(0, 120)}`;
+      for (const uid of recipients) {
+        await notifyService
+          .insertNotify({
+            send_to_id: uid,
+            create_by_id: currentUser.id,
+            kind: 'message',
+            title,
+            body,
+            room_id: roomId,
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // non-fatal
+    }
   };
 
   const handleSend = async (e?: React.FormEvent) => {
@@ -399,11 +501,15 @@ export const MessageView: React.FC<{
       }
     }
 
+    const lastPreview = text || (draftFiles.length > 0 ? `Sent ${draftFiles.length} file(s)` : '');
     setInputText('');
     setDraftFiles([]);
     setReplyTo(null);
     await refreshActiveRoomData(roomId);
     reloadRooms().catch(() => {});
+    if (lastPreview) {
+      notifyAbsentRoomMembers(roomId, lastPreview).catch(() => {});
+    }
   };
 
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -464,6 +570,7 @@ export const MessageView: React.FC<{
           file_kind: 'audio',
         });
         await refreshActiveRoomData(roomId);
+        notifyAbsentRoomMembers(roomId, 'Voice message').catch(() => {});
       };
       mr.start();
       mediaRecorderRef.current = mr;
@@ -694,6 +801,7 @@ export const MessageView: React.FC<{
 
   return (
     <div
+      ref={containerRef}
       className={`flex-1 flex ${
         compactMode ? 'flex-col relative' : 'flex-row'
       } h-full min-h-0 overflow-hidden bg-white dark:bg-[#2A2A2A] select-none text-[#1F1F1F] dark:text-[#F3F3F3]`}
