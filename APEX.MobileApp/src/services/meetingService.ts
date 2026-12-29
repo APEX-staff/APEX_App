@@ -1,5 +1,7 @@
 import { getSupabase } from './supabase';
 import { getIsoWeekInfo } from '@/utils/dateUtils';
+import { storageService, BUCKETS } from './storageService';
+import { messageService } from './messageService';
 
 export type MeetingStatus = 'scheduled' | 'completed' | 'cancelled';
 
@@ -10,6 +12,17 @@ export interface MeetingRoom {
   location?: string;
   isOnline: boolean;
   sortOrder: number;
+}
+
+export interface MeetingFile {
+  id: string;
+  meetingId: string;
+  fileName: string;
+  fileUrl: string;
+  fileType: string;
+  fileSize: number;
+  uploadedById?: string;
+  createdAt: string;
 }
 
 export interface MeetingItem {
@@ -28,6 +41,8 @@ export interface MeetingItem {
   timesheetTypeId: string;
   status: MeetingStatus;
   timesheetSynced: boolean;
+  chatRoomId?: string;
+  autoCalled: boolean;
   layout?: string;
   createdAt: string;
   updatedAt: string;
@@ -45,7 +60,6 @@ export function calcMeetingHours(startIso: string, endIso: string): number {
 
   let totalMinutes = (end.getTime() - start.getTime()) / 60000;
 
-  // Subtract lunch overlap (12:30 - 13:30) on the meeting's date
   const lunchStart = new Date(start);
   lunchStart.setHours(12, 30, 0, 0);
   const lunchEnd = new Date(start);
@@ -86,10 +100,64 @@ const mapMeeting = (m: any): MeetingItem => ({
   timesheetTypeId: m.timesheet_type_id || '',
   status: (m.status || 'scheduled') as MeetingStatus,
   timesheetSynced: Boolean(m.timesheet_synced),
+  chatRoomId: m.chat_room_id || undefined,
+  autoCalled: Boolean(m.auto_called),
   layout: m.layout || undefined,
   createdAt: m.created_at,
   updatedAt: m.updated_at || m.created_at,
 });
+
+const mapMeetingFile = (f: any): MeetingFile => ({
+  id: f.id,
+  meetingId: f.meeting_id,
+  fileName: f.file_name,
+  fileUrl: f.file_url,
+  fileType: f.file_type || '',
+  fileSize: Number(f.file_size || 0),
+  uploadedById: f.uploaded_by_id || undefined,
+  createdAt: f.created_at,
+});
+
+async function ensureMeetingGroupChat(
+  existingRoomId: string | undefined,
+  title: string,
+  organizerId: string,
+  attendeeIds: string[]
+): Promise<string> {
+  const supabase = getSupabase();
+  if (existingRoomId) {
+    await messageService.ensureRoomMembers(existingRoomId, [organizerId, ...attendeeIds]);
+    return existingRoomId;
+  }
+
+  const now = new Date().toISOString();
+  const { data: room, error } = await supabase
+    .from('APEX_Message_Room')
+    .insert([
+      {
+        kind: 'group',
+        title: `[Meeting] ${title}`,
+        create_by_id: organizerId,
+        created_at: now,
+        update_at: now,
+      },
+    ])
+    .select('id')
+    .single();
+  if (error) throw error;
+
+  const uniqueMembers = Array.from(new Set([organizerId, ...attendeeIds.filter(Boolean)]));
+  await supabase.from('APEX_Message_Member').insert(
+    uniqueMembers.map((uId) => ({
+      room_id: room.id,
+      user_id: uId,
+      is_admin: uId === organizerId,
+      pinned: false,
+      created_at: now,
+    }))
+  );
+  return room.id;
+}
 
 export const meetingService = {
   async fetchRooms(): Promise<MeetingRoom[]> {
@@ -115,21 +183,61 @@ export const meetingService = {
       .map(mapMeeting);
   },
 
-  /**
-   * Synchronize a meeting's hours into APEX_TimeSheet for organizer + every attendee.
-   * Always replaces previous rows for meeting_id so edits never create duplicates.
-   */
+  async fetchFiles(): Promise<MeetingFile[]> {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_Meeting_File')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (error) throw error;
+    return (data || []).map(mapMeetingFile);
+  },
+
+  async uploadFile(meetingId: string, file: File, uploadedById?: string): Promise<MeetingFile> {
+    const safeName = file.name.replace(/[<>:"/\\|?*]/g, '_');
+    const storagePath = `meetings/${meetingId}/${Date.now()}_${safeName}`;
+    const url = await storageService.uploadFile(BUCKETS.TASK_FILE, storagePath, file);
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_Meeting_File')
+      .insert([
+        {
+          meeting_id: meetingId,
+          file_name: file.name,
+          file_url: url,
+          file_type: file.type || '',
+          file_size: file.size || 0,
+          uploaded_by_id: uploadedById || null,
+        },
+      ])
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapMeetingFile(data);
+  },
+
+  async deleteFile(fileId: string): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase.from('APEX_Meeting_File').delete().eq('id', fileId);
+    if (error) throw error;
+  },
+
+  async markAutoCalled(meetingId: string): Promise<void> {
+    const supabase = getSupabase();
+    await supabase
+      .from('APEX_Meeting')
+      .update({ auto_called: true, updated_at: new Date().toISOString() })
+      .eq('id', meetingId);
+  },
+
   async syncMeetingToTimeSheet(meeting: MeetingItem): Promise<void> {
     const supabase = getSupabase();
-
-    // 1. Remove previous synced entries for this meeting
     const { error: delErr } = await supabase
       .from('APEX_TimeSheet')
       .delete()
       .eq('meeting_id', meeting.id);
     if (delErr) throw delErr;
 
-    // 2. If cancelled/deleted/zero hours/missing project or type, leave deleted
     if (
       meeting.status === 'cancelled' ||
       (meeting.layout || '').toLowerCase() === 'delete' ||
@@ -144,7 +252,6 @@ export const meetingService = {
       return;
     }
 
-    // 3. Build one row per participant (organizer + attendees, deduplicated)
     const participants = Array.from(
       new Set([meeting.organizerId, ...meeting.attendeeIds].filter(Boolean))
     );
@@ -187,6 +294,7 @@ export const meetingService = {
     startAt: string;
     endAt: string;
     roomId?: string;
+    isOnline?: boolean;
     locationLabel: string;
     meetingLink?: string;
     organizerId: string;
@@ -197,6 +305,16 @@ export const meetingService = {
     const supabase = getSupabase();
     const durationHours = calcMeetingHours(input.startAt, input.endAt);
     const uniqueAttendees = Array.from(new Set(input.attendeeIds.filter(Boolean)));
+
+    let chatRoomId: string | null = null;
+    if (input.isOnline) {
+      chatRoomId = await ensureMeetingGroupChat(
+        undefined,
+        input.title.trim(),
+        input.organizerId,
+        uniqueAttendees
+      );
+    }
 
     const { data, error } = await supabase
       .from('APEX_Meeting')
@@ -216,6 +334,8 @@ export const meetingService = {
           timesheet_type_id: input.timesheetTypeId,
           status: 'scheduled',
           timesheet_synced: false,
+          chat_room_id: chatRoomId,
+          auto_called: false,
         },
       ])
       .select('*')
@@ -235,6 +355,7 @@ export const meetingService = {
       startAt: string;
       endAt: string;
       roomId: string | null;
+      isOnline: boolean;
       locationLabel: string;
       meetingLink: string | null;
       attendeeIds: string[];
@@ -242,6 +363,7 @@ export const meetingService = {
       timesheetTypeId: string;
       status: MeetingStatus;
       layout: string;
+      resetAutoCall: boolean;
     }>
   ): Promise<MeetingItem> {
     const supabase = getSupabase();
@@ -252,26 +374,45 @@ export const meetingService = {
       .single();
     if (fetchErr) throw fetchErr;
 
+    const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
     const nextStart = patch.startAt ?? existing.start_at;
     const nextEnd = patch.endAt ?? existing.end_at;
     const nextDuration = calcMeetingHours(nextStart, nextEnd);
+    const nextAttendees =
+      patch.attendeeIds !== undefined
+        ? Array.from(new Set(patch.attendeeIds.filter(Boolean)))
+        : Array.isArray(existing.attendee_ids)
+        ? existing.attendee_ids.filter(Boolean)
+        : [];
+
+    let nextChatRoomId: string | null = existing.chat_room_id || null;
+    if (patch.isOnline && patch.status !== 'cancelled' && (patch.layout || '').toLowerCase() !== 'delete') {
+      nextChatRoomId = await ensureMeetingGroupChat(
+        nextChatRoomId || undefined,
+        nextTitle,
+        existing.organizer_id,
+        nextAttendees
+      );
+    }
 
     const payload: Record<string, any> = {
       updated_at: new Date().toISOString(),
       duration_hours: nextDuration,
+      chat_room_id: nextChatRoomId,
     };
-    if (patch.title !== undefined) payload.title = patch.title.trim();
+    if (patch.title !== undefined) payload.title = nextTitle;
     if (patch.description !== undefined) payload.description = patch.description.trim();
     if (patch.startAt !== undefined) payload.start_at = patch.startAt;
     if (patch.endAt !== undefined) payload.end_at = patch.endAt;
     if (patch.roomId !== undefined) payload.room_id = patch.roomId;
     if (patch.locationLabel !== undefined) payload.location_label = patch.locationLabel.trim();
     if (patch.meetingLink !== undefined) payload.meeting_link = patch.meetingLink ? patch.meetingLink.trim() : null;
-    if (patch.attendeeIds !== undefined) payload.attendee_ids = Array.from(new Set(patch.attendeeIds.filter(Boolean)));
+    if (patch.attendeeIds !== undefined) payload.attendee_ids = nextAttendees;
     if (patch.projectId !== undefined) payload.project_id = patch.projectId;
     if (patch.timesheetTypeId !== undefined) payload.timesheet_type_id = patch.timesheetTypeId;
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.layout !== undefined) payload.layout = patch.layout;
+    if (patch.resetAutoCall) payload.auto_called = false;
 
     const { data: updated, error: updErr } = await supabase
       .from('APEX_Meeting')
