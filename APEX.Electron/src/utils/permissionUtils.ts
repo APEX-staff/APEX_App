@@ -12,6 +12,7 @@ export interface RoleGrant {
   can_approve_borrow?: boolean;
   can_write: boolean;
   can_delete: boolean;
+  can_edit_task_20m?: boolean;
   can_setup: boolean;
   see_deleted: boolean;
   can_purge: boolean;

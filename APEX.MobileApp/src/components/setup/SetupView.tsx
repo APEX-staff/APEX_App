@@ -17,6 +17,7 @@ const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'can_approve_borrow', label: 'Approve borrow' },
   { key: 'can_write', label: 'Can write' },
   { key: 'can_delete', label: 'Can delete' },
+  { key: 'can_edit_task_20m', label: 'Edit task (≤20m)' },
   { key: 'can_setup', label: 'Can setup' },
   { key: 'see_deleted', label: 'See deleted' },
   { key: 'can_purge', label: 'Can purge' },
@@ -1039,7 +1040,7 @@ export const SetupView: React.FC = () => {
                         },
                         {
                           group: 'Task',
-                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete', 'notify_task_edit'] as PermissionFlag[],
+                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete', 'can_edit_task_20m', 'notify_task_edit'] as PermissionFlag[],
                         },
                         {
                           group: 'Borrow',

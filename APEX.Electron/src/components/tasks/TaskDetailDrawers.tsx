@@ -32,6 +32,13 @@ import {
 import { TaskItem } from '@/types';
 import { getTaskStatusColor, TASK_STATUS } from '@/utils/statusConstants';
 import { taskService, TaskFileRow } from '@/services/taskService';
+import {
+  taskPointService,
+  computeTimelinePoint,
+  isModelingTeam,
+  QaMissLevel,
+  qaLevelToPoint,
+} from '@/services/taskPointService';
 import { messageService, ChatMessage, RoomFileItem } from '@/services/messageService';
 import { notifyService } from '@/services/notifyService';
 import { setupService, SetupTeam } from '@/services/setupService';
@@ -1383,11 +1390,39 @@ interface CompleteTaskDialogProps {
 }
 
 export const CompleteTaskDialog: React.FC<CompleteTaskDialogProps> = ({ task, onClose, onConfirm }) => {
+  const { users } = useAppStore();
   const [comment, setComment] = useState('Very good!');
+  const [checkingPoint, setCheckingPoint] = useState(false);
+  const [pointScored, setPointScored] = useState(true);
+
+  const assignee = task?.assignedToId ? users.find((u) => u.id === task.assignedToId) : undefined;
+  const requiresModelingPoint = Boolean(task && isModelingTeam(assignee?.team));
 
   useEffect(() => {
-    if (task) setComment(task.reviewComment?.trim() ? task.reviewComment : 'Very good!');
-  }, [task?.id]);
+    if (!task) return;
+    setComment(task.reviewComment?.trim() ? task.reviewComment : 'Very good!');
+    if (!requiresModelingPoint) {
+      setPointScored(true);
+      setCheckingPoint(false);
+      return;
+    }
+    let cancelled = false;
+    setCheckingPoint(true);
+    taskPointService
+      .fetchPoint(task.id)
+      .then((rec) => {
+        if (!cancelled) setPointScored(Boolean(rec?.isScored));
+      })
+      .catch(() => {
+        if (!cancelled) setPointScored(false);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingPoint(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [task?.id, requiresModelingPoint]);
 
   if (!task) return null;
 
@@ -1408,6 +1443,12 @@ export const CompleteTaskDialog: React.FC<CompleteTaskDialogProps> = ({ task, on
           Task: <span className="font-semibold text-[#1F1F1F] dark:text-[#F3F3F3]">{task.name}</span>
         </p>
 
+        {requiresModelingPoint && !checkingPoint && !pointScored && (
+          <div className="mb-3 px-3 py-2 rounded-[4px] bg-amber-500/15 border border-amber-500/40 text-[11px] text-amber-700 dark:text-amber-300">
+            <strong>Modeling Point required:</strong> Please score points in the <strong>Performance</strong> dialog before completing this task.
+          </div>
+        )}
+
         <label className="block text-[11px] font-medium mb-1">Review Comment</label>
         <textarea
           value={comment}
@@ -1426,11 +1467,12 @@ export const CompleteTaskDialog: React.FC<CompleteTaskDialogProps> = ({ task, on
           </button>
           <button
             type="button"
+            disabled={checkingPoint || (requiresModelingPoint && !pointScored)}
             onClick={() => {
               onConfirm(comment.trim() || 'Very good!');
               onClose();
             }}
-            className="px-5 h-[30px] rounded-[4px] bg-[#15803D] hover:bg-[#166534] text-white text-[12px] font-medium"
+            className="px-5 h-[30px] rounded-[4px] bg-[#15803D] hover:bg-[#166534] text-white text-[12px] font-medium disabled:opacity-40"
           >
             Complete
           </button>
@@ -1662,35 +1704,165 @@ interface PerformancePopupDialogProps {
 }
 
 export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ task, onClose }) => {
-  const { currentUser, initData } = useAppStore();
+  const { currentUser, users, pushToast } = useAppStore();
   const [comment, setComment] = useState('');
   const [canEditComment, setCanEditComment] = useState(false);
 
+  // Modeling-only task points (OT + QA radio checkboxes + auto timeline)
+  const assignee = task?.assignedToId ? users.find((u) => u.id === task.assignedToId) : undefined;
+  const isModeling = Boolean(task && isModelingTeam(assignee?.team));
+  const [otApproved, setOtApproved] = useState(false);
+  const [qaLevel, setQaLevel] = useState<QaMissLevel>('none');
+  const [isScored, setIsScored] = useState(false);
+  const [savingPoint, setSavingPoint] = useState(false);
+
+  const planHours = Number(task?.hoursPlanned || 0);
+  const actualHours = Number(task?.hoursComplete || 0);
+  const autoTimeline = useMemo(() => computeTimelinePoint(planHours, actualHours), [planHours, actualHours]);
+  const otPoint = otApproved ? 3 : 0;
+  const qaPoint = qaLevelToPoint(qaLevel);
+  const totalPoint = autoTimeline.point + otPoint + qaPoint;
+
   useEffect(() => {
-    if (task) {
-      setComment(task.reviewComment || '');
-      setCanEditComment(false);
-    }
-  }, [task?.id]);
+    if (!task) return;
+    setComment(task.reviewComment || '');
+    setCanEditComment(false);
+    if (!isModeling) return;
+    let cancelled = false;
+    taskPointService
+      .fetchPoint(task.id)
+      .then((rec) => {
+        if (cancelled) return;
+        if (rec) {
+          setOtApproved(rec.otApproved);
+          setQaLevel(rec.qaLevel);
+          setIsScored(rec.isScored);
+        } else {
+          setOtApproved(false);
+          setQaLevel('none');
+          setIsScored(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [task?.id, isModeling]);
 
   if (!task) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm select-none">
-      <div className="bg-white dark:bg-[#2A2A2A] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-3 w-[280px] text-[#1F1F1F] dark:text-[#F3F3F3]">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[13px] font-semibold">Performance</h3>
+      <div className={`bg-white dark:bg-[#2A2A2A] rounded-[4px] border border-[#D4D4D4] dark:border-[#6A6A6A] p-3.5 ${isModeling ? 'w-[340px]' : 'w-[280px]'} max-w-[94vw] text-[#1F1F1F] dark:text-[#F3F3F3] space-y-3`}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-[13px] font-semibold">Performance{isModeling ? ' · Modeling Point' : ''}</h3>
           <button onClick={onClose} className="text-[#9A9A9A] hover:text-[#1F1F1F] dark:hover:text-white">
             <X size={15} />
           </button>
         </div>
-        <textarea
-          value={comment}
-          disabled={!canEditComment}
-          onChange={(e) => setComment(e.target.value)}
-          rows={4}
-          className="w-full min-h-[80px] p-2 bg-white dark:bg-[#2A2A2A] border border-[#EDEDED] dark:border-[#1F1F1F] rounded-[4px] text-xs mb-3 resize-none focus:outline-none disabled:bg-[#E6E6E6] dark:disabled:bg-[#323232] disabled:text-[#9A9A9A] dark:disabled:text-[#8A8A8A]"
-        />
+
+        {isModeling && (
+          <div className="p-2.5 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/60 space-y-2 text-[12px]">
+            {/* Auto Timeline info */}
+            <div className="flex items-center justify-between pb-1.5 border-b border-[var(--apex-base-border)]">
+              <div className="leading-tight">
+                <div className="text-[11px] font-semibold">Timeline (Auto)</div>
+                <div className="text-[10px] text-[#9A9A9A]">
+                  Plan {planHours}h · Done {actualHours}h
+                  {planHours > 0 && actualHours > 0
+                    ? ` (${autoTimeline.deltaPct >= 0 ? `-${autoTimeline.deltaPct}% faster` : `+${Math.abs(autoTimeline.deltaPct)}% slower`})`
+                    : ''}
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                  autoTimeline.point > 0
+                    ? 'bg-emerald-500/15 text-emerald-600'
+                    : autoTimeline.point < 0
+                    ? 'bg-red-500/15 text-red-600'
+                    : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {autoTimeline.point > 0 ? `+${autoTimeline.point}` : autoTimeline.point}
+              </span>
+            </div>
+
+            {/* OT Checkbox (unlocked) */}
+            <label className="flex items-center justify-between cursor-pointer py-0.5">
+              <span className="flex items-center space-x-2">
+                <input
+                  type="checkbox"
+                  checked={otApproved}
+                  onChange={(e) => setOtApproved(e.target.checked)}
+                  className="w-4 h-4"
+                />
+                <span className="text-[12px]">OT approved (after 18h)</span>
+              </span>
+              <span className={`text-[11px] font-semibold ${otPoint > 0 ? 'text-emerald-600' : 'text-[#9A9A9A]'}`}>
+                {otPoint > 0 ? '+3' : '0'}
+              </span>
+            </label>
+
+            {/* QA Miss (2 radio-style checkboxes, unlocked) */}
+            <div className="pt-1 border-t border-[var(--apex-base-border)] space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold">QA check missing</span>
+                <span className={`font-semibold ${qaPoint < 0 ? 'text-red-600' : 'text-[#9A9A9A]'}`}>
+                  {qaPoint}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center space-x-1.5 text-[11px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={qaLevel === 'minor'}
+                    onChange={() => setQaLevel(qaLevel === 'minor' ? 'none' : 'minor')}
+                    className="w-3.5 h-3.5"
+                  />
+                  <span>Minor (-1)</span>
+                </label>
+                <label className="flex items-center space-x-1.5 text-[11px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={qaLevel === 'major'}
+                    onChange={() => setQaLevel(qaLevel === 'major' ? 'none' : 'major')}
+                    className="w-3.5 h-3.5"
+                  />
+                  <span>Major (-2)</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Total Point Summary */}
+            <div className="flex items-center justify-between pt-1.5 border-t border-[var(--apex-base-border)]">
+              <span className="text-[11px] font-semibold">
+                Total Point {isScored && <span className="text-emerald-600 font-normal">(Scored)</span>}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded font-bold text-[12px] ${
+                  totalPoint > 0
+                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                    : totalPoint < 0
+                    ? 'bg-red-500/20 text-red-700 dark:text-red-400'
+                    : 'bg-slate-500/20'
+                }`}
+              >
+                {totalPoint > 0 ? `+${totalPoint}` : totalPoint}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <textarea
+            value={comment}
+            disabled={!canEditComment}
+            onChange={(e) => setComment(e.target.value)}
+            rows={isModeling ? 3 : 4}
+            className="w-full min-h-[68px] p-2 bg-white dark:bg-[#2A2A2A] border border-[#EDEDED] dark:border-[#1F1F1F] rounded-[4px] text-xs resize-none focus:outline-none disabled:bg-[#E6E6E6] dark:disabled:bg-[#323232] disabled:text-[#9A9A9A] dark:disabled:text-[#8A8A8A]"
+          />
+        </div>
+
         <div className="flex items-center justify-between">
           <label className="flex items-center space-x-1.5 text-[12px] cursor-pointer">
             <input
@@ -1699,24 +1871,46 @@ export const PerformancePopupDialog: React.FC<PerformancePopupDialogProps> = ({ 
               onChange={(e) => setCanEditComment(e.target.checked)}
               className="w-3.5 h-3.5"
             />
-            <span>Edit</span>
+            <span>Edit comment</span>
           </label>
           <div className="flex space-x-2">
-            <button onClick={onClose} className="px-3 h-[30px] rounded-[4px] border border-[#EDEDED] dark:border-[#4E4E4E] text-xs hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E]">
+            <button onClick={onClose} disabled={savingPoint} className="px-3 h-[30px] rounded-[4px] border border-[#EDEDED] dark:border-[#4E4E4E] text-xs hover:bg-[#D0D0D0] dark:hover:bg-[#4E4E4E]">
               Cancel
             </button>
             <button
-              disabled={!canEditComment}
+              disabled={savingPoint || (!isModeling && !canEditComment)}
               onClick={async () => {
-                await taskService.updateTaskReviewComment(task.id, comment, currentUser.id);
-                useAppStore.setState((s) => ({
-                  tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, reviewComment: comment } : t)),
-                }));
-                onClose();
+                setSavingPoint(true);
+                try {
+                  if (canEditComment) {
+                    await taskService.updateTaskReviewComment(task.id, comment, currentUser.id);
+                    useAppStore.setState((s) => ({
+                      tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, reviewComment: comment } : t)),
+                    }));
+                  }
+                  if (isModeling) {
+                    await taskPointService.savePoint({
+                      taskId: task.id,
+                      userId: task.assignedToId,
+                      team: assignee?.team,
+                      planHours,
+                      actualHours,
+                      otApproved,
+                      qaLevel,
+                      scoredById: currentUser.id,
+                    });
+                    pushToast('Saved', `Modeling point saved (${totalPoint > 0 ? `+${totalPoint}` : totalPoint}).`, 'success');
+                  }
+                  onClose();
+                } catch (err: any) {
+                  pushToast('Error', err?.message || 'Could not save performance.', 'error');
+                } finally {
+                  setSavingPoint(false);
+                }
               }}
               className="px-4 h-[30px] rounded-[4px] bg-[var(--apex-theme-action-bg)] hover:bg-[var(--apex-theme-action-hover-bg)] text-[var(--apex-theme-action-fg)] border border-[var(--apex-theme-action-border)] text-xs font-medium disabled:opacity-40 transition-colors"
             >
-              Save
+              {savingPoint ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>
@@ -1748,7 +1942,9 @@ export const TaskActionMenu: React.FC<TaskActionMenuProps> = ({
     currentUser.id,
     can('interact'),
     can('can_assign') || isEngineerTeam(currentUser.team),
-    isAdminApp()
+    isAdminApp(),
+    can('can_purge'),
+    can('can_edit_task_20m')
   );
 
   return (
@@ -1841,7 +2037,9 @@ export const TaskActionButtons: React.FC<TaskActionButtonsProps> = ({
     currentUser.id,
     can('interact'),
     can('can_assign') || isEngineerTeam(currentUser.team),
-    isAdminApp()
+    isAdminApp(),
+    can('can_purge'),
+    can('can_edit_task_20m')
   );
 
   const statusButtons = (

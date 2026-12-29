@@ -174,6 +174,7 @@ export const setupService = {
       can_approve_borrow: Boolean(r.can_approve_borrow),
       can_write: Boolean(r.can_write),
       can_delete: Boolean(r.can_delete),
+      can_edit_task_20m: Boolean(r.can_edit_task_20m),
       can_setup: Boolean(r.can_setup),
       see_deleted: Boolean(r.see_deleted),
       can_purge: Boolean(r.can_purge),

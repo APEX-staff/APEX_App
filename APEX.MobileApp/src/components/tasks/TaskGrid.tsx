@@ -165,7 +165,7 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
                 {groupItems.map((task) => {
                   const st = normalizeTaskStatus(task.status);
                   const bulletColor = getTaskStatusColor(st, statusColors);
-                  const caps = getTaskCapabilities(task, currentUser.id, canInteract, canAssign, adminApp, canPurge);
+                  const caps = getTaskCapabilities(task, currentUser.id, canInteract, canAssign, adminApp, canPurge, can('can_edit_task_20m'));
 
                     return (
                       <div

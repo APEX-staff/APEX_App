@@ -30,7 +30,8 @@ export function getTaskCapabilities(
   canInteract: boolean,
   canAssign: boolean,
   isAdminApp: boolean,
-  canPurge = false
+  canPurge = false,
+  canEditWithin20m = false
 ): TaskRowCapabilities {
   const st = normalizeTaskStatus(task.status);
   const isTo = task.assignedToId === currentUserId;
@@ -44,7 +45,9 @@ export function getTaskCapabilities(
   const canAct = canInteract && !isDeleted && !readOnly;
 
   const hasEmptyTime = !task.plannedStart && !task.plannedEnd;
-  const canEdit = canAct && !isComplete && isBy && hasEmptyTime;
+  const createdMs = task.createdAt ? new Date(task.createdAt).getTime() : 0;
+  const isWithin20m = createdMs > 0 && Date.now() - createdMs <= 20 * 60 * 1000;
+  const canEdit = canAct && !isComplete && isBy && (hasEmptyTime || (canEditWithin20m && isWithin20m));
   const canShare = canAct && !isComplete && (isBy || isCreate);
   const canDuplicate = canAct && canAssign && (isTo || isBy);
   const canDelete =
