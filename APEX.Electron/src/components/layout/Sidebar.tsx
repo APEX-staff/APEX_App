@@ -7,6 +7,7 @@ import {
   MessageSquare,
   Briefcase,
   FlaskConical,
+  Video,
   Bell,
   Palmtree,
   Settings,
@@ -101,6 +102,7 @@ export const Sidebar: React.FC = () => {
 
   const middleItems2: { id: NavTab; label: string; icon: LucideIcon }[] = [
     { id: 'Project', label: t(language, 'Project'), icon: Briefcase },
+    { id: 'Meeting', label: 'Meeting', icon: Video },
     { id: 'RD', label: 'R&D', icon: FlaskConical },
   ];
 

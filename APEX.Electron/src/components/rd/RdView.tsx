@@ -47,8 +47,11 @@ import {
   ApexActionButton,
   ApexAvatar,
   ApexDotsLoader,
+  ApexFileViewerModal,
   ApexSelect,
   ApexTextBox,
+  ApexViewerItem,
+  classifyViewerKind,
 } from '@/components/ui/ApexControls';
 
 const isImageMime = (type: string, name: string) =>
@@ -239,7 +242,7 @@ export const RdView: React.FC = () => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_Member' }, () => loadAll(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_Option' }, () => loadAll(false))
       .subscribe();
-    return () => {
+  return () => {
       supabase.removeChannel(ch);
     };
   }, [loadAll]);
@@ -342,7 +345,7 @@ export const RdView: React.FC = () => {
       }
     };
     window.addEventListener('pointerdown', onDown, true);
-    return () => window.removeEventListener('pointerdown', onDown, true);
+  return () => window.removeEventListener('pointerdown', onDown, true);
   }, [isAssigneeDropdownOpen]);
 
   const canEditSelected = (req: RdRequest) =>
@@ -459,7 +462,7 @@ export const RdView: React.FC = () => {
         console.error('Failed to open/create R&D chat room:', err);
       }
     })();
-    return () => {
+  return () => {
       cancelled = true;
     };
   }, [selectedRequest?.id, selectedRequest?.chatRoomId, currentUser.id]);
@@ -475,14 +478,14 @@ export const RdView: React.FC = () => {
       pushToast('Pasted', `Added ${pasted.length} file(s) from clipboard.`, 'info');
     };
     window.addEventListener('paste', onGlobalPaste);
-    return () => window.removeEventListener('paste', onGlobalPaste);
+  return () => window.removeEventListener('paste', onGlobalPaste);
   }, [isNewOpen, pushToast]);
 
   const renderUserCardOption = (opt: { value: string; label: string }) => {
     const u = userMap.get(opt.value);
     if (!u) return <span className="text-[12px] text-[#9A9A9A]">{opt.label}</span>;
     const rdRole = memberRoleMap.get(u.id);
-    return (
+  return (
       <div className="flex items-center space-x-2 min-w-0">
         <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
         <div className="min-w-0 leading-tight">
@@ -499,7 +502,7 @@ export const RdView: React.FC = () => {
   const renderUserCardValue = (opt?: { value: string; label: string }) => {
     const u = opt?.value ? userMap.get(opt.value) : undefined;
     if (!u) return undefined;
-    return (
+  return (
       <div className="flex items-center space-x-1.5 min-w-0">
         <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={20} />
         <span className="truncate">{u.name}</span>
@@ -755,6 +758,26 @@ export const RdView: React.FC = () => {
   const priMeta = (p: RdPriority) => priorityList.find((x) => x.value === p) || { value: p, label: p, color: '#64748B' };
   const stMeta = (s: RdStatus) => RD_STATUSES.find((x) => x.value === s) || RD_STATUSES[0];
 
+  const rdViewerItems = useMemo<ApexViewerItem[]>(() => {
+    const initItems: ApexViewerItem[] = selectedInitialFiles.map((f) => ({
+      url: f.fileUrl,
+      name: f.fileName,
+      kind: classifyViewerKind(f.fileName || f.fileUrl),
+    }));
+    const chatItems: ApexViewerItem[] = rdChatFiles.map((f) => ({
+      url: f.publicUrl,
+      name: f.fileName,
+      kind: classifyViewerKind(f.fileName || f.publicUrl),
+    }));
+    return [...initItems, ...chatItems];
+  }, [selectedInitialFiles, rdChatFiles]);
+
+  const rdViewerIndex = useMemo(() => {
+    if (!previewFile) return null;
+    const idx = rdViewerItems.findIndex((x) => x.url === previewFile.fileUrl);
+    return idx >= 0 ? idx : null;
+  }, [previewFile, rdViewerItems]);
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--apex-base-bg)] text-[var(--apex-base-fg)] select-none">
       {/* Toolbar */}
@@ -891,7 +914,7 @@ export const RdView: React.FC = () => {
             {RD_STATUSES.map((st) => {
               const colItems = filteredRequests.filter((r) => r.status === st.value);
               const isDropActive = dragOverStatus === st.value;
-              return (
+  return (
                 <div
                   key={st.value}
                   onDragOver={(e) => {
@@ -949,7 +972,7 @@ export const RdView: React.FC = () => {
                           req.status !== 'done' &&
                           req.status !== 'rejected' &&
                           new Date(req.dueDate).getTime() < Date.now();
-                        return (
+  return (
                           <div
                             key={req.id}
                             draggable={canMoveStage(req)}
@@ -1098,7 +1121,7 @@ export const RdView: React.FC = () => {
                       .map((id) => userMap.get(id))
                       .filter(Boolean) as NonNullable<ReturnType<typeof userMap.get>>[];
                     const fCount = (filesByReq.get(req.id) || []).length;
-                    return (
+  return (
                       <tr
                         key={req.id}
                         onClick={() => handleOpenRequest(req)}
@@ -1440,7 +1463,7 @@ export const RdView: React.FC = () => {
                               rdMemberCandidates.map((u) => {
                                 const checked = draftAssigneeIds.includes(u.id);
                                 const rdRole = memberRoleMap.get(u.id);
-                                return (
+  return (
                                   <button
                                     key={u.id}
                                     type="button"
@@ -1484,7 +1507,7 @@ export const RdView: React.FC = () => {
                           {draftAssigneeIds.map((id) => {
                             const u = userMap.get(id);
                             if (!u) return null;
-                            return (
+  return (
                               <div
                                 key={id}
                                 className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)] text-[10px]"
@@ -1552,7 +1575,7 @@ export const RdView: React.FC = () => {
                             {selectedRequest.assigneeIds.map((id) => {
                               const u = userMap.get(id);
                               if (!u) return null;
-                              return (
+  return (
                                 <div
                                   key={id}
                                   className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)]"
@@ -1671,7 +1694,7 @@ export const RdView: React.FC = () => {
                             source: 'chat',
                             createdAt: f.createdAt,
                           };
-                          return (
+  return (
                             <div
                               key={f.id}
                               className="flex items-center justify-between gap-2 p-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
@@ -1710,57 +1733,28 @@ export const RdView: React.FC = () => {
         </div>
       )}
 
-      {/* File Preview Modal (Image / PDF / Video) */}
-      {previewFile && (
-        <div
-          onClick={() => setPreviewFile(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-[var(--apex-control-bg)] rounded-[6px] max-w-[92vw] max-h-[90vh] w-[960px] flex flex-col overflow-hidden border border-[var(--apex-popup-border)]"
-          >
-            <div className="px-4 py-2 border-b border-[var(--apex-base-border)] flex items-center justify-between">
-              <span className="text-[12px] font-semibold truncate">{previewFile.fileName}</span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={previewFile.fileUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[11px] text-[var(--apex-theme-action-bg)] hover:underline flex items-center gap-1"
-                >
-                  <ExternalLink size={12} /> Open
-                </a>
-                <button type="button" onClick={() => setPreviewFile(null)} className="apex-icon-btn">
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-auto p-3 flex items-center justify-center bg-black/20 min-h-[360px]">
-              {isImageMime(previewFile.fileType, previewFile.fileName) ? (
-                <img src={previewFile.fileUrl} alt={previewFile.fileName} className="max-w-full max-h-[75vh] object-contain rounded" />
-              ) : isVideoMime(previewFile.fileType, previewFile.fileName) ? (
-                <video src={previewFile.fileUrl} controls className="max-w-full max-h-[75vh] rounded" />
-              ) : isPdfMime(previewFile.fileType, previewFile.fileName) ? (
-                <iframe src={previewFile.fileUrl} title={previewFile.fileName} className="w-full h-[75vh] rounded bg-white" />
-              ) : (
-                <div className="text-center space-y-2 py-10">
-                  <FileText size={32} className="mx-auto text-[#9A9A9A]" />
-                  <div className="text-[12px]">Preview not available for this file type.</div>
-                  <a
-                    href={previewFile.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="apex-btn-primary inline-flex"
-                  >
-                    Download / Open
-                  </a>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Unified In-App File Viewer Modal (100% identical to Message & Chat Task) */}
+      <ApexFileViewerModal
+        items={rdViewerItems}
+        index={rdViewerIndex}
+        onChangeIndex={(nextIdx) => {
+          if (nextIdx === null || !rdViewerItems[nextIdx]) {
+            setPreviewFile(null);
+            return;
+          }
+          const item = rdViewerItems[nextIdx];
+          setPreviewFile({
+            id: item.url,
+            requestId: selectedRequest?.id || '',
+            fileName: item.name,
+            fileUrl: item.url,
+            fileType: '',
+            fileSize: 0,
+            source: 'initial',
+            createdAt: '',
+          });
+        }}
+      />
 
       {/* R&D Members & Permissions Modal */}
       {isMembersOpen && (
@@ -1833,7 +1827,7 @@ export const RdView: React.FC = () => {
                     const u = userMap.get(m.userId);
                     const draftRole = memberDraftRoles[m.userId] || m.role;
                     const isDirtyRow = draftRole !== m.role;
-                    return (
+  return (
                       <div key={m.userId} className="flex items-center justify-between px-3 py-2 gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <ApexAvatar src={u?.avatar} name={u?.name || '?'} initials={u?.initials} color={u?.color} size={26} />
