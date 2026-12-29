@@ -17,6 +17,8 @@ export interface RdRequest {
   targetApp: string;
   createdById: string;
   assignedToId?: string;
+  assigneeIds: string[];
+  assignmentLocked: boolean;
   dueDate?: string;
   layout?: string;
   createdAt: string;
@@ -31,6 +33,8 @@ export interface RdFile {
   fileType: string;
   fileSize: number;
   uploadedById?: string;
+  source: 'initial' | 'chat';
+  commentId?: string;
   createdAt: string;
 }
 
@@ -86,22 +90,28 @@ export const RD_STATUSES: { value: RdStatus; label: string; color: string }[] = 
 
 export const RD_TARGET_APPS = ['APEX App', 'APEX Web', 'APEX Mobile', 'Revit Add-in', 'AutoCAD / Tool', 'Other'];
 
-const mapRequest = (r: any): RdRequest => ({
-  id: r.id,
-  code: r.code || 'RD-000',
-  title: r.title || '',
-  description: r.description || '',
-  category: (r.category || 'new') as RdCategory,
-  priority: (r.priority || 'medium') as RdPriority,
-  status: (r.status || 'new') as RdStatus,
-  targetApp: r.target_app || 'APEX App',
-  createdById: r.created_by_id || '',
-  assignedToId: r.assigned_to_id || undefined,
-  dueDate: r.due_date || undefined,
-  layout: r.layout || undefined,
-  createdAt: r.created_at,
-  updatedAt: r.updated_at || r.created_at,
-});
+const mapRequest = (r: any): RdRequest => {
+  const rawIds = Array.isArray(r.assignee_ids) ? r.assignee_ids.filter(Boolean) : [];
+  const assigneeIds = rawIds.length > 0 ? rawIds : r.assigned_to_id ? [r.assigned_to_id] : [];
+  return {
+    id: r.id,
+    code: r.code || 'RD-000',
+    title: r.title || '',
+    description: r.description || '',
+    category: (r.category || 'new') as RdCategory,
+    priority: (r.priority || 'medium') as RdPriority,
+    status: (r.status || 'new') as RdStatus,
+    targetApp: r.target_app || 'APEX App',
+    createdById: r.created_by_id || '',
+    assignedToId: assigneeIds[0] || undefined,
+    assigneeIds,
+    assignmentLocked: Boolean(r.assignment_locked),
+    dueDate: r.due_date || undefined,
+    layout: r.layout || undefined,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at || r.created_at,
+  };
+};
 
 export const rdService = {
   async fetchRequests(): Promise<RdRequest[]> {
@@ -131,6 +141,8 @@ export const rdService = {
       fileType: f.file_type || '',
       fileSize: Number(f.file_size || 0),
       uploadedById: f.uploaded_by_id || undefined,
+      source: (f.source === 'chat' ? 'chat' : 'initial') as 'initial' | 'chat',
+      commentId: f.comment_id || undefined,
       createdAt: f.created_at,
     }));
   },
@@ -210,6 +222,8 @@ export const rdService = {
       status: RdStatus;
       targetApp: string;
       assignedToId: string | null;
+      assigneeIds: string[];
+      assignmentLocked: boolean;
       dueDate: string | null;
       layout: string;
     }>
@@ -222,7 +236,14 @@ export const rdService = {
     if (patch.priority !== undefined) payload.priority = patch.priority;
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.targetApp !== undefined) payload.target_app = patch.targetApp;
-    if (patch.assignedToId !== undefined) payload.assigned_to_id = patch.assignedToId;
+    if (patch.assigneeIds !== undefined) {
+      payload.assignee_ids = patch.assigneeIds;
+      payload.assigned_to_id = patch.assigneeIds[0] || null;
+    } else if (patch.assignedToId !== undefined) {
+      payload.assigned_to_id = patch.assignedToId;
+      payload.assignee_ids = patch.assignedToId ? [patch.assignedToId] : [];
+    }
+    if (patch.assignmentLocked !== undefined) payload.assignment_locked = patch.assignmentLocked;
     if (patch.dueDate !== undefined) payload.due_date = patch.dueDate;
     if (patch.layout !== undefined) payload.layout = patch.layout;
 
@@ -234,7 +255,13 @@ export const rdService = {
     await this.updateRequest(id, { layout: 'delete' });
   },
 
-  async uploadFile(requestId: string, file: File, uploadedById?: string): Promise<RdFile> {
+  async uploadFile(
+    requestId: string,
+    file: File,
+    uploadedById?: string,
+    source: 'initial' | 'chat' = 'initial',
+    commentId?: string
+  ): Promise<RdFile> {
     const safeName = file.name.replace(/[<>:"/\\|?*]/g, '_');
     const storagePath = `rd/${requestId}/${Date.now()}_${safeName}`;
     const url = await storageService.uploadFile(BUCKETS.TASK_FILE, storagePath, file);
@@ -249,6 +276,8 @@ export const rdService = {
           file_type: file.type || '',
           file_size: file.size || 0,
           uploaded_by_id: uploadedById || null,
+          source,
+          comment_id: commentId || null,
         },
       ])
       .select('*')
@@ -262,6 +291,8 @@ export const rdService = {
       fileType: data.file_type || '',
       fileSize: Number(data.file_size || 0),
       uploadedById: data.uploaded_by_id || undefined,
+      source: (data.source === 'chat' ? 'chat' : 'initial') as 'initial' | 'chat',
+      commentId: data.comment_id || undefined,
       createdAt: data.created_at,
     };
   },

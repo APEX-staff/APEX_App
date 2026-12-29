@@ -16,6 +16,11 @@ import {
   ExternalLink,
   Send,
   Calendar,
+  Lock,
+  Pencil,
+  Check,
+  ChevronDown,
+  Download,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -108,19 +113,33 @@ export const RdView: React.FC = () => {
   const [newCategory, setNewCategory] = useState<RdCategory>('new');
   const [newPriority, setNewPriority] = useState<RdPriority>('medium');
   const [newTargetApp, setNewTargetApp] = useState<string>('APEX App');
-  const [newDueDate, setNewDueDate] = useState<string>('');
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
   const [isDraggingNew, setIsDraggingNew] = useState(false);
   const newFileInputRef = useRef<HTMLInputElement>(null);
 
+  // Drag & Drop Kanban
+  const [draggedReqId, setDraggedReqId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<RdStatus | null>(null);
+
   // Detail Drawer
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [commentInput, setCommentInput] = useState('');
+  const [chatPendingFiles, setChatPendingFiles] = useState<File[]>([]);
   const [isSendingComment, setIsSendingComment] = useState(false);
   const [isUploadingMore, setIsUploadingMore] = useState(false);
   const [isDeletingReq, setIsDeletingReq] = useState(false);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
+  const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  // Manager Assignment Lock Draft
+  const [draftAssigneeIds, setDraftAssigneeIds] = useState<string[]>([]);
+  const [draftDueDate, setDraftDueDate] = useState<string>('');
+  const [isAssignmentEditing, setIsAssignmentEditing] = useState(false);
+  const [isAssigneeDropdownOpen, setIsAssigneeDropdownOpen] = useState(false);
+  const [isSavingAssignment, setIsSavingAssignment] = useState(false);
+  const assigneeDropdownRef = useRef<HTMLDivElement>(null);
 
   // Preview Modal
   const [previewFile, setPreviewFile] = useState<RdFile | null>(null);
@@ -155,8 +174,27 @@ export const RdView: React.FC = () => {
 
   const myRdRole = memberRoleMap.get(currentUser.id);
   const isRdManager = isAdminApp() || can('can_setup') || myRdRole === 'manager';
-  const isRdHandler = isRdManager || myRdRole === 'handler';
-  const canSeeAll = isRdHandler || myRdRole === 'viewer' || true; // Everyone can view R&D hub transparency; edit/manage is role-gated
+
+  const canSeeRequest = useCallback(
+    (r: RdRequest) =>
+      isRdManager ||
+      r.createdById === currentUser.id ||
+      r.assigneeIds.includes(currentUser.id),
+    [isRdManager, currentUser.id]
+  );
+
+  const canOpenDetails = useCallback(
+    (r: RdRequest) =>
+      isRdManager ||
+      r.createdById === currentUser.id ||
+      r.assigneeIds.includes(currentUser.id),
+    [isRdManager, currentUser.id]
+  );
+
+  const canMoveStage = useCallback(
+    (r: RdRequest) => isRdManager || r.assigneeIds.includes(currentUser.id),
+    [isRdManager, currentUser.id]
+  );
 
   const loadAll = useCallback(async (showSpinner = false) => {
     if (showSpinner) setIsLoading(true);
@@ -220,12 +258,18 @@ export const RdView: React.FC = () => {
     return m;
   }, [comments]);
 
+  const visibleRequests = useMemo(
+    () => requests.filter((r) => canSeeRequest(r)),
+    [requests, canSeeRequest]
+  );
+
   const filteredRequests = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return requests.filter((r) => {
-      if (!canSeeAll && r.createdById !== currentUser.id && r.assignedToId !== currentUser.id) return false;
-      if (scopeFilter === 'mine' && r.createdById !== currentUser.id) return false;
-      if (scopeFilter === 'assigned' && r.assignedToId !== currentUser.id) return false;
+    return visibleRequests.filter((r) => {
+      const isMine = r.createdById === currentUser.id;
+      const isAssigned = r.assigneeIds.includes(currentUser.id);
+      if (scopeFilter === 'mine' && !isMine) return false;
+      if (scopeFilter === 'assigned' && !isAssigned) return false;
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return false;
       if (priorityFilter !== 'all' && r.priority !== priorityFilter) return false;
       if (statusFilter !== 'all' && r.status !== statusFilter) return false;
@@ -235,37 +279,84 @@ export const RdView: React.FC = () => {
       }
       return true;
     });
-  }, [requests, canSeeAll, currentUser.id, scopeFilter, categoryFilter, priorityFilter, statusFilter, searchTerm]);
+  }, [visibleRequests, currentUser.id, scopeFilter, categoryFilter, priorityFilter, statusFilter, searchTerm]);
 
   const stats = useMemo(
     () => ({
-      total: requests.length,
-      new: requests.filter((r) => r.status === 'new').length,
-      inProgress: requests.filter((r) => r.status === 'in_progress').length,
-      review: requests.filter((r) => r.status === 'review').length,
-      done: requests.filter((r) => r.status === 'done').length,
-      urgent: requests.filter((r) => r.priority === 'urgent' && r.status !== 'done' && r.status !== 'rejected').length,
+      total: visibleRequests.length,
+      new: visibleRequests.filter((r) => r.status === 'new').length,
+      inProgress: visibleRequests.filter((r) => r.status === 'in_progress').length,
+      review: visibleRequests.filter((r) => r.status === 'review').length,
+      done: visibleRequests.filter((r) => r.status === 'done').length,
+      urgent: visibleRequests.filter((r) => r.priority === 'urgent' && r.status !== 'done' && r.status !== 'rejected').length,
     }),
-    [requests]
+    [visibleRequests]
   );
 
   const selectedRequest = useMemo(() => requests.find((r) => r.id === selectedId) || null, [requests, selectedId]);
   const selectedFiles = selectedRequest ? filesByReq.get(selectedRequest.id) || [] : [];
+  const selectedInitialFiles = useMemo(() => selectedFiles.filter((f) => f.source !== 'chat'), [selectedFiles]);
+  const selectedChatFiles = useMemo(() => selectedFiles.filter((f) => f.source === 'chat'), [selectedFiles]);
   const selectedComments = selectedRequest ? commentsByReq.get(selectedRequest.id) || [] : [];
 
-  const canEditSelected = (req: RdRequest) =>
-    isRdManager || isRdHandler || req.createdById === currentUser.id || req.assignedToId === currentUser.id;
-
-  const handlerCandidates = useMemo(() => {
-    const activeUsers = users.filter((u) => (u.layout || '').toLowerCase() !== 'delete');
-    const rdIds = new Set(members.filter((m) => m.role === 'manager' || m.role === 'handler').map((m) => m.userId));
-    return [...activeUsers].sort((a, b) => {
-      const aRd = rdIds.has(a.id) ? 0 : 1;
-      const bRd = rdIds.has(b.id) ? 0 : 1;
-      if (aRd !== bRd) return aRd - bRd;
-      return a.name.localeCompare(b.name);
+  const chatFilesByCommentId = useMemo(() => {
+    const m = new Map<string, RdFile[]>();
+    selectedChatFiles.forEach((f) => {
+      if (!f.commentId) return;
+      const arr = m.get(f.commentId) || [];
+      arr.push(f);
+      m.set(f.commentId, arr);
     });
+    return m;
+  }, [selectedChatFiles]);
+
+  // Sync assignment draft when switching selected request
+  useEffect(() => {
+    if (!selectedRequest) return;
+    setDraftAssigneeIds(selectedRequest.assigneeIds || []);
+    setDraftDueDate(selectedRequest.dueDate ? selectedRequest.dueDate.slice(0, 10) : '');
+    setIsAssignmentEditing(!selectedRequest.assignmentLocked && isRdManager);
+    setIsAssigneeDropdownOpen(false);
+    setChatPendingFiles([]);
+    setCommentInput('');
+  }, [selectedRequest?.id, selectedRequest?.assignmentLocked, isRdManager]);
+
+  // Auto-scroll chat to bottom
+  useEffect(() => {
+    if (!selectedRequest) return;
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [selectedRequest?.id, selectedComments.length]);
+
+  // Close assignee dropdown on outside click
+  useEffect(() => {
+    if (!isAssigneeDropdownOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (assigneeDropdownRef.current && !assigneeDropdownRef.current.contains(e.target as Node)) {
+        setIsAssigneeDropdownOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, [isAssigneeDropdownOpen]);
+
+  const canEditSelected = (req: RdRequest) =>
+    isRdManager || req.assigneeIds.includes(currentUser.id) || req.createdById === currentUser.id;
+
+  // ONLY R&D members can be selected as assignees
+  const rdMemberCandidates = useMemo(() => {
+    const rdIds = new Set(members.map((m) => m.userId));
+    return users
+      .filter((u) => (u.layout || '').toLowerCase() !== 'delete' && rdIds.has(u.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }, [users, members]);
+
+  const handleOpenRequest = (req: RdRequest) => {
+    if (!canOpenDetails(req)) {
+      pushToast('No Permission', 'Only the requester, assigned members, or R&D managers can open this order.', 'error');
+      return;
+    }
+    setSelectedId(req.id);
+  };
 
   const notifyRdUsers = async (recipientIds: string[], title: string, body: string) => {
     const unique = Array.from(new Set(recipientIds.filter((id) => id && id !== currentUser.id)));
@@ -288,18 +379,18 @@ export const RdView: React.FC = () => {
     setNewCategory('new');
     setNewPriority('medium');
     setNewTargetApp('APEX App');
-    setNewDueDate('');
     setNewFiles([]);
   };
 
-  const extractClipboardFiles = (e: React.ClipboardEvent): File[] => {
-    const items = Array.from(e.clipboardData?.items || []);
+  const extractClipboardFiles = (clipboardData: DataTransfer | null | undefined): File[] => {
+    if (!clipboardData) return [];
     const result: File[] = [];
+    const items = Array.from(clipboardData.items || []);
     for (const item of items) {
       if (item.kind === 'file') {
         const raw = item.getAsFile();
         if (raw) {
-          const ext = raw.type.split('/')[1] || 'png';
+          const ext = (raw.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
           const isGeneric = !raw.name || raw.name === 'image.png';
           const file = isGeneric
             ? new File([raw], `screenshot_${Date.now()}_${result.length + 1}.${ext}`, { type: raw.type || 'image/png' })
@@ -308,8 +399,38 @@ export const RdView: React.FC = () => {
         }
       }
     }
+    if (result.length === 0 && clipboardData.files?.length) {
+      for (const raw of Array.from(clipboardData.files)) {
+        const ext = (raw.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
+        const isGeneric = !raw.name || raw.name === 'image.png';
+        result.push(
+          isGeneric
+            ? new File([raw], `screenshot_${Date.now()}_${result.length + 1}.${ext}`, { type: raw.type || 'image/png' })
+            : raw
+        );
+      }
+    }
     return result;
   };
+
+  // Global Ctrl+V paste listener so pasting screenshots works regardless of focus inside New Request / Detail Chat
+  useEffect(() => {
+    if (!isNewOpen && !selectedRequest) return;
+    const onGlobalPaste = (e: ClipboardEvent) => {
+      const pasted = extractClipboardFiles(e.clipboardData);
+      if (pasted.length === 0) return;
+      e.preventDefault();
+      if (isNewOpen) {
+        setNewFiles((prev) => [...prev, ...pasted]);
+        pushToast('Pasted', `Added ${pasted.length} file(s) from clipboard.`, 'info');
+      } else if (selectedRequest) {
+        setChatPendingFiles((prev) => [...prev, ...pasted]);
+        pushToast('Pasted', `Added ${pasted.length} file(s) to chat.`, 'info');
+      }
+    };
+    window.addEventListener('paste', onGlobalPaste);
+    return () => window.removeEventListener('paste', onGlobalPaste);
+  }, [isNewOpen, selectedRequest, pushToast]);
 
   const renderUserCardOption = (opt: { value: string; label: string }) => {
     const u = userMap.get(opt.value);
@@ -358,12 +479,11 @@ export const RdView: React.FC = () => {
         targetApp: newTargetApp,
         createdById: currentUser.id,
         assignedToId: undefined,
-        dueDate: newDueDate ? new Date(`${newDueDate}T17:30:00`).toISOString() : undefined,
         existingCount: requests.length,
       });
 
       for (const f of newFiles) {
-        await rdService.uploadFile(created.id, f, currentUser.id);
+        await rdService.uploadFile(created.id, f, currentUser.id, 'initial');
       }
 
       const managerIds = members.filter((m) => m.role === 'manager').map((m) => m.userId);
@@ -397,13 +517,10 @@ export const RdView: React.FC = () => {
         prev.map((r) => (r.id === req.id ? { ...r, ...patch, assignedToId: patch.assignedToId === null ? undefined : patch.assignedToId ?? r.assignedToId, dueDate: patch.dueDate === null ? undefined : patch.dueDate ?? r.dueDate, updatedAt: new Date().toISOString() } : r))
       );
 
-      const recipients = [req.createdById, req.assignedToId || '', ...(patch.assignedToId ? [patch.assignedToId] : [])];
+      const recipients = [req.createdById, ...req.assigneeIds, ...(patch.assigneeIds || [])];
       if (patch.status && patch.status !== req.status) {
         const stLabel = RD_STATUSES.find((s) => s.value === patch.status)?.label || patch.status;
         await notifyRdUsers(recipients, `R&D ${req.code} → ${stLabel}`, `${currentUser.name} moved "${req.title}" to ${stLabel}.`);
-      } else if (patch.assignedToId && patch.assignedToId !== req.assignedToId) {
-        const uName = userMap.get(patch.assignedToId)?.name || 'Member';
-        await notifyRdUsers([patch.assignedToId], `R&D Assigned (${req.code})`, `${currentUser.name} assigned "${req.title}" to ${uName}.`);
       }
       if (toastMsg) pushToast('Updated', toastMsg, 'success');
     } catch (err: any) {
@@ -412,12 +529,77 @@ export const RdView: React.FC = () => {
     }
   };
 
+  const handleSaveAssignmentLock = async () => {
+    if (!selectedRequest || !isRdManager || isSavingAssignment) return;
+    if (draftAssigneeIds.length === 0) {
+      pushToast('Required', 'Please select at least one R&D member.', 'error');
+      return;
+    }
+    if (!draftDueDate) {
+      pushToast('Required', 'Please set a completion date.', 'error');
+      return;
+    }
+    setIsSavingAssignment(true);
+    try {
+      const dueIso = new Date(`${draftDueDate}T17:30:00`).toISOString();
+      const autoNextStatus: RdStatus | undefined =
+        selectedRequest.status === 'new' || selectedRequest.status === 'triage'
+          ? 'in_progress'
+          : undefined;
+
+      const patch: Parameters<typeof rdService.updateRequest>[1] = {
+        assigneeIds: draftAssigneeIds,
+        dueDate: dueIso,
+        assignmentLocked: true,
+        ...(autoNextStatus ? { status: autoNextStatus } : {}),
+      };
+      await rdService.updateRequest(selectedRequest.id, patch);
+
+      setRequests((prev) =>
+        prev.map((r) =>
+          r.id === selectedRequest.id
+            ? {
+                ...r,
+                assigneeIds: draftAssigneeIds,
+                assignedToId: draftAssigneeIds[0],
+                dueDate: dueIso,
+                assignmentLocked: true,
+                status: autoNextStatus || r.status,
+                updatedAt: new Date().toISOString(),
+              }
+            : r
+        )
+      );
+      setIsAssignmentEditing(false);
+      setIsAssigneeDropdownOpen(false);
+
+      const names = draftAssigneeIds.map((id) => userMap.get(id)?.name || 'Member').join(', ');
+      await notifyRdUsers(
+        draftAssigneeIds,
+        `R&D Assigned (${selectedRequest.code})`,
+        `${currentUser.name} assigned "${selectedRequest.title}" to ${names} (Due ${formatDateShort(dueIso)}).`
+      );
+      if (autoNextStatus) {
+        await notifyRdUsers(
+          [selectedRequest.createdById],
+          `R&D ${selectedRequest.code} → In Progress`,
+          `${currentUser.name} confirmed assignment (${names}) · Due ${formatDateShort(dueIso)}.`
+        );
+      }
+      pushToast('Saved & Locked', autoNextStatus ? 'Assignment saved & moved to In Progress.' : 'Assignment saved & locked.', 'success');
+    } catch (err: any) {
+      pushToast('Error', err?.message || 'Could not save assignment.', 'error');
+    } finally {
+      setIsSavingAssignment(false);
+    }
+  };
+
   const handleUploadMoreFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!selectedRequest || !e.target.files?.length || isUploadingMore) return;
     setIsUploadingMore(true);
     try {
       for (const f of Array.from(e.target.files)) {
-        await rdService.uploadFile(selectedRequest.id, f, currentUser.id);
+        await rdService.uploadFile(selectedRequest.id, f, currentUser.id, 'initial');
       }
       await loadAll(false);
       pushToast('Uploaded', 'Attachment(s) added.', 'success');
@@ -430,19 +612,24 @@ export const RdView: React.FC = () => {
   };
 
   const handleSendComment = async () => {
-    if (!selectedRequest || !commentInput.trim() || isSendingComment) return;
+    if (!selectedRequest || (!commentInput.trim() && chatPendingFiles.length === 0) || isSendingComment) return;
     setIsSendingComment(true);
     try {
-      await rdService.addComment(selectedRequest.id, currentUser.id, commentInput.trim());
+      const text = commentInput.trim() || (chatPendingFiles.length > 0 ? `Sent ${chatPendingFiles.length} attachment(s)` : '');
+      const createdComment = await rdService.addComment(selectedRequest.id, currentUser.id, text);
+      for (const f of chatPendingFiles) {
+        await rdService.uploadFile(selectedRequest.id, f, currentUser.id, 'chat', createdComment.id);
+      }
       await notifyRdUsers(
-        [selectedRequest.createdById, selectedRequest.assignedToId || ''],
-        `R&D Comment (${selectedRequest.code})`,
-        `${currentUser.name}: ${commentInput.trim().slice(0, 120)}`
+        [selectedRequest.createdById, ...selectedRequest.assigneeIds],
+        `R&D Chat (${selectedRequest.code})`,
+        `${currentUser.name}: ${text.slice(0, 120)}`
       );
       setCommentInput('');
+      setChatPendingFiles([]);
       await loadAll(false);
     } catch (err: any) {
-      pushToast('Error', err?.message || 'Could not send comment.', 'error');
+      pushToast('Error', err?.message || 'Could not send message.', 'error');
     } finally {
       setIsSendingComment(false);
     }
@@ -539,7 +726,7 @@ export const RdView: React.FC = () => {
             className="w-[210px]"
           />
 
-          <div className="flex items-center rounded-[4px] border border-[var(--apex-base-border)] overflow-hidden text-[12px]">
+          <div className="grid grid-cols-3 w-[258px] rounded-[4px] border border-[var(--apex-base-border)] overflow-hidden text-[12px] shrink-0">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -551,7 +738,7 @@ export const RdView: React.FC = () => {
                 key={opt.id}
                 type="button"
                 onClick={() => setScopeFilter(opt.id)}
-                className={`px-3 h-[28px] transition-colors ${
+                className={`w-full h-[28px] text-center transition-colors ${
                   scopeFilter === opt.id
                     ? 'bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-medium'
                     : 'bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)]'
@@ -652,10 +839,37 @@ export const RdView: React.FC = () => {
           <div className="flex gap-3 h-full min-h-[420px] overflow-x-auto pb-2">
             {RD_STATUSES.map((st) => {
               const colItems = filteredRequests.filter((r) => r.status === st.value);
+              const isDropActive = dragOverStatus === st.value;
               return (
                 <div
                   key={st.value}
-                  className="w-[268px] min-w-[268px] flex flex-col rounded-[6px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)] overflow-hidden"
+                  onDragOver={(e) => {
+                    if (!draggedReqId) return;
+                    e.preventDefault();
+                    setDragOverStatus(st.value);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverStatus === st.value) setDragOverStatus(null);
+                  }}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    const reqId = e.dataTransfer.getData('text/plain') || draggedReqId;
+                    setDragOverStatus(null);
+                    setDraggedReqId(null);
+                    if (!reqId) return;
+                    const dragged = requests.find((r) => r.id === reqId);
+                    if (!dragged || dragged.status === st.value) return;
+                    if (!canMoveStage(dragged)) {
+                      pushToast('No Permission', 'Only assigned members or managers can change the stage.', 'error');
+                      return;
+                    }
+                    await handleUpdateField(dragged, { status: st.value }, `Moved to ${st.label}.`);
+                  }}
+                  className={`w-[276px] min-w-[276px] flex flex-col rounded-[6px] bg-[var(--apex-control-bg)] border overflow-hidden transition-colors ${
+                    isDropActive
+                      ? 'border-[var(--apex-theme-action-bg)] ring-2 ring-[var(--apex-theme-action-bg)]/30'
+                      : 'border-[var(--apex-base-border)]'
+                  }`}
                 >
                   <div className="px-3 py-2 border-b border-[var(--apex-base-border)] flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -675,19 +889,42 @@ export const RdView: React.FC = () => {
                         const pri = priMeta(req.priority);
                         const reqFiles = filesByReq.get(req.id) || [];
                         const reqComments = commentsByReq.get(req.id) || [];
-                        const assignee = req.assignedToId ? userMap.get(req.assignedToId) : undefined;
+                        const requester = userMap.get(req.createdById);
+                        const assignees = req.assigneeIds
+                          .map((id) => userMap.get(id))
+                          .filter(Boolean) as NonNullable<ReturnType<typeof userMap.get>>[];
+                        const isOverdue =
+                          req.dueDate &&
+                          req.status !== 'done' &&
+                          req.status !== 'rejected' &&
+                          new Date(req.dueDate).getTime() < Date.now();
                         return (
                           <div
                             key={req.id}
-                            onClick={() => setSelectedId(req.id)}
+                            draggable={canMoveStage(req)}
+                            onDragStart={(e) => {
+                              setDraggedReqId(req.id);
+                              e.dataTransfer.setData('text/plain', req.id);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragEnd={() => {
+                              setDraggedReqId(null);
+                              setDragOverStatus(null);
+                            }}
+                            onClick={() => handleOpenRequest(req)}
                             className={`p-2.5 rounded-[6px] border cursor-pointer transition-all bg-[var(--apex-base-bg)]/60 hover:bg-[var(--apex-control-hover-bg)]/50 ${
+                              draggedReqId === req.id ? 'opacity-50' : ''
+                            } ${
                               selectedId === req.id
                                 ? 'border-[var(--apex-theme-action-bg)] ring-1 ring-[var(--apex-theme-action-bg)]/30'
                                 : 'border-[var(--apex-base-border)]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1 mb-1">
-                              <span className="text-[10px] font-mono text-[#9A9A9A]">{req.code}</span>
+                              <span className="text-[10px] font-mono text-[#9A9A9A] flex items-center gap-1">
+                                {req.code}
+                                {req.assignmentLocked && <Lock size={10} className="text-[#9A9A9A]" />}
+                              </span>
                               <div className="flex items-center gap-1">
                                 <span
                                   className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-white"
@@ -703,10 +940,54 @@ export const RdView: React.FC = () => {
                                 </span>
                               </div>
                             </div>
-                            <div className="text-[12px] font-semibold leading-snug line-clamp-2 mb-1.5">
+                            <div className="text-[12px] font-semibold leading-snug line-clamp-2 mb-1">
                               {req.title}
                             </div>
                             <div className="text-[10px] text-[#9A9A9A] mb-2 truncate">{req.targetApp}</div>
+
+                            {/* Quick-view people & due date */}
+                            <div className="space-y-1 text-[10px] mb-2">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-[#9A9A9A] shrink-0">Order:</span>
+                                {requester ? (
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <ApexAvatar src={requester.avatar} name={requester.name} initials={requester.initials} color={requester.color} size={16} />
+                                    <span className="truncate font-medium">{requester.name}</span>
+                                  </div>
+                                ) : (
+                                  <span className="text-[#9A9A9A]">-</span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-[#9A9A9A] shrink-0">Do:</span>
+                                {assignees.length > 0 ? (
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <div className="flex -space-x-1.5 shrink-0">
+                                      {assignees.slice(0, 3).map((u) => (
+                                        <ApexAvatar key={u.id} src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={16} />
+                                      ))}
+                                    </div>
+                                    <span className="truncate font-medium">
+                                      {assignees.length === 1 ? assignees[0].name : `${assignees.length} members`}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-[#9A9A9A] italic">Unassigned</span>
+                                )}
+                              </div>
+
+                              {req.dueDate && (
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[#9A9A9A] shrink-0">Due:</span>
+                                  <span className={`inline-flex items-center gap-1 font-medium ${isOverdue ? 'text-[#ED1C24]' : ''}`}>
+                                    <Calendar size={10} />
+                                    {formatDateShort(req.dueDate)}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
                             <div className="flex items-center justify-between pt-1.5 border-t border-[var(--apex-base-border)]">
                               <div className="flex items-center gap-2 text-[10px] text-[#9A9A9A]">
                                 {reqFiles.length > 0 && (
@@ -720,17 +1001,7 @@ export const RdView: React.FC = () => {
                                   </span>
                                 )}
                               </div>
-                              {assignee ? (
-                                <ApexAvatar
-                                  src={assignee.avatar}
-                                  name={assignee.name}
-                                  initials={assignee.initials}
-                                  color={assignee.color}
-                                  size={22}
-                                />
-                              ) : (
-                                <span className="text-[10px] text-[#9A9A9A] italic">Unassigned</span>
-                              )}
+                              <span className="text-[10px] text-[#9A9A9A]">{formatDateShort(req.updatedAt)}</span>
                             </div>
                           </div>
                         );
@@ -753,7 +1024,8 @@ export const RdView: React.FC = () => {
                   <th className="px-3 w-[110px]">Status</th>
                   <th className="px-3 w-[110px]">Target</th>
                   <th className="px-3 w-[150px]">Requester</th>
-                  <th className="px-3 w-[150px]">Assignee</th>
+                  <th className="px-3 w-[170px]">Assignee(s)</th>
+                  <th className="px-3 w-[95px]">Due</th>
                   <th className="px-3 w-[60px] text-center">Files</th>
                   <th className="px-3 w-[95px]">Updated</th>
                 </tr>
@@ -761,7 +1033,7 @@ export const RdView: React.FC = () => {
               <tbody className="divide-y divide-[var(--apex-base-border)]">
                 {filteredRequests.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="text-center py-10 text-[#9A9A9A]">
+                    <td colSpan={11} className="text-center py-10 text-[#9A9A9A]">
                       No R&D requests found.
                     </td>
                   </tr>
@@ -771,16 +1043,18 @@ export const RdView: React.FC = () => {
                     const pri = priMeta(req.priority);
                     const st = stMeta(req.status);
                     const requester = userMap.get(req.createdById);
-                    const assignee = req.assignedToId ? userMap.get(req.assignedToId) : undefined;
+                    const assignees = req.assigneeIds
+                      .map((id) => userMap.get(id))
+                      .filter(Boolean) as NonNullable<ReturnType<typeof userMap.get>>[];
                     const fCount = (filesByReq.get(req.id) || []).length;
                     return (
                       <tr
                         key={req.id}
-                        onClick={() => setSelectedId(req.id)}
+                        onClick={() => handleOpenRequest(req)}
                         className="h-[42px] hover:bg-[var(--apex-control-hover-bg)]/40 cursor-pointer"
                       >
                         <td className="px-3 font-mono text-[11px] text-[#9A9A9A]">{req.code}</td>
-                        <td className="px-3 font-medium truncate max-w-[280px]">{req.title}</td>
+                        <td className="px-3 font-medium truncate max-w-[260px]">{req.title}</td>
                         <td className="px-3">
                           <span className="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style={{ backgroundColor: cat.color }}>
                             {cat.label}
@@ -807,15 +1081,22 @@ export const RdView: React.FC = () => {
                           ) : '-'}
                         </td>
                         <td className="px-3">
-                          {assignee ? (
+                          {assignees.length > 0 ? (
                             <div className="flex items-center gap-1.5">
-                              <ApexAvatar src={assignee.avatar} name={assignee.name} initials={assignee.initials} color={assignee.color} size={22} />
-                              <span className="truncate text-[11px]">{assignee.name}</span>
+                              <div className="flex -space-x-1.5 shrink-0">
+                                {assignees.slice(0, 3).map((u) => (
+                                  <ApexAvatar key={u.id} src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={20} />
+                                ))}
+                              </div>
+                              <span className="truncate text-[11px]">
+                                {assignees.length === 1 ? assignees[0].name : `${assignees.length} members`}
+                              </span>
                             </div>
                           ) : (
                             <span className="text-[11px] text-[#9A9A9A] italic">Unassigned</span>
                           )}
                         </td>
+                        <td className="px-3 text-[11px]">{req.dueDate ? formatDateShort(req.dueDate) : '-'}</td>
                         <td className="px-3 text-center text-[11px]">{fCount || '-'}</td>
                         <td className="px-3 text-[11px] text-[#9A9A9A]">{formatDateShort(req.updatedAt)}</td>
                       </tr>
@@ -833,13 +1114,6 @@ export const RdView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <form
             onSubmit={handleCreateRequest}
-            onPaste={(e) => {
-              const pasted = extractClipboardFiles(e);
-              if (pasted.length > 0) {
-                setNewFiles((prev) => [...prev, ...pasted]);
-                pushToast('Pasted', `Added ${pasted.length} file(s) from clipboard.`, 'info');
-              }
-            }}
             className="bg-[var(--apex-control-bg)] text-[var(--apex-base-fg)] border border-[var(--apex-popup-border)] rounded-[6px] p-5 w-[560px] max-w-[95vw] max-h-[92vh] overflow-y-auto space-y-3 relative"
           >
             <button
@@ -882,16 +1156,6 @@ export const RdView: React.FC = () => {
                   options={targetAppList.map((a) => ({ value: a, label: a }))}
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-[#9A9A9A] mb-1">Target Date (Optional)</label>
-              <input
-                type="date"
-                value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
-                className="w-full h-[30px] px-2.5 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px]"
-              />
             </div>
 
             <div>
@@ -986,38 +1250,21 @@ export const RdView: React.FC = () => {
         </div>
       )}
 
-      {/* Detail Side Drawer */}
+      {/* Detail 2-Column Side Drawer (Left: Discussion Chat, Right: Info & Attachments) */}
       {selectedRequest && (
         <div className="fixed inset-0 z-40 flex justify-end">
           <div className="flex-1 bg-black/30" onClick={() => setSelectedId(null)} />
-          <div
-            onPaste={async (e) => {
-              if (!canEditSelected(selectedRequest) || isUploadingMore) return;
-              const pasted = extractClipboardFiles(e);
-              if (pasted.length === 0) return;
-              setIsUploadingMore(true);
-              try {
-                for (const f of pasted) {
-                  await rdService.uploadFile(selectedRequest.id, f, currentUser.id);
-                }
-                await loadAll(false);
-                pushToast('Uploaded', `Pasted ${pasted.length} file(s).`, 'success');
-              } catch (err: any) {
-                pushToast('Error', err?.message || 'Paste upload failed.', 'error');
-              } finally {
-                setIsUploadingMore(false);
-              }
-            }}
-            className="w-[460px] max-w-[96vw] h-full bg-[var(--apex-control-bg)] border-l border-[var(--apex-popup-border)] flex flex-col shadow-2xl"
-          >
+          <div className="w-[980px] max-w-[96vw] h-full bg-[var(--apex-control-bg)] border-l border-[var(--apex-popup-border)] flex flex-col shadow-2xl">
+            {/* Drawer Header */}
             <div className="px-4 py-3 border-b border-[var(--apex-base-border)] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--apex-base-bg)] text-[#9A9A9A]">
                   {selectedRequest.code}
                 </span>
-                <span className="text-[13px] font-semibold truncate">{selectedRequest.targetApp}</span>
+                <h3 className="text-[14px] font-semibold truncate select-text">{selectedRequest.title}</h3>
+                <span className="text-[11px] text-[#9A9A9A] shrink-0">· {selectedRequest.targetApp}</span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {(isRdManager || selectedRequest.createdById === currentUser.id) && (
                   <button
                     type="button"
@@ -1035,218 +1282,516 @@ export const RdView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              <div>
-                <h3 className="text-[15px] font-semibold leading-snug select-text">{selectedRequest.title}</h3>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-[#9A9A9A]">
-                  <span>By {userMap.get(selectedRequest.createdById)?.name || '-'}</span>
-                  <span>·</span>
-                  <span>{formatDateShort(selectedRequest.createdAt)}</span>
-                </div>
-              </div>
-
-              {/* Metadata Controls */}
-              <div className="grid grid-cols-2 gap-2.5 p-3 rounded-[6px] bg-[var(--apex-base-bg)]/60 border border-[var(--apex-base-border)]">
-                <div>
-                  <label className="block text-[10px] text-[#9A9A9A] mb-1">Status</label>
-                  <ApexSelect
-                    value={selectedRequest.status}
-                    disabled={!canEditSelected(selectedRequest)}
-                    onChange={(v) => handleUpdateField(selectedRequest, { status: v as RdStatus }, 'Status updated.')}
-                    options={RD_STATUSES.map((s) => ({ value: s.value, label: s.label }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-[#9A9A9A] mb-1">Priority</label>
-                  <ApexSelect
-                    value={selectedRequest.priority}
-                    disabled={!canEditSelected(selectedRequest)}
-                    onChange={(v) => handleUpdateField(selectedRequest, { priority: v as RdPriority })}
-                    options={priorityList.map((p) => ({ value: p.value, label: p.label }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-[#9A9A9A] mb-1">Type</label>
-                  <ApexSelect
-                    value={selectedRequest.category}
-                    disabled={!canEditSelected(selectedRequest)}
-                    onChange={(v) => handleUpdateField(selectedRequest, { category: v as RdCategory })}
-                    options={categoryList.map((c) => ({ value: c.value, label: c.label }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-[#9A9A9A] mb-1">Assignee</label>
-                  <ApexSelect
-                    value={selectedRequest.assignedToId || ''}
-                    searchable
-                    itemVariant="card"
-                    disabled={!isRdManager && !isRdHandler}
-                    onChange={(v) => handleUpdateField(selectedRequest, { assignedToId: v || null }, 'Assignee updated.')}
-                    options={[
-                      { value: '', label: 'Unassigned' },
-                      ...handlerCandidates.map((u) => ({
-                        value: u.id,
-                        label: u.name,
-                      })),
-                    ]}
-                    renderValue={renderUserCardValue}
-                    renderOption={renderUserCardOption}
-                  />
-                </div>
-                <div className="col-span-2 flex items-center justify-between text-[11px] pt-1">
-                  <span className="flex items-center gap-1 text-[#9A9A9A]">
-                    <Calendar size={12} /> Target Date
-                  </span>
-                  <input
-                    type="date"
-                    disabled={!canEditSelected(selectedRequest)}
-                    value={selectedRequest.dueDate ? selectedRequest.dueDate.slice(0, 10) : ''}
-                    onChange={(e) =>
-                      handleUpdateField(selectedRequest, {
-                        dueDate: e.target.value ? new Date(`${e.target.value}T17:30:00`).toISOString() : null,
-                      })
-                    }
-                    className="h-[26px] px-2 rounded border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[11px] disabled:opacity-50"
-                  />
-                </div>
-              </div>
-
-              {/* Description */}
-              <div>
-                <div className="text-[11px] font-semibold text-[#9A9A9A] mb-1">Description</div>
-                <div className="text-[12px] whitespace-pre-wrap leading-relaxed p-3 rounded-[6px] bg-[var(--apex-base-bg)]/50 border border-[var(--apex-base-border)] select-text">
-                  {selectedRequest.description || '-'}
-                </div>
-              </div>
-
-              {/* Attachments */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-semibold text-[#9A9A9A]">
-                    Attachments ({selectedFiles.length})
-                  </span>
-                  {canEditSelected(selectedRequest) && (
-                    <>
-                      <input
-                        ref={detailFileInputRef}
-                        type="file"
-                        multiple
-                        accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.zip,.txt"
-                        className="hidden"
-                        onChange={handleUploadMoreFiles}
-                      />
-                      <button
-                        type="button"
-                        disabled={isUploadingMore}
-                        onClick={() => detailFileInputRef.current?.click()}
-                        className="text-[11px] text-[var(--apex-theme-action-bg)] hover:underline flex items-center gap-1"
-                      >
-                        <Upload size={11} /> {isUploadingMore ? 'Uploading...' : 'Add file'}
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                {selectedFiles.length === 0 ? (
-                  <div className="text-[11px] text-[#9A9A9A] italic py-2">No attachments.</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {selectedFiles.map((f) => (
-                      <div
-                        key={f.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setPreviewFile(f)}
-                          className="flex items-center gap-2 min-w-0 text-left hover:underline"
-                        >
-                          {renderFileIcon(f)}
-                          <span className="text-[11px] truncate">{f.fileName}</span>
-                          {f.fileSize > 0 && (
-                            <span className="text-[10px] text-[#9A9A9A] shrink-0">({formatFileSize(f.fileSize)})</span>
-                          )}
-                        </button>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <a
-                            href={f.fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="p-1 rounded hover:bg-[var(--apex-control-hover-bg)]"
-                            title="Open in new tab"
-                          >
-                            <ExternalLink size={12} />
-                          </a>
-                          {(isRdManager || f.uploadedById === currentUser.id) && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await rdService.deleteFile(f.id);
-                                await loadAll(false);
-                              }}
-                              className="p-1 rounded text-red-500 hover:bg-red-500/10"
-                              title="Remove file"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+            {/* 2-Column Body */}
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+              {/* LEFT COLUMN: Discussion Chat */}
+              <div className="flex-1 min-w-0 flex flex-col border-r border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40">
+                <div className="px-4 py-2 border-b border-[var(--apex-base-border)] flex items-center justify-between bg-[var(--apex-control-bg)] shrink-0">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold">
+                    <MessageSquare size={14} />
+                    <span>Discussion ({selectedComments.length})</span>
                   </div>
-                )}
-              </div>
-
-              {/* Comments */}
-              <div>
-                <div className="text-[11px] font-semibold text-[#9A9A9A] mb-2">
-                  Discussion ({selectedComments.length})
+                  <span className="text-[10px] text-[#9A9A9A]">Ctrl+V paste image · files auto-sync to Attachments</span>
                 </div>
-                <div className="space-y-2 mb-3">
+
+                {/* Chat Messages */}
+                <div className="flex-1 overflow-y-auto p-3 space-y-3">
                   {selectedComments.length === 0 ? (
-                    <div className="text-[11px] text-[#9A9A9A] italic">No comments yet.</div>
+                    <div className="h-full flex items-center justify-center text-[11px] text-[#9A9A9A] italic">
+                      No messages yet. Start the discussion!
+                    </div>
                   ) : (
                     selectedComments.map((c) => {
+                      const isMine = c.userId === currentUser.id;
                       const u = c.userId ? userMap.get(c.userId) : undefined;
+                      const attached = chatFilesByCommentId.get(c.id) || [];
                       return (
-                        <div key={c.id} className="p-2.5 rounded-[6px] bg-[var(--apex-base-bg)]/50 border border-[var(--apex-base-border)]">
-                          <div className="flex items-center justify-between mb-1">
-                            <div className="flex items-center gap-1.5">
-                              <ApexAvatar src={u?.avatar} name={u?.name || '?'} initials={u?.initials} color={u?.color} size={20} />
-                              <span className="text-[11px] font-semibold">{u?.name || 'User'}</span>
+                        <div key={c.id} className={`flex gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                          {!isMine && (
+                            <ApexAvatar
+                              src={u?.avatar}
+                              name={u?.name || '?'}
+                              initials={u?.initials}
+                              color={u?.color}
+                              size={28}
+                            />
+                          )}
+                          <div className={`max-w-[78%] flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                            <div className="flex items-center gap-1.5 mb-0.5 px-1">
+                              {!isMine && <span className="text-[10px] font-semibold">{u?.name || 'User'}</span>}
+                              <span className="text-[10px] text-[#9A9A9A]">{formatDateShort(c.createdAt)}</span>
                             </div>
-                            <span className="text-[10px] text-[#9A9A9A]">{formatDateShort(c.createdAt)}</span>
+                            <div
+                              className={`px-3 py-2 rounded-[8px] text-[12px] whitespace-pre-wrap select-text border ${
+                                isMine
+                                  ? 'bg-[var(--apex-theme-action-bg)]/12 border-[var(--apex-theme-action-bg)]/40 text-[var(--apex-base-fg)]'
+                                  : 'bg-[var(--apex-control-bg)] border-[var(--apex-base-border)]'
+                              }`}
+                            >
+                              {c.body && <div>{c.body}</div>}
+                              {attached.length > 0 && (
+                                <div className={`space-y-1.5 ${c.body ? 'mt-2' : ''}`}>
+                                  {attached.map((f) =>
+                                    isImageMime(f.fileType, f.fileName) ? (
+                                      <button
+                                        key={f.id}
+                                        type="button"
+                                        onClick={() => setPreviewFile(f)}
+                                        className="block rounded overflow-hidden border border-[var(--apex-base-border)] hover:opacity-90"
+                                      >
+                                        <img
+                                          src={f.fileUrl}
+                                          alt={f.fileName}
+                                          className="max-w-[260px] max-h-[180px] object-cover"
+                                        />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        key={f.id}
+                                        type="button"
+                                        onClick={() => setPreviewFile(f)}
+                                        className="flex items-center gap-2 px-2 py-1.5 rounded bg-[var(--apex-base-bg)] border border-[var(--apex-base-border)] hover:underline text-left w-full"
+                                      >
+                                        {renderFileIcon(f)}
+                                        <span className="text-[11px] truncate flex-1">{f.fileName}</span>
+                                        <span className="text-[10px] text-[#9A9A9A] shrink-0">{formatFileSize(f.fileSize)}</span>
+                                      </button>
+                                    )
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <div className="text-[12px] whitespace-pre-wrap select-text">{c.body}</div>
                         </div>
                       );
                     })
                   )}
+                  <div ref={chatBottomRef} />
                 </div>
 
-                <div className="flex items-end gap-2">
-                  <textarea
-                    rows={2}
-                    value={commentInput}
-                    onChange={(e) => setCommentInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendComment();
-                      }
-                    }}
-                    placeholder="Write a comment... (Enter to send)"
-                    className="flex-1 p-2 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px] focus:outline-none select-text"
-                  />
-                  <ApexActionButton
-                    type="button"
-                    loading={isSendingComment}
-                    disabled={!commentInput.trim()}
-                    onClick={handleSendComment}
-                    className="px-3 h-[34px]"
-                  >
-                    <Send size={13} />
-                  </ApexActionButton>
+                {/* Chat Composer */}
+                <div className="p-2.5 border-t border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0 space-y-2">
+                  {chatPendingFiles.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {chatPendingFiles.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--apex-base-bg)] border border-[var(--apex-base-border)] text-[10px] max-w-[200px]"
+                        >
+                          {renderFileIcon({ fileType: f.type, fileName: f.name })}
+                          <span className="truncate">{f.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setChatPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-red-500 hover:bg-red-500/10 rounded p-0.5 shrink-0"
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-end gap-2">
+                    <input
+                      ref={chatFileInputRef}
+                      type="file"
+                      multiple
+                      accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.zip,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        const picked = Array.from(e.target.files || []);
+                        if (picked.length > 0) setChatPendingFiles((prev) => [...prev, ...picked]);
+                        if (chatFileInputRef.current) chatFileInputRef.current.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isSendingComment}
+                      onClick={() => chatFileInputRef.current?.click()}
+                      className="apex-icon-btn shrink-0"
+                      title="Attach file to chat"
+                    >
+                      <Paperclip size={16} />
+                    </button>
+                    <textarea
+                      rows={2}
+                      value={commentInput}
+                      onChange={(e) => setCommentInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendComment();
+                        }
+                      }}
+                      placeholder="Write a message... (Enter to send, Ctrl+V paste image)"
+                      className="flex-1 p-2 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-base-bg)] text-[12px] focus:outline-none select-text resize-none"
+                    />
+                    <ApexActionButton
+                      type="button"
+                      loading={isSendingComment}
+                      disabled={!commentInput.trim() && chatPendingFiles.length === 0}
+                      onClick={handleSendComment}
+                      className="px-3 h-[34px] shrink-0"
+                    >
+                      <Send size={13} />
+                    </ApexActionButton>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT COLUMN: Order Details, Assignment Lock, Description & Attachments */}
+              <div className="w-full md:w-[400px] shrink-0 overflow-y-auto p-4 space-y-4 bg-[var(--apex-control-bg)]">
+                {/* Requester & Created */}
+                <div className="flex items-center justify-between text-[11px] text-[#9A9A9A]">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ApexAvatar
+                      src={userMap.get(selectedRequest.createdById)?.avatar}
+                      name={userMap.get(selectedRequest.createdById)?.name || '?'}
+                      initials={userMap.get(selectedRequest.createdById)?.initials}
+                      color={userMap.get(selectedRequest.createdById)?.color}
+                      size={20}
+                    />
+                    <span className="truncate font-medium text-[var(--apex-base-fg)]">
+                      {userMap.get(selectedRequest.createdById)?.name || '-'}
+                    </span>
+                  </div>
+                  <span>{formatDateShort(selectedRequest.createdAt)}</span>
+                </div>
+
+                {/* Stage / Priority / Type */}
+                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-[6px] bg-[var(--apex-base-bg)]/60 border border-[var(--apex-base-border)]">
+                  <div>
+                    <label className="block text-[10px] text-[#9A9A9A] mb-1">Stage</label>
+                    <ApexSelect
+                      value={selectedRequest.status}
+                      disabled={!canMoveStage(selectedRequest)}
+                      onChange={(v) => handleUpdateField(selectedRequest, { status: v as RdStatus }, 'Stage updated.')}
+                      options={RD_STATUSES.map((s) => ({ value: s.value, label: s.label }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#9A9A9A] mb-1">Priority</label>
+                    <ApexSelect
+                      value={selectedRequest.priority}
+                      disabled={!isRdManager}
+                      onChange={(v) => handleUpdateField(selectedRequest, { priority: v as RdPriority })}
+                      options={priorityList.map((p) => ({ value: p.value, label: p.label }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#9A9A9A] mb-1">Type</label>
+                    <ApexSelect
+                      value={selectedRequest.category}
+                      disabled={!isRdManager}
+                      onChange={(v) => handleUpdateField(selectedRequest, { category: v as RdCategory })}
+                      options={categoryList.map((c) => ({ value: c.value, label: c.label }))}
+                    />
+                  </div>
+                </div>
+
+                {/* Assignment & Completion Date (Manager Save Lock, R&D members only) */}
+                <div className="p-3 rounded-[6px] bg-[var(--apex-base-bg)]/60 border border-[var(--apex-base-border)] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold flex items-center gap-1.5">
+                      {selectedRequest.assignmentLocked && !isAssignmentEditing && (
+                        <Lock size={12} className="text-emerald-600" />
+                      )}
+                      Assignment & Timeline
+                    </span>
+                    {selectedRequest.assignmentLocked && !isAssignmentEditing ? (
+                      isRdManager && (
+                        <button
+                          type="button"
+                          onClick={() => setIsAssignmentEditing(true)}
+                          className="text-[11px] text-[var(--apex-theme-action-bg)] hover:underline flex items-center gap-1"
+                        >
+                          <Pencil size={11} /> Edit
+                        </button>
+                      )
+                    ) : (
+                      isRdManager && (
+                        <span className="text-[10px] text-amber-600 dark:text-amber-400">Required to save</span>
+                      )
+                    )}
+                  </div>
+
+                  {isAssignmentEditing && isRdManager ? (
+                    <>
+                      {/* Multi-assignee User Card Checkbox dropdown */}
+                      <div ref={assigneeDropdownRef} className="relative">
+                        <label className="block text-[10px] text-[#9A9A9A] mb-1">Assignees (R&D Members) *</label>
+                        <button
+                          type="button"
+                          onClick={() => setIsAssigneeDropdownOpen((v) => !v)}
+                          className="w-full min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px] flex items-center justify-between gap-2 text-left"
+                        >
+                          <span className="truncate">
+                            {draftAssigneeIds.length === 0
+                              ? 'Select R&D member(s)...'
+                              : `${draftAssigneeIds.length} member(s) selected`}
+                          </span>
+                          <ChevronDown size={14} className="shrink-0 text-[#9A9A9A]" />
+                        </button>
+
+                        {isAssigneeDropdownOpen && (
+                          <div className="absolute left-0 right-0 mt-1 z-30 max-h-[220px] overflow-y-auto rounded-[6px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] shadow-lg p-1.5 space-y-1">
+                            {rdMemberCandidates.length === 0 ? (
+                              <div className="text-[11px] text-[#9A9A9A] p-2 text-center">No R&D members configured.</div>
+                            ) : (
+                              rdMemberCandidates.map((u) => {
+                                const checked = draftAssigneeIds.includes(u.id);
+                                const rdRole = memberRoleMap.get(u.id);
+                                return (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setDraftAssigneeIds((prev) =>
+                                        checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                      );
+                                    }}
+                                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-[4px] text-left transition-colors ${
+                                      checked
+                                        ? 'bg-[var(--apex-theme-action-bg)]/12 border border-[var(--apex-theme-action-bg)]/40'
+                                        : 'hover:bg-[var(--apex-control-hover-bg)] border border-transparent'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 ${
+                                        checked
+                                          ? 'bg-[var(--apex-theme-action-bg)] border-[var(--apex-theme-action-bg)] text-white'
+                                          : 'border-[var(--apex-control-border)]'
+                                      }`}
+                                    >
+                                      {checked && <Check size={11} />}
+                                    </span>
+                                    <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={26} />
+                                    <div className="min-w-0 leading-tight flex-1">
+                                      <div className="text-[12px] font-medium truncate">{u.name}</div>
+                                      <div className="text-[10px] text-[#9A9A9A] truncate">
+                                        {u.team || '-'} · {rdRole || 'member'}
+                                      </div>
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {draftAssigneeIds.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {draftAssigneeIds.map((id) => {
+                            const u = userMap.get(id);
+                            if (!u) return null;
+                            return (
+                              <div
+                                key={id}
+                                className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)] text-[10px]"
+                              >
+                                <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={16} />
+                                <span>{u.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setDraftAssigneeIds((prev) => prev.filter((x) => x !== id))}
+                                  className="text-[#9A9A9A] hover:text-red-500"
+                                >
+                                  <X size={10} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-[10px] text-[#9A9A9A] mb-1">Completion Date *</label>
+                        <input
+                          type="date"
+                          value={draftDueDate}
+                          onChange={(e) => setDraftDueDate(e.target.value)}
+                          className="w-full h-[30px] px-2.5 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] text-[12px]"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        {selectedRequest.assignmentLocked && (
+                          <button
+                            type="button"
+                            disabled={isSavingAssignment}
+                            onClick={() => {
+                              setDraftAssigneeIds(selectedRequest.assigneeIds);
+                              setDraftDueDate(selectedRequest.dueDate ? selectedRequest.dueDate.slice(0, 10) : '');
+                              setIsAssignmentEditing(false);
+                              setIsAssigneeDropdownOpen(false);
+                            }}
+                            className="px-3 h-[28px] rounded-[4px] border border-[var(--apex-control-border)] text-[11px] hover:bg-[var(--apex-control-hover-bg)]"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                        <ApexActionButton
+                          type="button"
+                          loading={isSavingAssignment}
+                          disabled={draftAssigneeIds.length === 0 || !draftDueDate}
+                          onClick={handleSaveAssignmentLock}
+                          className="px-3.5 h-[28px] text-[11px]"
+                        >
+                          Save & Lock
+                        </ApexActionButton>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-2 text-[11px]">
+                      <div>
+                        <div className="text-[10px] text-[#9A9A9A] mb-1">Assignees</div>
+                        {selectedRequest.assigneeIds.length === 0 ? (
+                          <div className="text-[#9A9A9A] italic">Not assigned yet</div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedRequest.assigneeIds.map((id) => {
+                              const u = userMap.get(id);
+                              if (!u) return null;
+                              return (
+                                <div
+                                  key={id}
+                                  className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)]"
+                                >
+                                  <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={20} />
+                                  <span className="font-medium">{u.name}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between pt-1 border-t border-[var(--apex-base-border)]">
+                        <span className="text-[#9A9A9A] flex items-center gap-1">
+                          <Calendar size={12} /> Completion Date
+                        </span>
+                        <span className="font-semibold">
+                          {selectedRequest.dueDate ? formatDateShort(selectedRequest.dueDate) : 'Not set'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Description */}
+                <div>
+                  <div className="text-[11px] font-semibold text-[#9A9A9A] mb-1">Description</div>
+                  <div className="text-[12px] whitespace-pre-wrap leading-relaxed p-3 rounded-[6px] bg-[var(--apex-base-bg)]/50 border border-[var(--apex-base-border)] select-text">
+                    {selectedRequest.description || '-'}
+                  </div>
+                </div>
+
+                {/* Attachments split into Initial & From Chat */}
+                <div className="space-y-3">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[11px] font-semibold text-[#9A9A9A]">
+                        Initial Attachments ({selectedInitialFiles.length})
+                      </span>
+                      {canEditSelected(selectedRequest) && (
+                        <>
+                          <input
+                            ref={detailFileInputRef}
+                            type="file"
+                            multiple
+                            accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.zip,.txt"
+                            className="hidden"
+                            onChange={handleUploadMoreFiles}
+                          />
+                          <button
+                            type="button"
+                            disabled={isUploadingMore}
+                            onClick={() => detailFileInputRef.current?.click()}
+                            className="text-[11px] text-[var(--apex-theme-action-bg)] hover:underline flex items-center gap-1"
+                          >
+                            <Upload size={11} /> {isUploadingMore ? 'Uploading...' : 'Add'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {selectedInitialFiles.length === 0 ? (
+                      <div className="text-[11px] text-[#9A9A9A] italic py-1">No initial files.</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {selectedInitialFiles.map((f) => (
+                          <div
+                            key={f.id}
+                            className="flex items-center justify-between gap-2 p-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFile(f)}
+                              className="flex items-center gap-2 min-w-0 text-left hover:underline flex-1"
+                            >
+                              {isImageMime(f.fileType, f.fileName) ? (
+                                <img src={f.fileUrl} alt={f.fileName} className="w-8 h-8 rounded object-cover shrink-0 border border-[var(--apex-base-border)]" />
+                              ) : (
+                                renderFileIcon(f)
+                              )}
+                              <span className="text-[11px] truncate">{f.fileName}</span>
+                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <a
+                                href={f.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1 text-[#9A9A9A] hover:text-[var(--apex-theme-action-bg)]"
+                                title="Download / Open"
+                              >
+                                <Download size={12} />
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-[var(--apex-base-border)]">
+                    <div className="text-[11px] font-semibold text-[#9A9A9A] mb-1.5">
+                      From Chat ({selectedChatFiles.length})
+                    </div>
+                    {selectedChatFiles.length === 0 ? (
+                      <div className="text-[11px] text-[#9A9A9A] italic py-1">No files shared in chat yet.</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {selectedChatFiles.map((f) => (
+                          <div
+                            key={f.id}
+                            className="flex items-center justify-between gap-2 p-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFile(f)}
+                              className="flex items-center gap-2 min-w-0 text-left hover:underline flex-1"
+                            >
+                              {isImageMime(f.fileType, f.fileName) ? (
+                                <img src={f.fileUrl} alt={f.fileName} className="w-8 h-8 rounded object-cover shrink-0 border border-[var(--apex-base-border)]" />
+                              ) : (
+                                renderFileIcon(f)
+                              )}
+                              <span className="text-[11px] truncate">{f.fileName}</span>
+                            </button>
+                            <a
+                              href={f.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1 text-[#9A9A9A] hover:text-[var(--apex-theme-action-bg)] shrink-0"
+                              title="Download / Open"
+                            >
+                              <Download size={12} />
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
