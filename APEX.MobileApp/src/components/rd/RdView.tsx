@@ -76,7 +76,7 @@ const formatDateShort = (iso?: string) => {
 };
 
 export const RdView: React.FC = () => {
-  const { currentUser, users, can, isAdminApp, pushToast, activeRdRoomId: pendingRdRoomId, setActiveRdRoomId } = useAppStore();
+  const { currentUser, users, can, isAdminApp, pushToast, activeRdRoomId: pendingRdRoomId, setActiveRdRoomId: setPendingRdRoomId } = useAppStore();
 
   const [requests, setRequests] = useState<RdRequest[]>([]);
   const [files, setFiles] = useState<RdFile[]>([]);
@@ -238,9 +238,9 @@ export const RdView: React.FC = () => {
     const match = requests.find((r) => r.chatRoomId === pendingRdRoomId);
     if (match) {
       setSelectedId(match.id);
-      setActiveRdRoomId(null);
+      setPendingRdRoomId(null);
     }
-  }, [pendingRdRoomId, requests, setActiveRdRoomId]);
+  }, [pendingRdRoomId, requests, setPendingRdRoomId]);
 
   useEffect(() => {
     const supabase = getSupabase();
