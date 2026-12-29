@@ -426,6 +426,9 @@ export const MessageView: React.FC<{
       if (recipients.length === 0) return;
 
       const roomTitle = rooms.find((r) => r.id === roomId)?.title || headerTitle || 'Message';
+      const isRdRoom = roomTitle.startsWith('[R&D]') || Boolean(embeddedRoomId && roomTitle.includes('RD-'));
+      const isMeetingRoom = roomTitle.startsWith('[Meeting]');
+      const notifyKind = isRdRoom ? 'rd' : isMeetingRoom ? 'meeting' : 'message';
       const title = selectedMode === 'room' ? `${roomTitle}` : `Message from ${currentUser.name}`;
       const body = `${currentUser.name}: ${previewText.slice(0, 120)}`;
       for (const uid of recipients) {
@@ -433,7 +436,7 @@ export const MessageView: React.FC<{
           .insertNotify({
             send_to_id: uid,
             create_by_id: currentUser.id,
-            kind: 'message',
+            kind: notifyKind,
             title,
             body,
             room_id: roomId,

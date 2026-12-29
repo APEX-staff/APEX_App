@@ -123,6 +123,9 @@ export const messageService = {
 
     return (rooms || [])
       .filter((r: any) => {
+        const titleStr = String(r.title || '');
+        // Hide R&D chat rooms from Message tab Groups list (they open inside the R&D tab)
+        if (titleStr.startsWith('[R&D]')) return false;
         const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);
         if (!isTaskRoom) return true;
         if (!r.task_id) return false;

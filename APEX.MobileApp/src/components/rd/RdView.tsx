@@ -76,7 +76,7 @@ const formatDateShort = (iso?: string) => {
 };
 
 export const RdView: React.FC = () => {
-  const { currentUser, users, can, isAdminApp, pushToast } = useAppStore();
+  const { currentUser, users, can, isAdminApp, pushToast, activeRdRoomId: pendingRdRoomId, setActiveRdRoomId } = useAppStore();
 
   const [requests, setRequests] = useState<RdRequest[]>([]);
   const [files, setFiles] = useState<RdFile[]>([]);
@@ -231,6 +231,16 @@ export const RdView: React.FC = () => {
   useEffect(() => {
     loadAll(true);
   }, [loadAll]);
+
+  // Open the matching R&D order drawer when navigated from an R&D notification
+  useEffect(() => {
+    if (!pendingRdRoomId || requests.length === 0) return;
+    const match = requests.find((r) => r.chatRoomId === pendingRdRoomId);
+    if (match) {
+      setSelectedId(match.id);
+      setActiveRdRoomId(null);
+    }
+  }, [pendingRdRoomId, requests, setActiveRdRoomId]);
 
   useEffect(() => {
     const supabase = getSupabase();

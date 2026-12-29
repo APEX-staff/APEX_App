@@ -99,6 +99,8 @@ interface AppState {
   setActiveChatTaskId: (taskId: string | null) => void;
   activeMessageRoomId: string | null;
   setActiveMessageRoomId: (roomId: string | null) => void;
+  activeRdRoomId: string | null;
+  setActiveRdRoomId: (roomId: string | null) => void;
 
   // Filter bar states matching WPF TaskFilterBar
   searchTerm: string;
@@ -712,6 +714,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveChatTaskId: (taskId) => set({ activeChatTaskId: taskId }),
   activeMessageRoomId: null,
   setActiveMessageRoomId: (roomId) => set({ activeMessageRoomId: roomId }),
+  activeRdRoomId: null,
+  setActiveRdRoomId: (roomId) => set({ activeRdRoomId: roomId }),
 
   searchTerm: '',
   setSearchTerm: (term) => set({ searchTerm: term }),
@@ -1181,6 +1185,10 @@ openNotification: async (item) => {
     set({ activeTab: 'Leave' });
   } else if (k === 'timesheet' || titleLower.includes('timesheet') || bodyLower.includes('timesheet')) {
     set({ activeTab: 'TimeSheet' });
+  } else if (k === 'rd' || titleLower.startsWith('[r&d]') || titleLower.startsWith('r&d ')) {
+    set({ activeTab: 'RD', activeRdRoomId: item.roomId || null });
+  } else if (k === 'meeting' || titleLower.startsWith('[meeting]') || titleLower.startsWith('meeting ')) {
+    set({ activeTab: 'Meeting' });
   } else if (item.roomId) {
     set({ activeTab: 'Message', activeMessageRoomId: item.roomId });
   } else if (item.taskId) {
