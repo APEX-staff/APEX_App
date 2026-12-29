@@ -230,62 +230,217 @@ export const meetingService = {
       .eq('id', meetingId);
   },
 
-  async syncMeetingToTimeSheet(meeting: MeetingItem): Promise<void> {
+  async syncMeetingToTimeSheet(meeting: MeetingItem, prevMeeting?: MeetingItem): Promise<boolean> {
     const supabase = getSupabase();
-    const { error: delErr } = await supabase
-      .from('APEX_TimeSheet')
-      .delete()
-      .eq('meeting_id', meeting.id);
-    if (delErr) throw delErr;
+    type DayCol = (typeof DAY_COLS)[number];
+    type BreakdownEntry = { day: DayCol; hours: number };
 
-    if (
-      meeting.status === 'cancelled' ||
-      (meeting.layout || '').toLowerCase() === 'delete' ||
-      meeting.durationHours <= 0 ||
-      !meeting.projectId ||
-      !meeting.timesheetTypeId
-    ) {
-      await supabase
-        .from('APEX_Meeting')
-        .update({ timesheet_synced: false, updated_at: new Date().toISOString() })
-        .eq('id', meeting.id);
-      return;
+    const round2 = (n: number): number => Math.round(n * 100) / 100;
+    const toNum = (v: any): number => (v !== null && v !== undefined && !isNaN(Number(v)) ? Number(v) : 0);
+    const parseBreakdown = (raw: any): Record<string, BreakdownEntry> => {
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        return { ...(raw as Record<string, BreakdownEntry>) };
+      }
+      return {};
+    };
+    const isRowEmpty = (row: Record<string, any>, bd: Record<string, BreakdownEntry>): boolean => {
+      if (Object.keys(bd).length > 0) return false;
+      return DAY_COLS.every((d) => toNum(row[d]) <= 0);
+    };
+
+    const removeContribution = async (row: any, fallback?: { day: DayCol; hours: number }) => {
+      const bd = parseBreakdown(row.meeting_breakdown);
+      const entry = bd[meeting.id];
+      const hasLegacyRef = row.meeting_id === meeting.id;
+      if (!entry && !hasLegacyRef) return;
+
+      const dayToSub: DayCol | undefined = entry?.day ?? (hasLegacyRef ? fallback?.day : undefined);
+      const hoursToSub = entry ? toNum(entry.hours) : hasLegacyRef ? toNum(fallback?.hours) : 0;
+
+      const patch: Record<string, any> = {};
+      if (dayToSub && hoursToSub > 0) {
+        const nextVal = round2(Math.max(0, toNum(row[dayToSub]) - hoursToSub));
+        patch[dayToSub] = nextVal > 0 ? nextVal : null;
+      }
+
+      delete bd[meeting.id];
+      const merged = { ...row, ...patch };
+      if (isRowEmpty(merged, bd)) {
+        const { error: delErr } = await supabase.from('APEX_TimeSheet').delete().eq('id', row.id);
+        if (delErr) throw delErr;
+      } else {
+        const remainingIds = Object.keys(bd);
+        const { error: updErr } = await supabase
+          .from('APEX_TimeSheet')
+          .update({
+            ...patch,
+            meeting_breakdown: bd,
+            meeting_id: remainingIds.length > 0 ? remainingIds[0] : null,
+          })
+          .eq('id', row.id);
+        if (updErr) throw updErr;
+      }
+    };
+
+    // 1) Collect all existing rows that might contain this meeting's contribution
+    const fallbackMeta = prevMeeting
+      ? {
+          day: DAY_COLS[new Date(prevMeeting.startAt).getDay()],
+          hours: prevMeeting.durationHours,
+        }
+      : {
+          day: DAY_COLS[new Date(meeting.startAt).getDay()],
+          hours: meeting.durationHours,
+        };
+
+    const candidateRows = new Map<string, any>();
+
+    // 1a) Rows linked via legacy meeting_id column
+    const { data: legacyRows, error: legacyErr } = await supabase
+      .from('APEX_TimeSheet')
+      .select('*')
+      .eq('meeting_id', meeting.id);
+    if (legacyErr) throw legacyErr;
+    (legacyRows || []).forEach((r: any) => candidateRows.set(r.id, r));
+
+    // 1b) Rows linked via meeting_breakdown JSONB key (handles multiple meetings on 1 weekly row)
+    const { data: bdRows, error: bdErr } = await supabase
+      .from('APEX_TimeSheet')
+      .select('*')
+      .not(`meeting_breakdown->${meeting.id}`, 'is', null);
+    if (!bdErr && bdRows) {
+      bdRows.forEach((r: any) => candidateRows.set(r.id, r));
     }
+
+    // 1c) Also inspect prevMeeting week/project/kind rows as a safety net
+    if (prevMeeting && prevMeeting.projectId && prevMeeting.timesheetTypeId) {
+      const prevDate = new Date(prevMeeting.startAt);
+      const { year: prevYear, week: prevWeek } = getIsoWeekInfo(prevDate);
+      const { data: prevWeekRows } = await supabase
+        .from('APEX_TimeSheet')
+        .select('*')
+        .eq('project_id', prevMeeting.projectId)
+        .eq('kind', prevMeeting.timesheetTypeId)
+        .eq('year', prevYear)
+        .eq('week', prevWeek);
+      (prevWeekRows || []).forEach((r: any) => candidateRows.set(r.id, r));
+    }
+
+    for (const row of candidateRows.values()) {
+      await removeContribution(row, fallbackMeta);
+    }
+
+    const shouldSync =
+      meeting.status !== 'cancelled' &&
+      (meeting.layout || '').toLowerCase() !== 'delete' &&
+      meeting.durationHours > 0 &&
+      Boolean(meeting.projectId) &&
+      Boolean(meeting.timesheetTypeId);
 
     const participants = Array.from(
       new Set([meeting.organizerId, ...meeting.attendeeIds].filter(Boolean))
     );
-    if (participants.length === 0) return;
+
+    if (!shouldSync || participants.length === 0) {
+      await supabase
+        .from('APEX_Meeting')
+        .update({ timesheet_synced: false, updated_at: new Date().toISOString() })
+        .eq('id', meeting.id);
+      return false;
+    }
 
     const startDate = new Date(meeting.startAt);
     const { year, week } = getIsoWeekInfo(startDate);
     const dayCol = DAY_COLS[startDate.getDay()];
 
-    const rows = participants.map((userId) => ({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      project_id: meeting.projectId,
-      kind: meeting.timesheetTypeId,
-      year,
-      week,
-      mon: null,
-      tue: null,
-      wed: null,
-      thu: null,
-      fri: null,
-      sat: null,
-      sun: null,
-      [dayCol]: meeting.durationHours,
-      meeting_id: meeting.id,
-    }));
+    // 2) Merge/UPSERT into the single UNIQUE (user_id, project_id, year, week, kind) row per user
+    for (const userId of participants) {
+      const applyToExisting = async (existing: any) => {
+        const bd = parseBreakdown(existing.meeting_breakdown);
+        const prevEntry = bd[meeting.id];
+        const patch: Record<string, any> = {};
 
-    const { error: insErr } = await supabase.from('APEX_TimeSheet').insert(rows);
-    if (insErr) throw insErr;
+        // Safety idempotency: remove previous contribution for this meeting if still present
+        if (prevEntry) {
+          const restored = round2(Math.max(0, toNum(existing[prevEntry.day]) - toNum(prevEntry.hours)));
+          patch[prevEntry.day] = restored > 0 ? restored : null;
+        }
+        const baseForDay = patch[dayCol] !== undefined ? toNum(patch[dayCol]) : toNum(existing[dayCol]);
+        patch[dayCol] = round2(baseForDay + meeting.durationHours);
+        bd[meeting.id] = { day: dayCol, hours: meeting.durationHours };
+
+        const { error: updErr } = await supabase
+          .from('APEX_TimeSheet')
+          .update({
+            ...patch,
+            meeting_breakdown: bd,
+            meeting_id: existing.meeting_id || meeting.id,
+          })
+          .eq('id', existing.id);
+        if (updErr) throw updErr;
+      };
+
+      const { data: existing, error: findErr } = await supabase
+        .from('APEX_TimeSheet')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('project_id', meeting.projectId)
+        .eq('kind', meeting.timesheetTypeId)
+        .eq('year', year)
+        .eq('week', week)
+        .maybeSingle();
+      if (findErr) throw findErr;
+
+      if (existing) {
+        await applyToExisting(existing);
+      } else {
+        const newRow: Record<string, any> = {
+          id: crypto.randomUUID(),
+          user_id: userId,
+          project_id: meeting.projectId,
+          kind: meeting.timesheetTypeId,
+          year,
+          week,
+          mon: null,
+          tue: null,
+          wed: null,
+          thu: null,
+          fri: null,
+          sat: null,
+          sun: null,
+          [dayCol]: round2(meeting.durationHours),
+          meeting_id: meeting.id,
+          meeting_breakdown: {
+            [meeting.id]: { day: dayCol, hours: meeting.durationHours },
+          },
+        };
+        const { error: insErr } = await supabase.from('APEX_TimeSheet').insert([newRow]);
+        if (insErr) {
+          // Handle rare concurrent insert hitting UNIQUE (user_id, project_id, year, week, kind)
+          if (insErr.code === '23505') {
+            const { data: retryExisting, error: retryFindErr } = await supabase
+              .from('APEX_TimeSheet')
+              .select('*')
+              .eq('user_id', userId)
+              .eq('project_id', meeting.projectId)
+              .eq('kind', meeting.timesheetTypeId)
+              .eq('year', year)
+              .eq('week', week)
+              .single();
+            if (retryFindErr) throw retryFindErr;
+            await applyToExisting(retryExisting);
+          } else {
+            throw insErr;
+          }
+        }
+      }
+    }
 
     await supabase
       .from('APEX_Meeting')
       .update({ timesheet_synced: true, updated_at: new Date().toISOString() })
       .eq('id', meeting.id);
+    return true;
   },
 
   async createMeeting(input: {
@@ -343,8 +498,8 @@ export const meetingService = {
     if (error) throw error;
 
     const meeting = mapMeeting(data);
-    await this.syncMeetingToTimeSheet(meeting);
-    return { ...meeting, timesheetSynced: meeting.durationHours > 0 };
+    const synced = await this.syncMeetingToTimeSheet(meeting);
+    return { ...meeting, timesheetSynced: synced };
   },
 
   async updateMeeting(
@@ -422,9 +577,10 @@ export const meetingService = {
       .single();
     if (updErr) throw updErr;
 
+    const prevMeeting = mapMeeting(existing);
     const meeting = mapMeeting(updated);
-    await this.syncMeetingToTimeSheet(meeting);
-    return meeting;
+    const synced = await this.syncMeetingToTimeSheet(meeting, prevMeeting);
+    return { ...meeting, timesheetSynced: synced };
   },
 
   async deleteMeeting(id: string): Promise<void> {
