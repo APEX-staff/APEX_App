@@ -89,9 +89,21 @@ export async function sendDesktopAlert(options: DesktopAlertOptions): Promise<vo
     onClick
   } = options;
 
+  const isFocused = typeof document !== 'undefined' && document.hasFocus();
+
   // 1. Play chime audio if enabled
-  if (playChime) {
+  if (playChime && !isFocused) {
     playNotificationChime();
+  }
+
+  // Always keep badge updated even when focused
+  if (isElectronEnvironment() && window.electronAPI && typeof badgeCount === 'number') {
+    window.electronAPI.setBadge(badgeCount);
+  }
+
+  // Suppress Windows desktop popup & taskbar flash when the app window is currently focused
+  if (isFocused) {
+    return;
   }
 
   // 2. Native Electron path
@@ -100,10 +112,6 @@ export async function sendDesktopAlert(options: DesktopAlertOptions): Promise<vo
 
     if (flash) {
       window.electronAPI.flashWindow(true);
-    }
-
-    if (typeof badgeCount === 'number') {
-      window.electronAPI.setBadge(badgeCount);
     }
     return;
   }

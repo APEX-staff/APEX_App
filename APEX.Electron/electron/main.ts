@@ -377,6 +377,14 @@ function createSystemTray(win: BrowserWindow) {
 function setupIpcHandlers() {
   // 1. Desktop Notification
   ipcMain.on('show-notification', (_event, { title, body, data }) => {
+    // Suppress OS toast notification when user is actively focused on an APEX window
+    const anyFocused =
+      (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() && !mainWindow.isMinimized()) ||
+      (quickReviewWindow && !quickReviewWindow.isDestroyed() && quickReviewWindow.isFocused() && !quickReviewWindow.isMinimized());
+    if (anyFocused) {
+      return;
+    }
+
     if (Notification.isSupported()) {
       const notif = new Notification({
         title: title || 'APEX Alert',

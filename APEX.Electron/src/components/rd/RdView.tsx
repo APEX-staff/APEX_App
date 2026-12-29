@@ -40,6 +40,8 @@ import {
   RD_TARGET_APPS,
 } from '@/services/rdService';
 import { notifyService } from '@/services/notifyService';
+import { messageService, RoomFileItem } from '@/services/messageService';
+import { MessageView } from '@/components/messages/MessageView';
 import { getSupabase } from '@/services/supabase';
 import {
   ApexActionButton,
@@ -121,6 +123,10 @@ export const RdView: React.FC = () => {
   // Drag & Drop Kanban
   const [draggedReqId, setDraggedReqId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<RdStatus | null>(null);
+
+  // Embedded real Chat Room (same MessageView as main Chat & Task Chat)
+  const [activeRdRoomId, setActiveRdRoomId] = useState<string | null>(null);
+  const [rdChatFiles, setRdChatFiles] = useState<RoomFileItem[]>([]);
 
   // Detail Drawer
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -413,24 +419,64 @@ export const RdView: React.FC = () => {
     return result;
   };
 
-  // Global Ctrl+V paste listener so pasting screenshots works regardless of focus inside New Request / Detail Chat
+  // Ensure selected R&D request has a real APEX_Message_Room (identical architecture to Task Chat)
   useEffect(() => {
-    if (!isNewOpen && !selectedRequest) return;
+    if (!selectedRequest) {
+      setActiveRdRoomId(null);
+      setRdChatFiles([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const managerIds = members.filter((m) => m.role === 'manager').map((m) => m.userId);
+        const memberIds = Array.from(
+          new Set([
+            selectedRequest.createdById,
+            ...selectedRequest.assigneeIds,
+            ...managerIds,
+            currentUser.id,
+          ].filter(Boolean))
+        );
+        const roomId = await messageService.openOrCreateRdRoom(
+          selectedRequest.chatRoomId,
+          `${selectedRequest.code} · ${selectedRequest.title}`,
+          selectedRequest.createdById || currentUser.id,
+          memberIds
+        );
+        if (!selectedRequest.chatRoomId && roomId) {
+          await rdService.updateRequest(selectedRequest.id, { chatRoomId: roomId }).catch(() => {});
+          if (!cancelled) {
+            setRequests((prev) =>
+              prev.map((r) => (r.id === selectedRequest.id ? { ...r, chatRoomId: roomId } : r))
+            );
+          }
+        }
+        if (!cancelled) {
+          setActiveRdRoomId(roomId);
+        }
+      } catch (err) {
+        console.error('Failed to open/create R&D chat room:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRequest?.id, selectedRequest?.chatRoomId, currentUser.id]);
+
+  // Global Ctrl+V paste listener only for New Request modal (MessageView handles its own Ctrl+V in details)
+  useEffect(() => {
+    if (!isNewOpen) return;
     const onGlobalPaste = (e: ClipboardEvent) => {
       const pasted = extractClipboardFiles(e.clipboardData);
       if (pasted.length === 0) return;
       e.preventDefault();
-      if (isNewOpen) {
-        setNewFiles((prev) => [...prev, ...pasted]);
-        pushToast('Pasted', `Added ${pasted.length} file(s) from clipboard.`, 'info');
-      } else if (selectedRequest) {
-        setChatPendingFiles((prev) => [...prev, ...pasted]);
-        pushToast('Pasted', `Added ${pasted.length} file(s) to chat.`, 'info');
-      }
+      setNewFiles((prev) => [...prev, ...pasted]);
+      pushToast('Pasted', `Added ${pasted.length} file(s) from clipboard.`, 'info');
     };
     window.addEventListener('paste', onGlobalPaste);
     return () => window.removeEventListener('paste', onGlobalPaste);
-  }, [isNewOpen, selectedRequest, pushToast]);
+  }, [isNewOpen, pushToast]);
 
   const renderUserCardOption = (opt: { value: string; label: string }) => {
     const u = userMap.get(opt.value);
@@ -554,6 +600,11 @@ export const RdView: React.FC = () => {
         ...(autoNextStatus ? { status: autoNextStatus } : {}),
       };
       await rdService.updateRequest(selectedRequest.id, patch);
+
+      const roomToSync = selectedRequest.chatRoomId || activeRdRoomId;
+      if (roomToSync) {
+        messageService.ensureRoomMembers(roomToSync, draftAssigneeIds).catch(() => {});
+      }
 
       setRequests((prev) =>
         prev.map((r) =>
@@ -1284,159 +1335,18 @@ export const RdView: React.FC = () => {
 
             {/* 2-Column Body */}
             <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-              {/* LEFT COLUMN: Discussion Chat */}
-              <div className="flex-1 min-w-0 flex flex-col border-r border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40">
-                <div className="px-4 py-2 border-b border-[var(--apex-base-border)] flex items-center justify-between bg-[var(--apex-control-bg)] shrink-0">
-                  <div className="flex items-center gap-2 text-[12px] font-semibold">
-                    <MessageSquare size={14} />
-                    <span>Discussion ({selectedComments.length})</span>
+              {/* LEFT COLUMN: Real Embedded Chat (identical to main Chat & Task Chat) */}
+              <div className="flex-1 min-w-0 flex flex-col border-r border-[var(--apex-base-border)] min-h-0">
+                {activeRdRoomId ? (
+                  <MessageView
+                    embeddedRoomId={activeRdRoomId}
+                    onRoomFilesChange={setRdChatFiles}
+                  />
+                ) : (
+                  <div className="flex-1 flex items-center justify-center bg-[var(--apex-base-bg)]/40">
+                    <ApexDotsLoader dotSize={8} />
                   </div>
-                  <span className="text-[10px] text-[#9A9A9A]">Ctrl+V paste image · files auto-sync to Attachments</span>
-                </div>
-
-                {/* Chat Messages */}
-                <div className="flex-1 overflow-y-auto p-3 space-y-3">
-                  {selectedComments.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-[11px] text-[#9A9A9A] italic">
-                      No messages yet. Start the discussion!
-                    </div>
-                  ) : (
-                    selectedComments.map((c) => {
-                      const isMine = c.userId === currentUser.id;
-                      const u = c.userId ? userMap.get(c.userId) : undefined;
-                      const attached = chatFilesByCommentId.get(c.id) || [];
-                      return (
-                        <div key={c.id} className={`flex gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}>
-                          {!isMine && (
-                            <ApexAvatar
-                              src={u?.avatar}
-                              name={u?.name || '?'}
-                              initials={u?.initials}
-                              color={u?.color}
-                              size={28}
-                            />
-                          )}
-                          <div className={`max-w-[78%] flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
-                            <div className="flex items-center gap-1.5 mb-0.5 px-1">
-                              {!isMine && <span className="text-[10px] font-semibold">{u?.name || 'User'}</span>}
-                              <span className="text-[10px] text-[#9A9A9A]">{formatDateShort(c.createdAt)}</span>
-                            </div>
-                            <div
-                              className={`px-3 py-2 rounded-[8px] text-[12px] whitespace-pre-wrap select-text border ${
-                                isMine
-                                  ? 'bg-[var(--apex-theme-action-bg)]/12 border-[var(--apex-theme-action-bg)]/40 text-[var(--apex-base-fg)]'
-                                  : 'bg-[var(--apex-control-bg)] border-[var(--apex-base-border)]'
-                              }`}
-                            >
-                              {c.body && <div>{c.body}</div>}
-                              {attached.length > 0 && (
-                                <div className={`space-y-1.5 ${c.body ? 'mt-2' : ''}`}>
-                                  {attached.map((f) =>
-                                    isImageMime(f.fileType, f.fileName) ? (
-                                      <button
-                                        key={f.id}
-                                        type="button"
-                                        onClick={() => setPreviewFile(f)}
-                                        className="block rounded overflow-hidden border border-[var(--apex-base-border)] hover:opacity-90"
-                                      >
-                                        <img
-                                          src={f.fileUrl}
-                                          alt={f.fileName}
-                                          className="max-w-[260px] max-h-[180px] object-cover"
-                                        />
-                                      </button>
-                                    ) : (
-                                      <button
-                                        key={f.id}
-                                        type="button"
-                                        onClick={() => setPreviewFile(f)}
-                                        className="flex items-center gap-2 px-2 py-1.5 rounded bg-[var(--apex-base-bg)] border border-[var(--apex-base-border)] hover:underline text-left w-full"
-                                      >
-                                        {renderFileIcon(f)}
-                                        <span className="text-[11px] truncate flex-1">{f.fileName}</span>
-                                        <span className="text-[10px] text-[#9A9A9A] shrink-0">{formatFileSize(f.fileSize)}</span>
-                                      </button>
-                                    )
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={chatBottomRef} />
-                </div>
-
-                {/* Chat Composer */}
-                <div className="p-2.5 border-t border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] shrink-0 space-y-2">
-                  {chatPendingFiles.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {chatPendingFiles.map((f, idx) => (
-                        <div
-                          key={`${f.name}-${idx}`}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--apex-base-bg)] border border-[var(--apex-base-border)] text-[10px] max-w-[200px]"
-                        >
-                          {renderFileIcon({ fileType: f.type, fileName: f.name })}
-                          <span className="truncate">{f.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => setChatPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                            className="text-red-500 hover:bg-red-500/10 rounded p-0.5 shrink-0"
-                          >
-                            <X size={10} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-end gap-2">
-                    <input
-                      ref={chatFileInputRef}
-                      type="file"
-                      multiple
-                      accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.zip,.txt"
-                      className="hidden"
-                      onChange={(e) => {
-                        const picked = Array.from(e.target.files || []);
-                        if (picked.length > 0) setChatPendingFiles((prev) => [...prev, ...picked]);
-                        if (chatFileInputRef.current) chatFileInputRef.current.value = '';
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={isSendingComment}
-                      onClick={() => chatFileInputRef.current?.click()}
-                      className="apex-icon-btn shrink-0"
-                      title="Attach file to chat"
-                    >
-                      <Paperclip size={16} />
-                    </button>
-                    <textarea
-                      rows={2}
-                      value={commentInput}
-                      onChange={(e) => setCommentInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          handleSendComment();
-                        }
-                      }}
-                      placeholder="Write a message... (Enter to send, Ctrl+V paste image)"
-                      className="flex-1 p-2 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-base-bg)] text-[12px] focus:outline-none select-text resize-none"
-                    />
-                    <ApexActionButton
-                      type="button"
-                      loading={isSendingComment}
-                      disabled={!commentInput.trim() && chatPendingFiles.length === 0}
-                      onClick={handleSendComment}
-                      className="px-3 h-[34px] shrink-0"
-                    >
-                      <Send size={13} />
-                    </ApexActionButton>
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* RIGHT COLUMN: Order Details, Assignment Lock, Description & Attachments */}
@@ -1755,40 +1665,52 @@ export const RdView: React.FC = () => {
 
                   <div className="pt-2 border-t border-[var(--apex-base-border)]">
                     <div className="text-[11px] font-semibold text-[#9A9A9A] mb-1.5">
-                      From Chat ({selectedChatFiles.length})
+                      From Chat ({rdChatFiles.length})
                     </div>
-                    {selectedChatFiles.length === 0 ? (
+                    {rdChatFiles.length === 0 ? (
                       <div className="text-[11px] text-[#9A9A9A] italic py-1">No files shared in chat yet.</div>
                     ) : (
                       <div className="space-y-1.5">
-                        {selectedChatFiles.map((f) => (
-                          <div
-                            key={f.id}
-                            className="flex items-center justify-between gap-2 p-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setPreviewFile(f)}
-                              className="flex items-center gap-2 min-w-0 text-left hover:underline flex-1"
+                        {rdChatFiles.map((f) => {
+                          const asRdFile: RdFile = {
+                            id: f.id,
+                            requestId: selectedRequest.id,
+                            fileName: f.fileName,
+                            fileUrl: f.publicUrl,
+                            fileType: f.mime || '',
+                            fileSize: f.bytes || 0,
+                            source: 'chat',
+                            createdAt: f.createdAt,
+                          };
+                          return (
+                            <div
+                              key={f.id}
+                              className="flex items-center justify-between gap-2 p-2 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
                             >
-                              {isImageMime(f.fileType, f.fileName) ? (
-                                <img src={f.fileUrl} alt={f.fileName} className="w-8 h-8 rounded object-cover shrink-0 border border-[var(--apex-base-border)]" />
-                              ) : (
-                                renderFileIcon(f)
-                              )}
-                              <span className="text-[11px] truncate">{f.fileName}</span>
-                            </button>
-                            <a
-                              href={f.fileUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="p-1 text-[#9A9A9A] hover:text-[var(--apex-theme-action-bg)] shrink-0"
-                              title="Download / Open"
-                            >
-                              <Download size={12} />
-                            </a>
-                          </div>
-                        ))}
+                              <button
+                                type="button"
+                                onClick={() => setPreviewFile(asRdFile)}
+                                className="flex items-center gap-2 min-w-0 text-left hover:underline flex-1"
+                              >
+                                {isImageMime(f.mime || '', f.fileName) ? (
+                                  <img src={f.publicUrl} alt={f.fileName} className="w-8 h-8 rounded object-cover shrink-0 border border-[var(--apex-base-border)]" />
+                                ) : (
+                                  renderFileIcon({ fileType: f.mime || '', fileName: f.fileName })
+                                )}
+                                <span className="text-[11px] truncate">{f.fileName}</span>
+                              </button>
+                              <a
+                                href={f.publicUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1 text-[#9A9A9A] hover:text-[var(--apex-theme-action-bg)] shrink-0"
+                                title="Download / Open"
+                              >
+                                <Download size={12} />
+                              </a>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

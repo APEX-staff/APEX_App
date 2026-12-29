@@ -19,6 +19,7 @@ export interface RdRequest {
   assignedToId?: string;
   assigneeIds: string[];
   assignmentLocked: boolean;
+  chatRoomId?: string;
   dueDate?: string;
   layout?: string;
   createdAt: string;
@@ -106,6 +107,7 @@ const mapRequest = (r: any): RdRequest => {
     assignedToId: assigneeIds[0] || undefined,
     assigneeIds,
     assignmentLocked: Boolean(r.assignment_locked),
+    chatRoomId: r.chat_room_id || undefined,
     dueDate: r.due_date || undefined,
     layout: r.layout || undefined,
     createdAt: r.created_at,
@@ -224,6 +226,7 @@ export const rdService = {
       assignedToId: string | null;
       assigneeIds: string[];
       assignmentLocked: boolean;
+      chatRoomId: string | null;
       dueDate: string | null;
       layout: string;
     }>
@@ -244,6 +247,7 @@ export const rdService = {
       payload.assignee_ids = patch.assignedToId ? [patch.assignedToId] : [];
     }
     if (patch.assignmentLocked !== undefined) payload.assignment_locked = patch.assignmentLocked;
+    if (patch.chatRoomId !== undefined) payload.chat_room_id = patch.chatRoomId;
     if (patch.dueDate !== undefined) payload.due_date = patch.dueDate;
     if (patch.layout !== undefined) payload.layout = patch.layout;
 

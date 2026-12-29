@@ -466,6 +466,72 @@ export const messageService = {
     return room.id;
   },
 
+  async openOrCreateRdRoom(
+    existingRoomId: string | undefined,
+    rdTitle: string,
+    creatorId: string,
+    memberIds: string[]
+  ): Promise<string> {
+    const supabase = getSupabase();
+    if (existingRoomId) {
+      await this.ensureRoomMembers(existingRoomId, [creatorId, ...memberIds]);
+      return existingRoomId;
+    }
+
+    const now = new Date().toISOString();
+    const { data: room, error } = await supabase
+      .from('APEX_Message_Room')
+      .insert([
+        {
+          kind: 'group',
+          title: `[R&D] ${rdTitle}`,
+          create_by_id: creatorId,
+          created_at: now,
+          update_at: now,
+        },
+      ])
+      .select('id')
+      .single();
+
+    if (error) throw error;
+
+    const uniqueMembers = Array.from(new Set([creatorId, ...memberIds.filter(Boolean)]));
+    await supabase.from('APEX_Message_Member').insert(
+      uniqueMembers.map((uId) => ({
+        room_id: room.id,
+        user_id: uId,
+        is_admin: uId === creatorId,
+        pinned: false,
+        created_at: now,
+      }))
+    );
+
+    return room.id;
+  },
+
+  async ensureRoomMembers(roomId: string, memberIds: string[]): Promise<void> {
+    const cleanIds = Array.from(new Set(memberIds.filter(Boolean)));
+    if (!roomId || cleanIds.length === 0) return;
+    const supabase = getSupabase();
+    const { data: existing } = await supabase
+      .from('APEX_Message_Member')
+      .select('user_id')
+      .eq('room_id', roomId);
+    const have = new Set((existing || []).map((r: any) => r.user_id));
+    const missing = cleanIds.filter((id) => !have.has(id));
+    if (missing.length === 0) return;
+    const now = new Date().toISOString();
+    await supabase.from('APEX_Message_Member').insert(
+      missing.map((uId) => ({
+        room_id: roomId,
+        user_id: uId,
+        is_admin: false,
+        pinned: false,
+        created_at: now,
+      }))
+    );
+  },
+
   async fetchRoomFiles(roomId: string): Promise<RoomFileItem[]> {
     const supabase = getSupabase();
     const { data } = await supabase

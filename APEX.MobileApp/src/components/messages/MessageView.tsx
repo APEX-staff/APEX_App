@@ -65,7 +65,11 @@ const formatShortTime = (iso?: string) => {
   }
 };
 
-export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode = false }) => {
+export const MessageView: React.FC<{
+  compactMode?: boolean;
+  embeddedRoomId?: string;
+  onRoomFilesChange?: (files: RoomFileItem[]) => void;
+}> = ({ compactMode = false, embeddedRoomId, onRoomFilesChange }) => {
   const { users, currentUser, activeMessageRoomId, setActiveMessageRoomId, can, pushToast } = useAppStore();
 
   const canInteract = can('interact');
@@ -74,14 +78,14 @@ export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode =
     [users, currentUser.id]
   );
 
-  const [selectedMode, setSelectedMode] = useState<'user' | 'room'>('user');
+  const [selectedMode, setSelectedMode] = useState<'user' | 'room'>(embeddedRoomId ? 'room' : 'user');
   const [activeUserId, setActiveUserId] = useState<string>(() => otherUsers[0]?.id || '');
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(embeddedRoomId || null);
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [searchUser, setSearchUser] = useState('');
   const [chatQuery, setChatQuery] = useState('');
   const [isSearchInChatOpen, setIsSearchInChatOpen] = useState(false);
-  const [isInfoOpen, setIsInfoOpen] = useState(!compactMode);
+  const [isInfoOpen, setIsInfoOpen] = useState(!compactMode && !embeddedRoomId);
   const [inputText, setInputText] = useState('');
   const [draftFiles, setDraftFiles] = useState<File[]>([]);
 
@@ -136,12 +140,19 @@ export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode =
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
-    if (activeMessageRoomId) {
+    if (embeddedRoomId) {
+      setSelectedMode('room');
+      setActiveRoomId(embeddedRoomId);
+    }
+  }, [embeddedRoomId]);
+
+  useEffect(() => {
+    if (activeMessageRoomId && !embeddedRoomId) {
       setSelectedMode('room');
       setActiveRoomId(activeMessageRoomId);
       setActiveMessageRoomId(null);
     }
-  }, [activeMessageRoomId, setActiveMessageRoomId]);
+  }, [activeMessageRoomId, setActiveMessageRoomId, embeddedRoomId]);
 
   useEffect(() => {
     if (!activeUserId && otherUsers.length > 0) {
@@ -195,6 +206,7 @@ export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode =
     messageRoomDataCache.set(targetRoomId, { messages: mappedLines, roomFiles: files });
     setMessages(mappedLines);
     setRoomFiles(files);
+    onRoomFilesChange?.(files);
   };
 
   useEffect(() => {
@@ -226,6 +238,7 @@ export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode =
           if (!cancelled) {
             setMessages(cached.messages);
             setRoomFiles(cached.roomFiles);
+            onRoomFilesChange?.(cached.roomFiles);
             setLoadingChat(false);
           }
           messageService.markRoomRead(targetRoomId, currentUser.id).catch(() => {});
@@ -247,6 +260,7 @@ export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode =
         messageRoomDataCache.set(targetRoomId, { messages: mappedLines, roomFiles: files });
         setMessages(mappedLines);
         setRoomFiles(files);
+        onRoomFilesChange?.(files);
         await messageService.markRoomRead(targetRoomId, currentUser.id);
         notifyService.markContextRead(currentUser.id, { roomId: targetRoomId }).catch(() => {});
         reloadRooms().catch(() => {});
@@ -684,7 +698,7 @@ export const MessageView: React.FC<{ compactMode?: boolean }> = ({ compactMode =
         compactMode ? 'flex-col relative' : 'flex-row'
       } h-full min-h-0 overflow-hidden bg-white dark:bg-[#2A2A2A] select-none text-[#1F1F1F] dark:text-[#F3F3F3]`}
     >
-      {compactMode ? (
+      {embeddedRoomId ? null : compactMode ? (
         /* Compact Top Card Combobox with Filter for Quick Review */
         <div className="p-2 border-b border-[#E5E5E5] dark:border-[#4E4E4E] bg-[#F3F3F3] dark:bg-[#3A3A3A] flex items-center space-x-1.5 shrink-0">
           <div className="flex-1 min-w-0">

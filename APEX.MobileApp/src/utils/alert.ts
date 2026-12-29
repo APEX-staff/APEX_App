@@ -41,6 +41,11 @@ export function playNotificationSound(): void {
 // Request permission and display native Desktop Notification
 export function triggerDesktopNotification(title: string, body?: string): void {
   try {
+    // Suppress Windows desktop notification when the app window is focused
+    if (typeof document !== 'undefined' && document.hasFocus()) {
+      return;
+    }
+
     // 1. Electron bridge if available
     const win = window as any;
     if (win.electronAPI?.showNotification) {
