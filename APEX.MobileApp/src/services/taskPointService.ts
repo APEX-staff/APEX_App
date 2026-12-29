@@ -22,7 +22,7 @@ export interface TaskPointRecord {
 }
 
 export const isModelingTeam = (team?: string | null): boolean =>
-  (team || '').toUpperCase().includes('MODELING');
+  /model+ing/i.test((team || '').trim());
 
 /**
  * Auto timeline point calculation:
