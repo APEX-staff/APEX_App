@@ -193,6 +193,7 @@ export const setupService = {
       timesheet_view_all: Boolean(r.timesheet_view_all),
       timesheet_export: Boolean(r.timesheet_export),
       notify_task_edit: Boolean(r.notify_task_edit),
+      can_view_points: Boolean(r.can_view_points),
       user_add: Boolean(r.user_add),
       user_edit: Boolean(r.user_edit),
       user_delete: Boolean(r.user_delete),

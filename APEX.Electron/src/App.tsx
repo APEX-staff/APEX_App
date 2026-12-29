@@ -18,6 +18,7 @@ const MessageView = lazy(() => import('@/components/messages/MessageView').then(
 const ProjectView = lazy(() => import('@/components/projects/ProjectView').then((m) => ({ default: m.ProjectView })));
 const MeetingView = lazy(() => import('@/components/meeting/MeetingView').then((m) => ({ default: m.MeetingView })));
 const RdView = lazy(() => import('@/components/rd/RdView').then((m) => ({ default: m.RdView })));
+const PointsView = lazy(() => import('@/components/points/PointsView').then((m) => ({ default: m.PointsView })));
 const NotifyView = lazy(() => import('@/components/notifications/NotifyView').then((m) => ({ default: m.NotifyView })));
 const LeaveView = lazy(() => import('@/components/leave/LeaveView').then((m) => ({ default: m.LeaveView })));
 const SetupView = lazy(() => import('@/components/setup/SetupView').then((m) => ({ default: m.SetupView })));
@@ -140,6 +141,9 @@ export const App: React.FC = () => {
       case 'RD':
       case 'rd':
         return 'RD';
+      case 'Points':
+      case 'points':
+        return 'Points';
       case 'Notify':
       case 'notifications':
         return 'Notify';
@@ -172,6 +176,7 @@ export const App: React.FC = () => {
     { key: 'Project', element: <ProjectView /> },
     { key: 'Meeting', element: <MeetingView /> },
     { key: 'RD', element: <RdView /> },
+    { key: 'Points', element: <PointsView /> },
     { key: 'Notify', element: <NotifyView /> },
     { key: 'Leave', element: <LeaveView /> },
     { key: 'Setup', element: <SetupView /> },

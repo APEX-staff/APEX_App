@@ -69,6 +69,16 @@ const mapRow = (r: any): TaskPointRecord => ({
 });
 
 export const taskPointService = {
+  async fetchAllPoints(): Promise<TaskPointRecord[]> {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_Task_Point')
+      .select('*')
+      .order('scored_at', { ascending: false, nullsFirst: false });
+    if (error || !data) return [];
+    return data.map(mapRow);
+  },
+
   async fetchPoint(taskId: string): Promise<TaskPointRecord | null> {
     const supabase = getSupabase();
     const { data, error } = await supabase

@@ -31,6 +31,7 @@ export interface RoleGrant {
   timesheet_view_all?: boolean;
   timesheet_export?: boolean;
   notify_task_edit?: boolean;
+  can_view_points?: boolean;
   user_add: boolean;
   user_edit: boolean;
   user_delete: boolean;

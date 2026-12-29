@@ -36,6 +36,7 @@ const PERMISSION_FLAGS: { key: PermissionFlag; label: string }[] = [
   { key: 'timesheet_view_all', label: 'View all timesheets' },
   { key: 'timesheet_export', label: 'Export Excel' },
   { key: 'notify_task_edit', label: 'Receive task edit notify' },
+  { key: 'can_view_points', label: 'View Points tab' },
   { key: 'user_add', label: 'User add' },
   { key: 'user_edit', label: 'User edit' },
   { key: 'user_delete', label: 'User delete' },
@@ -1040,7 +1041,7 @@ export const SetupView: React.FC = () => {
                         },
                         {
                           group: 'Task',
-                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete', 'can_edit_task_20m', 'notify_task_edit'] as PermissionFlag[],
+                          keys: ['see_tasks', 'can_assign', 'can_write', 'can_delete', 'can_edit_task_20m', 'notify_task_edit', 'can_view_points'] as PermissionFlag[],
                         },
                         {
                           group: 'Borrow',

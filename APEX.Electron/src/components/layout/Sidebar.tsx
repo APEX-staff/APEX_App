@@ -8,6 +8,7 @@ import {
   Briefcase,
   FlaskConical,
   Video,
+  Award,
   Bell,
   Palmtree,
   Settings,
@@ -77,6 +78,9 @@ export const Sidebar: React.FC = () => {
     if (activeTab === 'Setup' && !can('can_setup')) {
       setActiveTab('Task');
     }
+    if (activeTab === 'Points' && !can('can_view_points')) {
+      setActiveTab('Task');
+    }
   }, [activeTab, can, setActiveTab]);
 
   const openTaskCount = tasks.filter((tk) => {
@@ -107,6 +111,7 @@ export const Sidebar: React.FC = () => {
   ];
 
   const bottomItems: { id: NavTab; label: string; icon: LucideIcon; badge?: number | null }[] = [
+    ...(can('can_view_points') ? [{ id: 'Points' as NavTab, label: 'Points', icon: Award }] : []),
     { id: 'Notify', label: t(language, 'Notify'), icon: Bell, badge: unreadNotifyCount > 0 ? unreadNotifyCount : null },
     { id: 'Leave', label: t(language, 'Leave'), icon: Palmtree, badge: pendingLeaveReviewCount > 0 ? pendingLeaveReviewCount : null },
     ...(can('can_setup') ? [{ id: 'Setup' as NavTab, label: t(language, 'Setup'), icon: Settings }] : []),
