@@ -24,6 +24,7 @@ import {
   RdFile,
   RdComment,
   RdMember,
+  RdOption,
   RdCategory,
   RdPriority,
   RdStatus,
@@ -71,7 +72,27 @@ export const RdView: React.FC = () => {
   const [files, setFiles] = useState<RdFile[]>([]);
   const [comments, setComments] = useState<RdComment[]>([]);
   const [members, setMembers] = useState<RdMember[]>([]);
+  const [rdOptions, setRdOptions] = useState<RdOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  const categoryList = useMemo(() => {
+    const rows = rdOptions.filter((o) => o.kind === 'category');
+    return rows.length > 0
+      ? rows.map((o) => ({ value: o.value as RdCategory, label: o.label, color: o.color || '#2563EB' }))
+      : RD_CATEGORIES;
+  }, [rdOptions]);
+
+  const priorityList = useMemo(() => {
+    const rows = rdOptions.filter((o) => o.kind === 'priority');
+    return rows.length > 0
+      ? rows.map((o) => ({ value: o.value as RdPriority, label: o.label, color: o.color || '#64748B' }))
+      : RD_PRIORITIES;
+  }, [rdOptions]);
+
+  const targetAppList = useMemo(() => {
+    const rows = rdOptions.filter((o) => o.kind === 'target_app');
+    return rows.length > 0 ? rows.map((o) => o.label) : RD_TARGET_APPS;
+  }, [rdOptions]);
 
   const [viewMode, setViewMode] = useState<'board' | 'table'>('board');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'mine' | 'assigned'>('all');
@@ -122,16 +143,18 @@ export const RdView: React.FC = () => {
   const loadAll = useCallback(async (showSpinner = false) => {
     if (showSpinner) setIsLoading(true);
     try {
-      const [reqs, fls, cmts, mems] = await Promise.all([
+      const [reqs, fls, cmts, mems, opts] = await Promise.all([
         rdService.fetchRequests(),
         rdService.fetchFiles(),
         rdService.fetchComments(),
         rdService.fetchMembers(),
+        rdService.fetchOptions().catch(() => [] as RdOption[]),
       ]);
       setRequests(reqs);
       setFiles(fls);
       setComments(cmts);
       setMembers(mems);
+      if (opts.length > 0) setRdOptions(opts);
     } catch (err) {
       console.error('Failed to load R&D data:', err);
       pushToast('Error', 'Could not load R&D requests.', 'error');
@@ -152,6 +175,7 @@ export const RdView: React.FC = () => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_File' }, () => loadAll(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_Comment' }, () => loadAll(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_Member' }, () => loadAll(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_Option' }, () => loadAll(false))
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
@@ -393,8 +417,8 @@ export const RdView: React.FC = () => {
     return <Paperclip size={14} className="text-[#9A9A9A] shrink-0" />;
   };
 
-  const catMeta = (c: RdCategory) => RD_CATEGORIES.find((x) => x.value === c) || RD_CATEGORIES[0];
-  const priMeta = (p: RdPriority) => RD_PRIORITIES.find((x) => x.value === p) || RD_PRIORITIES[1];
+  const catMeta = (c: RdCategory) => categoryList.find((x) => x.value === c) || { value: c, label: c, color: '#2563EB' };
+  const priMeta = (p: RdPriority) => priorityList.find((x) => x.value === p) || { value: p, label: p, color: '#64748B' };
   const stMeta = (s: RdStatus) => RD_STATUSES.find((x) => x.value === s) || RD_STATUSES[0];
 
   return (
@@ -448,7 +472,7 @@ export const RdView: React.FC = () => {
             className="w-[115px]"
             options={[
               { value: 'all', label: 'All Types' },
-              ...RD_CATEGORIES.map((c) => ({ value: c.value, label: c.label })),
+              ...categoryList.map((c) => ({ value: c.value, label: c.label })),
             ]}
           />
 
@@ -458,7 +482,7 @@ export const RdView: React.FC = () => {
             className="w-[120px]"
             options={[
               { value: 'all', label: 'All Priority' },
-              ...RD_PRIORITIES.map((p) => ({ value: p.value, label: p.label })),
+              ...priorityList.map((p) => ({ value: p.value, label: p.label })),
             ]}
           />
 
@@ -736,7 +760,7 @@ export const RdView: React.FC = () => {
                 <ApexSelect
                   value={newCategory}
                   onChange={(v) => setNewCategory(v as RdCategory)}
-                  options={RD_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+                  options={categoryList.map((c) => ({ value: c.value, label: c.label }))}
                 />
               </div>
               <div>
@@ -744,7 +768,7 @@ export const RdView: React.FC = () => {
                 <ApexSelect
                   value={newPriority}
                   onChange={(v) => setNewPriority(v as RdPriority)}
-                  options={RD_PRIORITIES.map((p) => ({ value: p.value, label: p.label }))}
+                  options={priorityList.map((p) => ({ value: p.value, label: p.label }))}
                 />
               </div>
               <div>
@@ -752,7 +776,7 @@ export const RdView: React.FC = () => {
                 <ApexSelect
                   value={newTargetApp}
                   onChange={setNewTargetApp}
-                  options={RD_TARGET_APPS.map((a) => ({ value: a, label: a }))}
+                  options={targetAppList.map((a) => ({ value: a, label: a }))}
                 />
               </div>
             </div>
@@ -934,7 +958,7 @@ export const RdView: React.FC = () => {
                     value={selectedRequest.priority}
                     disabled={!canEditSelected(selectedRequest)}
                     onChange={(v) => handleUpdateField(selectedRequest, { priority: v as RdPriority })}
-                    options={RD_PRIORITIES.map((p) => ({ value: p.value, label: p.label }))}
+                    options={priorityList.map((p) => ({ value: p.value, label: p.label }))}
                   />
                 </div>
                 <div>
@@ -943,7 +967,7 @@ export const RdView: React.FC = () => {
                     value={selectedRequest.category}
                     disabled={!canEditSelected(selectedRequest)}
                     onChange={(v) => handleUpdateField(selectedRequest, { category: v as RdCategory })}
-                    options={RD_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+                    options={categoryList.map((c) => ({ value: c.value, label: c.label }))}
                   />
                 </div>
                 <div>

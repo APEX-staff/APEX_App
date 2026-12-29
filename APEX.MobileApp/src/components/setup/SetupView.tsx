@@ -2,6 +2,7 @@
 import { Trash2, ChevronDown } from 'lucide-react';
 import { setupService, SetupTeam } from '@/services/setupService';
 import { timesheetService, TimeSheetTypeOption, sortTimeSheetTypes } from '@/services/timesheetService';
+import { rdService, RdOption, RdOptionKind } from '@/services/rdService';
 import { getSupabase } from '@/services/supabase';
 import { useAppStore } from '@/store/useAppStore';
 import { RoleGrant, PermissionFlag } from '@/utils/permissionUtils';
@@ -56,11 +57,73 @@ export const SetupView: React.FC = () => {
   } = useAppStore();
 
   const adminApp = isAdminApp();
-  const availableTabs: ('Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status')[] = adminApp
-    ? ['Default', 'Team', 'Role', 'TimeSheet', 'Status']
+  const availableTabs: ('Default' | 'Team' | 'Role' | 'TimeSheet' | 'R&D' | 'Status')[] = adminApp
+    ? ['Default', 'Team', 'Role', 'TimeSheet', 'R&D', 'Status']
     : ['Default', 'Team', 'Role'];
 
-  const [activeSetupTab, setActiveSetupTab] = useState<'Default' | 'Team' | 'Role' | 'TimeSheet' | 'Status'>('Default');
+  const [activeSetupTab, setActiveSetupTab] = useState<'Default' | 'Team' | 'Role' | 'TimeSheet' | 'R&D' | 'Status'>('Default');
+
+  // R&D tab options (Target App, Type/Category, Priority)
+  const [rdOptions, setRdOptions] = useState<RdOption[]>([]);
+  const [newRdApp, setNewRdApp] = useState('');
+  const [newRdType, setNewRdType] = useState('');
+  const [newRdTypeColor, setNewRdTypeColor] = useState('#2563EB');
+  const [newRdPriority, setNewRdPriority] = useState('');
+  const [newRdPriorityColor, setNewRdPriorityColor] = useState('#D97706');
+
+  useEffect(() => {
+    rdService
+      .fetchOptions()
+      .then((opts) => setRdOptions(opts))
+      .catch(() => {});
+  }, []);
+
+  const handleAddRdOption = async (kind: RdOptionKind, rawLabel: string, color?: string) => {
+    const label = rawLabel.trim();
+    if (!label) return;
+    const value = kind === 'target_app' ? label : label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || label.toLowerCase();
+    const existing = rdOptions.filter((o) => o.kind === kind);
+    if (existing.some((o) => o.value.toLowerCase() === value.toLowerCase() || o.label.toLowerCase() === label.toLowerCase())) {
+      pushToast('Duplicate', `"${label}" already exists.`, 'error');
+      return;
+    }
+    try {
+      const created = await rdService.upsertOption({
+        kind,
+        value,
+        label,
+        color: kind === 'target_app' ? undefined : color,
+        sortOrder: existing.reduce((m, o) => Math.max(m, o.sortOrder), 0) + 1,
+      });
+      setRdOptions((prev) => [...prev, created]);
+      if (kind === 'target_app') setNewRdApp('');
+      if (kind === 'category') setNewRdType('');
+      if (kind === 'priority') setNewRdPriority('');
+      pushToast('Added', `Added "${created.label}".`, 'success');
+    } catch (err: any) {
+      pushToast('Error', err?.message || 'Could not add option.', 'error');
+    }
+  };
+
+  const handleUpdateRdOption = async (opt: RdOption, patch: Partial<Pick<RdOption, 'label' | 'color'>>) => {
+    const updated: RdOption = { ...opt, ...patch };
+    setRdOptions((prev) => prev.map((o) => (o.id === opt.id ? updated : o)));
+    try {
+      await rdService.upsertOption(updated);
+    } catch (err: any) {
+      pushToast('Error', err?.message || 'Could not update option.', 'error');
+    }
+  };
+
+  const handleDeleteRdOption = async (opt: RdOption) => {
+    setRdOptions((prev) => prev.filter((o) => o.id !== opt.id));
+    try {
+      await rdService.deleteOption(opt.id);
+      pushToast('Deleted', `Removed "${opt.label}".`, 'info');
+    } catch (err: any) {
+      pushToast('Error', err?.message || 'Could not delete option.', 'error');
+    }
+  };
 
   // Default tab
   const [mailChecked, setMailChecked] = useState(appSettings.mail);
@@ -1144,6 +1207,129 @@ export const SetupView: React.FC = () => {
             <button type="button" onClick={handleSaveStatusColors} className={btnMainCls}>
               Save
             </button>
+          </div>
+        )}
+
+        {/* TAB: R&D (Target App, Type, Priority) */}
+        {adminApp && activeSetupTab === 'R&D' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-full overflow-y-auto pb-2">
+            {(
+              [
+                {
+                  kind: 'target_app' as RdOptionKind,
+                  title: 'Target App',
+                  hasColor: false,
+                  inputVal: newRdApp,
+                  setInputVal: setNewRdApp,
+                  colorVal: '#2563EB',
+                  setColorVal: () => {},
+                  hint: 'e.g. Revit Add-in',
+                },
+                {
+                  kind: 'category' as RdOptionKind,
+                  title: 'Type',
+                  hasColor: true,
+                  inputVal: newRdType,
+                  setInputVal: setNewRdType,
+                  colorVal: newRdTypeColor,
+                  setColorVal: setNewRdTypeColor,
+                  hint: 'e.g. Fix, Feature',
+                },
+                {
+                  kind: 'priority' as RdOptionKind,
+                  title: 'Priority',
+                  hasColor: true,
+                  inputVal: newRdPriority,
+                  setInputVal: setNewRdPriority,
+                  colorVal: newRdPriorityColor,
+                  setColorVal: setNewRdPriorityColor,
+                  hint: 'e.g. Critical',
+                },
+              ] as const
+            ).map((col) => {
+              const items = rdOptions.filter((o) => o.kind === col.kind);
+              return (
+                <div
+                  key={col.kind}
+                  className="bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)] rounded-[6px] p-4 flex flex-col min-h-[320px]"
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[13px] font-semibold">{col.title}</span>
+                    <span className="text-[11px] text-[#9A9A9A]">{items.length}</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 mb-3">
+                    {col.hasColor && (
+                      <input
+                        type="color"
+                        value={col.colorVal}
+                        onChange={(e) => col.setColorVal(e.target.value)}
+                        className="w-[30px] h-[30px] p-0.5 rounded-[4px] border border-[var(--apex-popup-border)] bg-transparent cursor-pointer shrink-0"
+                        title="Pick color"
+                      />
+                    )}
+                    <ApexTextBox
+                      value={col.inputVal}
+                      onChange={col.setInputVal}
+                      hint={col.hint}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAddRdOption(col.kind, col.inputVal, col.colorVal);
+                      }}
+                      className="flex-1 min-w-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddRdOption(col.kind, col.inputVal, col.colorVal)}
+                      className={`${btnMainCls} shrink-0 px-3`}
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto space-y-1.5">
+                    {items.length === 0 ? (
+                      <div className="text-[11px] text-[#9A9A9A] italic text-center py-6">No items</div>
+                    ) : (
+                      items.map((opt) => (
+                        <div
+                          key={opt.id}
+                          className="flex items-center gap-1.5 p-1.5 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/40"
+                        >
+                          {col.hasColor && (
+                            <input
+                              type="color"
+                              value={opt.color || '#2563EB'}
+                              onChange={(e) => handleUpdateRdOption(opt, { color: e.target.value })}
+                              className="w-[24px] h-[24px] p-0.5 rounded border border-[var(--apex-popup-border)] bg-transparent cursor-pointer shrink-0"
+                              title="Change color"
+                            />
+                          )}
+                          <input
+                            type="text"
+                            value={opt.label}
+                            onChange={(e) =>
+                              setRdOptions((prev) =>
+                                prev.map((x) => (x.id === opt.id ? { ...x, label: e.target.value } : x))
+                              )
+                            }
+                            onBlur={() => handleUpdateRdOption(opt, { label: opt.label.trim() || opt.value })}
+                            className="flex-1 min-w-0 h-[26px] px-2 rounded-[4px] border border-transparent focus:border-[var(--apex-popup-border)] bg-transparent text-[12px] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRdOption(opt)}
+                            className="p-1 rounded text-red-500 hover:bg-red-500/10 shrink-0"
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

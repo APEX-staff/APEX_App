@@ -42,6 +42,17 @@ export interface RdComment {
   createdAt: string;
 }
 
+export type RdOptionKind = 'target_app' | 'category' | 'priority';
+
+export interface RdOption {
+  id: string;
+  kind: RdOptionKind;
+  value: string;
+  label: string;
+  color?: string;
+  sortOrder: number;
+}
+
 export interface RdMember {
   userId: string;
   role: RdMemberRole;
@@ -289,6 +300,56 @@ export const rdService = {
   async removeMember(userId: string): Promise<void> {
     const supabase = getSupabase();
     const { error } = await supabase.from('APEX_RD_Member').delete().eq('user_id', userId);
+    if (error) throw error;
+  },
+
+  async fetchOptions(): Promise<RdOption[]> {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_RD_Option')
+      .select('id, kind, value, label, color, sort_order')
+      .order('sort_order', { ascending: true })
+      .order('label', { ascending: true });
+    if (error) throw error;
+    return (data || []).map((o: any) => ({
+      id: o.id,
+      kind: o.kind as RdOptionKind,
+      value: o.value,
+      label: o.label,
+      color: o.color || undefined,
+      sortOrder: o.sort_order ?? 0,
+    }));
+  },
+
+  async upsertOption(opt: Partial<RdOption> & { kind: RdOptionKind; value: string; label: string }): Promise<RdOption> {
+    const supabase = getSupabase();
+    const payload = {
+      id: opt.id || crypto.randomUUID(),
+      kind: opt.kind,
+      value: opt.value.trim(),
+      label: opt.label.trim(),
+      color: opt.color || null,
+      sort_order: opt.sortOrder ?? 0,
+    };
+    const { data, error } = await supabase
+      .from('APEX_RD_Option')
+      .upsert([payload], { onConflict: 'id' })
+      .select('id, kind, value, label, color, sort_order')
+      .single();
+    if (error) throw error;
+    return {
+      id: data.id,
+      kind: data.kind as RdOptionKind,
+      value: data.value,
+      label: data.label,
+      color: data.color || undefined,
+      sortOrder: data.sort_order ?? 0,
+    };
+  },
+
+  async deleteOption(id: string): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase.from('APEX_RD_Option').delete().eq('id', id);
     if (error) throw error;
   },
 };
