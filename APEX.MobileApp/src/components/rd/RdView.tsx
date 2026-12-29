@@ -560,7 +560,7 @@ export const RdView: React.FC = () => {
     try {
       await rdService.updateRequest(req.id, patch);
       setRequests((prev) =>
-        prev.map((r) => (r.id === req.id ? { ...r, ...patch, assignedToId: patch.assignedToId === null ? undefined : patch.assignedToId ?? r.assignedToId, dueDate: patch.dueDate === null ? undefined : patch.dueDate ?? r.dueDate, updatedAt: new Date().toISOString() } : r))
+        prev.map((r) => (r.id === req.id ? { ...r, ...patch, chatRoomId: patch.chatRoomId === null ? undefined : patch.chatRoomId ?? r.chatRoomId, assignedToId: patch.assignedToId === null ? undefined : patch.assignedToId ?? r.assignedToId, dueDate: patch.dueDate === null ? undefined : patch.dueDate ?? r.dueDate, updatedAt: new Date().toISOString() } : r))
       );
 
       const recipients = [req.createdById, ...req.assigneeIds, ...(patch.assigneeIds || [])];
