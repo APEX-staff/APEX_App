@@ -130,6 +130,25 @@ export const RdView: React.FC = () => {
   const [addMemberUserId, setAddMemberUserId] = useState('');
   const [addMemberRole, setAddMemberRole] = useState<RdMemberRole>('handler');
   const [isSavingMember, setIsSavingMember] = useState(false);
+  const [memberDraftRoles, setMemberDraftRoles] = useState<Record<string, RdMemberRole>>({});
+  const [memberDraftDeletedIds, setMemberDraftDeletedIds] = useState<string[]>([]);
+  const [isSavingAllMembers, setIsSavingAllMembers] = useState(false);
+
+  useEffect(() => {
+    if (isMembersOpen) {
+      const init: Record<string, RdMemberRole> = {};
+      members.forEach((m) => {
+        init[m.userId] = m.role;
+      });
+      setMemberDraftRoles(init);
+      setMemberDraftDeletedIds([]);
+    }
+  }, [isMembersOpen]);
+
+  const hasMemberPermissionChanges = useMemo(() => {
+    if (memberDraftDeletedIds.length > 0) return true;
+    return members.some((m) => memberDraftRoles[m.userId] && memberDraftRoles[m.userId] !== m.role);
+  }, [members, memberDraftRoles, memberDraftDeletedIds]);
 
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const memberRoleMap = useMemo(() => new Map(members.map((m) => [m.userId, m.role])), [members]);
@@ -450,13 +469,40 @@ export const RdView: React.FC = () => {
     setIsSavingMember(true);
     try {
       await rdService.upsertMember(addMemberUserId, addMemberRole, currentUser.id);
+      setMemberDraftRoles((prev) => ({ ...prev, [addMemberUserId]: addMemberRole }));
+      setMemberDraftDeletedIds((prev) => prev.filter((id) => id !== addMemberUserId));
       setAddMemberUserId('');
       await loadAll(false);
-      pushToast('Saved', 'R&D member permission updated.', 'success');
+      pushToast('Added', 'R&D member added.', 'success');
     } catch (err: any) {
       pushToast('Error', err?.message || 'Could not update member.', 'error');
     } finally {
       setIsSavingMember(false);
+    }
+  };
+
+  const handleSaveAllMemberPermissions = async () => {
+    if (!hasMemberPermissionChanges || isSavingAllMembers) return;
+    setIsSavingAllMembers(true);
+    try {
+      const delSet = new Set(memberDraftDeletedIds);
+      for (const uid of memberDraftDeletedIds) {
+        await rdService.removeMember(uid);
+      }
+      for (const m of members) {
+        if (delSet.has(m.userId)) continue;
+        const draftRole = memberDraftRoles[m.userId];
+        if (draftRole && draftRole !== m.role) {
+          await rdService.upsertMember(m.userId, draftRole, currentUser.id);
+        }
+      }
+      await loadAll(false);
+      setMemberDraftDeletedIds([]);
+      pushToast('Saved', 'R&D permissions saved.', 'success');
+    } catch (err: any) {
+      pushToast('Error', err?.message || 'Could not save R&D permissions.', 'error');
+    } finally {
+      setIsSavingAllMembers(false);
     }
   };
 
@@ -1264,10 +1310,22 @@ export const RdView: React.FC = () => {
       {isMembersOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-[var(--apex-control-bg)] border border-[var(--apex-popup-border)] rounded-[6px] p-5 w-[480px] max-w-[95vw] space-y-3 relative">
-            <button type="button" onClick={() => setIsMembersOpen(false)} className="absolute top-3 right-3 apex-icon-btn">
+            <button
+              type="button"
+              disabled={isSavingAllMembers}
+              onClick={() => setIsMembersOpen(false)}
+              className="absolute top-3 right-3 apex-icon-btn disabled:opacity-40"
+            >
               <X size={16} />
             </button>
-            <h3 className="text-[15px] font-semibold">R&D Members & Permissions</h3>
+            <div className="flex items-center gap-2 pr-6">
+              <h3 className="text-[15px] font-semibold">R&D Members & Permissions</h3>
+              {hasMemberPermissionChanges && (
+                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  Unsaved
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[#9A9A9A]">
               <strong>Manager</strong>: full control & manage members · <strong>Handler</strong>: receive & update requests · <strong>Viewer</strong>: view & comment. (AdminApp always has Manager rights.)
             </p>
@@ -1280,6 +1338,7 @@ export const RdView: React.FC = () => {
                 itemVariant="card"
                 hint="Select user..."
                 className="flex-1"
+                disabled={isSavingAllMembers}
                 options={users
                   .filter((u) => (u.layout || '').toLowerCase() !== 'delete' && !memberRoleMap.has(u.id))
                   .map((u) => ({ value: u.id, label: u.name }))}
@@ -1289,6 +1348,7 @@ export const RdView: React.FC = () => {
               <ApexSelect
                 value={addMemberRole}
                 onChange={(v) => setAddMemberRole(v as RdMemberRole)}
+                disabled={isSavingAllMembers}
                 className="w-[115px]"
                 options={[
                   { value: 'manager', label: 'Manager' },
@@ -1299,7 +1359,7 @@ export const RdView: React.FC = () => {
               <ApexActionButton
                 type="button"
                 loading={isSavingMember}
-                disabled={!addMemberUserId}
+                disabled={!addMemberUserId || isSavingAllMembers}
                 onClick={handleSaveMember}
                 className="px-3 h-[30px] text-[12px]"
               >
@@ -1308,50 +1368,79 @@ export const RdView: React.FC = () => {
             </div>
 
             <div className="max-h-[280px] overflow-y-auto divide-y divide-[var(--apex-base-border)] border border-[var(--apex-base-border)] rounded-[4px]">
-              {members.length === 0 ? (
+              {members.filter((m) => !memberDraftDeletedIds.includes(m.userId)).length === 0 ? (
                 <div className="text-[11px] text-[#9A9A9A] text-center py-6">No explicit R&D members yet.</div>
               ) : (
-                members.map((m) => {
-                  const u = userMap.get(m.userId);
-                  return (
-                    <div key={m.userId} className="flex items-center justify-between px-3 py-2 gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ApexAvatar src={u?.avatar} name={u?.name || '?'} initials={u?.initials} color={u?.color} size={26} />
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-medium truncate">{u?.name || m.userId}</div>
-                          <div className="text-[10px] text-[#9A9A9A] truncate">{u?.team || '-'}</div>
+                members
+                  .filter((m) => !memberDraftDeletedIds.includes(m.userId))
+                  .map((m) => {
+                    const u = userMap.get(m.userId);
+                    const draftRole = memberDraftRoles[m.userId] || m.role;
+                    const isDirtyRow = draftRole !== m.role;
+                    return (
+                      <div key={m.userId} className="flex items-center justify-between px-3 py-2 gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ApexAvatar src={u?.avatar} name={u?.name || '?'} initials={u?.initials} color={u?.color} size={26} />
+                          <div className="min-w-0">
+                            <div className="text-[12px] font-medium truncate">
+                              {u?.name || m.userId}
+                              {isDirtyRow && <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400">*</span>}
+                            </div>
+                            <div className="text-[10px] text-[#9A9A9A] truncate">{u?.team || '-'}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <ApexSelect
+                            value={draftRole}
+                            disabled={isSavingAllMembers}
+                            onChange={(v) => {
+                              setMemberDraftRoles((prev) => ({ ...prev, [m.userId]: v as RdMemberRole }));
+                            }}
+                            className="w-[105px]"
+                            options={[
+                              { value: 'manager', label: 'Manager' },
+                              { value: 'handler', label: 'Handler' },
+                              { value: 'viewer', label: 'Viewer' },
+                            ]}
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingAllMembers}
+                            onClick={() => {
+                              setMemberDraftDeletedIds((prev) =>
+                                prev.includes(m.userId) ? prev : [...prev, m.userId]
+                              );
+                            }}
+                            className="p-1 rounded text-red-500 hover:bg-red-500/10 disabled:opacity-40"
+                            title="Remove"
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <ApexSelect
-                          value={m.role}
-                          onChange={async (v) => {
-                            await rdService.upsertMember(m.userId, v as RdMemberRole, currentUser.id);
-                            await loadAll(false);
-                          }}
-                          className="w-[105px]"
-                          options={[
-                            { value: 'manager', label: 'Manager' },
-                            { value: 'handler', label: 'Handler' },
-                            { value: 'viewer', label: 'Viewer' },
-                          ]}
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await rdService.removeMember(m.userId);
-                            await loadAll(false);
-                          }}
-                          className="p-1 rounded text-red-500 hover:bg-red-500/10"
-                          title="Remove"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
+                    );
+                  })
               )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--apex-base-border)]">
+              <button
+                type="button"
+                disabled={isSavingAllMembers}
+                onClick={() => setIsMembersOpen(false)}
+                className="px-3.5 h-[30px] rounded-[4px] border border-[var(--apex-control-border)] bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)] text-[12px] font-medium disabled:opacity-40"
+              >
+                Close
+              </button>
+              <ApexActionButton
+                type="button"
+                loading={isSavingAllMembers}
+                disabled={!hasMemberPermissionChanges}
+                onClick={handleSaveAllMemberPermissions}
+                className="px-4 h-[30px] text-[12px]"
+              >
+                Save
+              </ApexActionButton>
             </div>
           </div>
         </div>
