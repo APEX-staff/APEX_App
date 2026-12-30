@@ -192,6 +192,18 @@ export const taskService = {
     return mapTaskRows(filtered);
   },
 
+  async fetchTaskById(taskId: string): Promise<TaskItem | null> {
+    if (!taskId) return null;
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_Task')
+      .select('*')
+      .eq('id', taskId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapTaskRows([data as SupabaseTaskRow])[0] || null;
+  },
+
   async createTask(payload: Partial<SupabaseTaskRow>): Promise<string> {
     const supabase = getSupabase();
     const { data, error } = await supabase
@@ -378,6 +390,80 @@ export const taskService = {
 
       return TASK_STATUS.HOLD;
     }
+  },
+
+  async fetchTaskHoldHoursForTask(taskId: string): Promise<number> {
+    if (!taskId) return 0;
+    const supabase = getSupabase();
+    const { data } = await supabase
+      .from('APEX_Task_Hold')
+      .select('start, end')
+      .eq('task_id', taskId);
+    const nowIso = new Date().toISOString();
+    return (data || []).reduce((sum: number, h: any) => {
+      if (!h.start) return sum;
+      return sum + workHours(h.start, h.end || nowIso);
+    }, 0);
+  },
+
+  /**
+   * Single POST RPC replacing chunked fetchTaskMeta (4×24 GETs) + fetchTaskHolds (36 GETs) + APEX_Task_Read GET.
+   * Falls back safely to legacy helpers if RPC is missing on a secondary DB.
+   */
+  async fetchTaskMetaAndHolds(
+    taskIds: string[],
+    currentUserId: string
+  ): Promise<{
+    fileCounts: Record<string, number>;
+    chatCounts: Record<string, number>;
+    likedTaskIds: Set<string>;
+    reactionKinds: Record<string, string>;
+    holdsMap: Record<string, number>;
+  }> {
+    const fileCounts: Record<string, number> = {};
+    const chatCounts: Record<string, number> = {};
+    const likedTaskIds = new Set<string>();
+    const reactionKinds: Record<string, string> = {};
+    const holdsMap: Record<string, number> = {};
+    if (taskIds.length === 0) {
+      return { fileCounts, chatCounts, likedTaskIds, reactionKinds, holdsMap };
+    }
+
+    const supabase = getSupabase();
+    const { data, error } = await supabase.rpc('get_task_meta_and_holds', {
+      p_user_id: currentUserId,
+      p_task_ids: taskIds,
+    });
+
+    if (error || !Array.isArray(data)) {
+      console.warn('RPC get_task_meta_and_holds fallback:', error?.message);
+      const [meta, legacyHolds] = await Promise.all([
+        this.fetchTaskMeta(taskIds, currentUserId),
+        this.fetchTaskHolds(taskIds),
+      ]);
+      return { ...meta, holdsMap: legacyHolds };
+    }
+
+    const nowIso = new Date().toISOString();
+    data.forEach((row: any) => {
+      const tid = row.task_id as string;
+      if (!tid) return;
+      if (row.file_count > 0) fileCounts[tid] = Number(row.file_count);
+      if (row.chat_count > 0) chatCounts[tid] = Number(row.chat_count);
+      if (row.has_like) {
+        likedTaskIds.add(tid);
+        reactionKinds[tid] = row.reaction_kind || 'like';
+      }
+      if (Array.isArray(row.hold_spans) && row.hold_spans.length > 0) {
+        let total = 0;
+        row.hold_spans.forEach((h: any) => {
+          if (h?.start) total += workHours(h.start, h.end || nowIso);
+        });
+        if (total > 0) holdsMap[tid] = total;
+      }
+    });
+
+    return { fileCounts, chatCounts, likedTaskIds, reactionKinds, holdsMap };
   },
 
   async fetchTaskHolds(taskIds: string[]): Promise<Record<string, number>> {

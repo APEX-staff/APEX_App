@@ -157,27 +157,32 @@ export const messageService = {
       });
   },
 
-  async fetchMessages(roomId: string): Promise<ChatMessage[]> {
+  async fetchMessages(roomId: string, limit = 150): Promise<ChatMessage[]> {
     const supabase = getSupabase();
     let { data, error } = await supabase
       .from('APEX_Message_Line')
       .select('id, room_id, user_id, kind, body, created_at, is_pinned, reply_to_id, edited_at, liked_by')
       .eq('room_id', roomId)
-      .order('created_at', { ascending: true });
+      .order('created_at', { ascending: false })
+      .limit(limit);
 
     if (error && /liked_by/i.test(error.message || '')) {
       const retry = await supabase
         .from('APEX_Message_Line')
         .select('id, room_id, user_id, kind, body, created_at, is_pinned, reply_to_id, edited_at')
         .eq('room_id', roomId)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: false })
+        .limit(limit);
       data = retry.data as any;
       error = retry.error;
     }
 
     if (error) throw error;
 
-    return (data || []).map((row: any) => ({
+    return (data || [])
+      .slice()
+      .reverse()
+      .map((row: any) => ({
       id: row.id,
       roomId: row.room_id,
       senderId: row.user_id,

@@ -41,10 +41,10 @@ const messageRoomsCache = new Map<string, ChatRoom[]>();
 const messageRoomDataCache = new Map<string, { messages: ChatMessage[]; roomFiles: RoomFileItem[] }>();
 
 export function invalidateMessageViewCache(roomId?: string) {
-  messageRoomsCache.clear();
   if (roomId) {
     messageRoomDataCache.delete(roomId);
   } else {
+    messageRoomsCache.clear();
     messageRoomDataCache.clear();
   }
 }
@@ -190,12 +190,52 @@ export const MessageView: React.FC<{
     const supabase = getSupabase();
     const ch = supabase
       .channel(`msg-rooms-sidebar-${currentUser.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_Room' }, () => {
-        reloadRooms().catch(() => {});
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'APEX_Message_Room' }, (payload: any) => {
+        const row = payload?.new;
+        if (!row?.id) return;
+        // Patch ONLY if this room is already in our cached list (0 DB requests!)
+        setRooms((prev) => {
+          if (!prev.some((r) => r.id === row.id)) return prev;
+          const next = prev.map((r) =>
+            r.id === row.id
+              ? {
+                  ...r,
+                  title: r.kind === 'task' ? `[Task] ${row.title || 'Task Chat'}` : row.title ?? r.title,
+                  image: row.image !== undefined ? row.image : r.image,
+                  lastPreview: row.last_preview !== undefined ? row.last_preview || '' : r.lastPreview,
+                  lastAt: row.last_at || row.update_at || r.lastAt,
+                }
+              : r
+          );
+          messageRoomsCache.set(currentUser.id, next);
+          return next;
+        });
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_Member' }, () => {
-        reloadRooms().catch(() => {});
-      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'APEX_Message_Member', filter: `user_id=eq.${currentUser.id}` },
+        (payload: any) => {
+          if (payload.eventType === 'UPDATE' && payload.new?.room_id) {
+            setRooms((prev) => {
+              const next = prev.map((r) =>
+                r.id === payload.new.room_id
+                  ? {
+                      ...r,
+                      pinned: payload.new.pinned !== undefined ? Boolean(payload.new.pinned) : r.pinned,
+                      lastReadAt:
+                        payload.new.last_read_at !== undefined ? payload.new.last_read_at : r.lastReadAt,
+                    }
+                  : r
+              );
+              messageRoomsCache.set(currentUser.id, next);
+              return next;
+            });
+            return;
+          }
+          // Only reload room list when current user is actually added to / removed from a room
+          reloadRooms().catch(() => {});
+        }
+      )
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
@@ -349,8 +389,61 @@ export const MessageView: React.FC<{
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'APEX_Message_Line', filter: `room_id=eq.${activeRoomId}` },
-        async () => {
-          await refreshActiveRoomData(activeRoomId);
+        async (payload: any) => {
+          if (payload.eventType === 'DELETE' && payload.old?.id) {
+            setMessages((prev) => {
+              const next = prev.filter((m) => m.id !== payload.old.id);
+              const existing = messageRoomDataCache.get(activeRoomId);
+              if (existing) messageRoomDataCache.set(activeRoomId, { ...existing, messages: next });
+              return next;
+            });
+            return;
+          }
+          const row = payload.new;
+          if (!row?.id) return;
+          if (payload.eventType === 'UPDATE') {
+            setMessages((prev) => {
+              const next = prev.map((m) =>
+                m.id === row.id
+                  ? {
+                      ...m,
+                      body: row.body ?? m.body,
+                      isPinned: row.is_pinned !== undefined ? Boolean(row.is_pinned) : m.isPinned,
+                      likedBy: Array.isArray(row.liked_by) ? row.liked_by : m.likedBy,
+                      editedAt: row.edited_at !== undefined ? row.edited_at : m.editedAt,
+                    }
+                  : m
+              );
+              const existing = messageRoomDataCache.get(activeRoomId);
+              if (existing) messageRoomDataCache.set(activeRoomId, { ...existing, messages: next });
+              return next;
+            });
+            return;
+          }
+          // INSERT: append single message directly from payload.new (0 DB requests!)
+          const mapped: ChatMessage = {
+            id: row.id,
+            roomId: row.room_id,
+            senderId: row.user_id,
+            senderName: users.find((u) => u.id === row.user_id)?.name || 'User',
+            kind: row.kind || 'text',
+            body: row.body || '',
+            isPinned: Boolean(row.is_pinned),
+            likedBy: Array.isArray(row.liked_by) ? row.liked_by : [],
+            replyToId: row.reply_to_id || null,
+            editedAt: row.edited_at || null,
+            createdAt: row.created_at,
+          };
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === mapped.id)) return prev;
+            const next = [...prev, mapped];
+            const existing = messageRoomDataCache.get(activeRoomId);
+            messageRoomDataCache.set(activeRoomId, {
+              messages: next,
+              roomFiles: existing?.roomFiles || [],
+            });
+            return next;
+          });
           // Only mark read when this exact chat room is actually visible to the user
           if (currentUser?.id && isChatVisible()) {
             messageService.markRoomRead(activeRoomId, currentUser.id).catch(() => {});
@@ -361,8 +454,42 @@ export const MessageView: React.FC<{
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'APEX_Message_File', filter: `room_id=eq.${activeRoomId}` },
-        async () => {
-          await refreshActiveRoomData(activeRoomId);
+        async (payload: any) => {
+          if (payload.eventType === 'DELETE' && payload.old?.id) {
+            setRoomFiles((prev) => {
+              const next = prev.filter((f) => f.id !== payload.old.id);
+              const existing = messageRoomDataCache.get(activeRoomId);
+              if (existing) messageRoomDataCache.set(activeRoomId, { ...existing, roomFiles: next });
+              onRoomFilesChange?.(next);
+              return next;
+            });
+            return;
+          }
+          const f = payload.new;
+          if (!f?.id) return;
+          const mappedFile: RoomFileItem = {
+            id: f.id,
+            lineId: f.line_id,
+            roomId: f.room_id,
+            fileName: f.file_name || 'file',
+            mime: f.mime || 'application/octet-stream',
+            bytes: f.bytes || 0,
+            storagePath: f.storage_path || '',
+            publicUrl: f.public_url || '',
+            fileKind: (f.file_kind || 'file') as 'image' | 'video' | 'audio' | 'file',
+            createdAt: f.created_at,
+          };
+          setRoomFiles((prev) => {
+            if (prev.some((x) => x.id === mappedFile.id)) return prev;
+            const next = [mappedFile, ...prev];
+            const existing = messageRoomDataCache.get(activeRoomId);
+            messageRoomDataCache.set(activeRoomId, {
+              messages: existing?.messages || [],
+              roomFiles: next,
+            });
+            onRoomFilesChange?.(next);
+            return next;
+          });
         }
       )
       .subscribe();

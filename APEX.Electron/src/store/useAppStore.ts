@@ -648,26 +648,23 @@ export const useAppStore = create<AppState>((set, get) => ({
         );
         if (extraRaw.length > 0) {
           const newIds = extraRaw.filter((t) => !byId.has(t.id)).map((t) => t.id);
-          const [meta, holdsMap] =
+          const combined =
             newIds.length > 0
-              ? await Promise.all([
-                  taskService.fetchTaskMeta(newIds, state.currentUser.id).catch(() => ({
-                    fileCounts: {} as Record<string, number>,
-                    chatCounts: {} as Record<string, number>,
-                    likedTaskIds: new Set<string>(),
-                    reactionKinds: {} as Record<string, string>,
-                  })),
-                  taskService.fetchTaskHolds(newIds).catch(() => ({} as Record<string, number>)),
-                ])
-              : [
-                  {
-                    fileCounts: {} as Record<string, number>,
-                    chatCounts: {} as Record<string, number>,
-                    likedTaskIds: new Set<string>(),
-                    reactionKinds: {} as Record<string, string>,
-                  },
-                  {} as Record<string, number>,
-                ];
+              ? await taskService.fetchTaskMetaAndHolds(newIds, state.currentUser.id).catch(() => ({
+                  fileCounts: {} as Record<string, number>,
+                  chatCounts: {} as Record<string, number>,
+                  likedTaskIds: new Set<string>(),
+                  reactionKinds: {} as Record<string, string>,
+                  holdsMap: {} as Record<string, number>,
+                }))
+              : {
+                  fileCounts: {} as Record<string, number>,
+                  chatCounts: {} as Record<string, number>,
+                  likedTaskIds: new Set<string>(),
+                  reactionKinds: {} as Record<string, string>,
+                  holdsMap: {} as Record<string, number>,
+                };
+          const { holdsMap } = combined;
           const hydratedExtra = hydrateTasks(extraRaw, state.projects, state.users, holdsMap).map((t) => {
             const holdHrs = holdsMap[t.id] || 0;
             const isComplete = t.status === TASK_STATUS.COMPLETE;
@@ -677,9 +674,9 @@ export const useAppStore = create<AppState>((set, get) => ({
               performance: isComplete
                 ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
                 : 0,
-              fileCount: meta.fileCounts[t.id] ?? 0,
-              chatCount: meta.chatCounts[t.id] ?? 0,
-              hasLike: meta.likedTaskIds.has(t.id),
+              fileCount: combined.fileCounts[t.id] ?? 0,
+              chatCount: combined.chatCounts[t.id] ?? 0,
+              hasLike: combined.likedTaskIds.has(t.id),
             };
           });
           hydratedExtra.forEach((t) => {
@@ -1548,15 +1545,14 @@ openNotification: async (item) => {
           .catch(() => []),
       ]);
       const taskIds = rawTasks.map((t) => t.id);
-      const [meta, holdsMap] = await Promise.all([
-        taskService.fetchTaskMeta(taskIds, current.id).catch(() => ({
-          fileCounts: {} as Record<string, number>,
-          chatCounts: {} as Record<string, number>,
-          likedTaskIds: new Set<string>(),
-          reactionKinds: {} as Record<string, string>,
-        })),
-        taskService.fetchTaskHolds(taskIds).catch(() => ({} as Record<string, number>)),
-      ]);
+      const combined = await taskService.fetchTaskMetaAndHolds(taskIds, current.id).catch(() => ({
+        fileCounts: {} as Record<string, number>,
+        chatCounts: {} as Record<string, number>,
+        likedTaskIds: new Set<string>(),
+        reactionKinds: {} as Record<string, string>,
+        holdsMap: {} as Record<string, number>,
+      }));
+      const { holdsMap } = combined;
 
       const hydrated = hydrateTasks(rawTasks, allProjects, allUsers, holdsMap).map((t) => {
         const holdHrs = holdsMap[t.id] || 0;
@@ -1568,9 +1564,9 @@ openNotification: async (item) => {
           ...t,
           holdHoursTotal: holdHrs,
           performance: perf,
-          fileCount: meta.fileCounts[t.id] ?? 0,
-          chatCount: meta.chatCounts[t.id] ?? 0,
-          hasLike: meta.likedTaskIds.has(t.id),
+          fileCount: combined.fileCounts[t.id] ?? 0,
+          chatCount: combined.chatCounts[t.id] ?? 0,
+          hasLike: combined.likedTaskIds.has(t.id),
         };
       });
 
@@ -1637,16 +1633,38 @@ openNotification: async (item) => {
       }, delayMs);
     };
 
+    let reconnectAttempts = 0;
+
+    // Scoped reconnect fallback: ONLY re-syncs currently cached sliding windows (NEVER full fetchTasks()).
     const refetchTasksWithMeta = async () => {
       if (disposed) return;
       try {
-        const rawTasks = await taskService.fetchTasks(get().can('see_deleted'));
+        const state = get();
+        const ranges =
+          state.loadedTaskRanges.length > 0
+            ? state.loadedTaskRanges
+            : [getDefault3MonthWindow(new Date())];
+        const seeDel = state.can('see_deleted');
+        const byId = new Map<string, TaskItem>();
+
+        for (let i = 0; i < ranges.length; i++) {
+          const r = ranges[i];
+          const sliceRows = await taskService.fetchTasksInRange(
+            new Date(r.start).toISOString(),
+            new Date(r.end).toISOString(),
+            seeDel,
+            i === 0
+          );
+          sliceRows.forEach((t) => {
+            if (!byId.has(t.id)) byId.set(t.id, t);
+          });
+        }
+
+        const rawTasks = Array.from(byId.values());
         const taskIds = rawTasks.map((t) => t.id);
-        const [meta, holdsMap] = await Promise.all([
-          taskService.fetchTaskMeta(taskIds, get().currentUser.id),
-          taskService.fetchTaskHolds(taskIds),
-        ]);
-        const hydrated = hydrateTasks(rawTasks, get().projects, get().users, holdsMap).map((t) => {
+        const combined = await taskService.fetchTaskMetaAndHolds(taskIds, state.currentUser.id);
+        const { holdsMap } = combined;
+        const hydrated = hydrateTasks(rawTasks, state.projects, state.users, holdsMap).map((t) => {
           const holdHrs = holdsMap[t.id] || 0;
           const isComplete = t.status === TASK_STATUS.COMPLETE;
           return {
@@ -1655,23 +1673,80 @@ openNotification: async (item) => {
             performance: isComplete
               ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
               : 0,
-            fileCount: meta.fileCounts[t.id] ?? 0,
-            chatCount: meta.chatCounts[t.id] ?? 0,
-            hasLike: meta.likedTaskIds.has(t.id),
+            fileCount: combined.fileCounts[t.id] ?? 0,
+            chatCount: combined.chatCounts[t.id] ?? 0,
+            hasLike: combined.likedTaskIds.has(t.id),
           };
         });
         if (!disposed) set({ tasks: hydrated });
       } catch (e) {
-        console.error('Error refetching tasks after realtime event:', e);
+        console.error('Error resyncing cached task window:', e);
       }
     };
 
-    const scheduleRefetchTasks = (delayMs = 200) => {
+    const scheduleRefetchTasks = (delayMs = 800) => {
       if (refetchTimer) clearTimeout(refetchTimer);
       refetchTimer = setTimeout(() => {
         refetchTimer = null;
         refetchTasksWithMeta();
       }, delayMs);
+    };
+
+    const patchSingleTaskHold = async (taskId: string) => {
+      if (!taskId || disposed) return;
+      if (!get().tasks.some((t) => t.id === taskId)) return;
+      try {
+        const holdHrs = await taskService.fetchTaskHoldHoursForTask(taskId);
+        if (disposed) return;
+        set((s) => ({
+          tasks: s.tasks.map((t) => {
+            if (t.id !== taskId) return t;
+            const isComplete = t.status === TASK_STATUS.COMPLETE;
+            return {
+              ...t,
+              holdHoursTotal: holdHrs,
+              performance: isComplete
+                ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
+                : 0,
+            };
+          }),
+        }));
+      } catch (e) {
+        console.error('Error patching task hold hours:', e);
+      }
+    };
+
+    const upsertSingleTaskFromId = async (taskId: string) => {
+      if (!taskId || disposed) return;
+      try {
+        const row = await taskService.fetchTaskById(taskId);
+        if (!row || disposed) return;
+        if (!get().can('see_deleted') && row.isDeleted) return;
+        const meta = await taskService.fetchTaskMetaAndHolds([taskId], get().currentUser.id).catch(() => null);
+        const holdHrs = meta?.holdsMap[taskId] ?? 0;
+        const [hydrated] = hydrateTasks([row], get().projects, get().users, meta?.holdsMap || {});
+        const enriched: TaskItem = {
+          ...hydrated,
+          holdHoursTotal: holdHrs,
+          performance:
+            hydrated.status === TASK_STATUS.COMPLETE
+              ? calcTaskPerformance(hydrated.plannedStart, hydrated.plannedEnd, hydrated.startedAt, hydrated.completedAt, holdHrs)
+              : 0,
+          fileCount: meta?.fileCounts[taskId] ?? 0,
+          chatCount: meta?.chatCounts[taskId] ?? 0,
+          hasLike: meta?.likedTaskIds.has(taskId) ?? false,
+        };
+        set((s) => {
+          const exists = s.tasks.some((t) => t.id === taskId);
+          return {
+            tasks: exists
+              ? s.tasks.map((t) => (t.id === taskId ? { ...t, ...enriched } : t))
+              : [enriched, ...s.tasks],
+          };
+        });
+      } catch (e) {
+        console.error('Error syncing single task:', e);
+      }
     };
 
     const patchTaskFromDbRow = (row: any): boolean => {
@@ -1809,14 +1884,16 @@ openNotification: async (item) => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task' }, async (payload: any) => {
         if (payload.eventType === 'UPDATE' && payload.new) {
           if (patchTaskFromDbRow(payload.new)) return;
+          if (payload.new.id) await upsertSingleTaskFromId(payload.new.id);
+          return;
         }
         if (payload.eventType === 'DELETE' && payload.old?.id) {
           set((s) => ({ tasks: s.tasks.filter((t) => t.id !== payload.old.id) }));
           return;
         }
-        scheduleRefetchTasks(120);
-        if (payload.eventType === 'INSERT' && payload.new?.assigned_to_id === get().currentUser.id) {
-          if (!document.hasFocus()) {
+        if (payload.eventType === 'INSERT' && payload.new?.id) {
+          await upsertSingleTaskFromId(payload.new.id);
+          if (payload.new.assigned_to_id === get().currentUser.id && !document.hasFocus()) {
             sendDesktopAlert({
               title: 'New Task Assigned',
               body: payload.new.name || 'You have a new task',
@@ -1825,10 +1902,46 @@ openNotification: async (item) => {
           }
         }
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Hold' }, () => scheduleRefetchTasks())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, () => scheduleRefetchTasks())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Reaction' }, () => scheduleRefetchTasks())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Read' }, () => scheduleRefetchTasks())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Hold' }, (payload: any) => {
+        const tid = payload?.new?.task_id || payload?.old?.task_id;
+        if (tid) patchSingleTaskHold(tid);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, (payload: any) => {
+        const tid = payload?.new?.task_id || payload?.old?.task_id;
+        if (!tid) return;
+        const delta = payload.eventType === 'INSERT' ? 1 : payload.eventType === 'DELETE' ? -1 : 0;
+        if (delta === 0) return;
+        set((s) => ({
+          tasks: s.tasks.map((t) =>
+            t.id === tid ? { ...t, fileCount: Math.max(0, (t.fileCount || 0) + delta) } : t
+          ),
+        }));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Reaction' }, (payload: any) => {
+        const row = payload?.new || payload?.old;
+        const myId = get().currentUser.id;
+        if (!row?.task_id || !row?.user_id || row.user_id !== myId) return;
+        const liked = payload.eventType !== 'DELETE';
+        set((s) => ({
+          tasks: s.tasks.map((t) => (t.id === row.task_id ? { ...t, hasLike: liked } : t)),
+        }));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Read' }, (payload: any) => {
+        const row = payload?.new || payload?.old;
+        const myId = get().currentUser.id;
+        // Private per-user event: ignore completely for other users (0 DB requests!)
+        if (!row?.task_id || !row?.user_id || row.user_id !== myId) return;
+        set((s) => ({
+          tasks: s.tasks.map((t) => {
+            if (t.id !== row.task_id) return t;
+            return {
+              ...t,
+              chatCount: row.chat_read_at ? 0 : t.chatCount,
+              fileCount: row.file_read_at ? 0 : t.fileCount,
+            };
+          }),
+        }));
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User' }, async () => {
         try {
           const prevOnline = new Map(get().users.map((u) => [u.id, u.isOnline]));
@@ -1879,13 +1992,11 @@ openNotification: async (item) => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_TimeSheet' }, () => {
         invalidateTimeSheetViewCache();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_Line' }, (payload: any) => {
-        const rid = payload?.new?.room_id || payload?.old?.room_id;
-        invalidateMessageViewCache(rid || undefined);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_Line' }, () => {
+        // Active room MessageView patches deltas by id — do NOT wipe global rooms cache here.
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_File' }, (payload: any) => {
-        const rid = payload?.new?.room_id || payload?.old?.room_id;
-        invalidateMessageViewCache(rid || undefined);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Message_File' }, () => {
+        // Active room MessageView patches file deltas by id — do NOT wipe global rooms cache here.
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_User_Time' }, async () => {
         const freshUsers = await userService.fetchUsers().catch(() => null);
@@ -1899,71 +2010,139 @@ openNotification: async (item) => {
         const projects = await projectService.fetchProjects(get().can('see_deleted')).catch(() => null);
         if (projects) set({ projects });
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Borrow' }, () => scheduleRefetchTasks())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, () => scheduleRefetchTasks())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Notify' }, (payload: any) => {
-        const { currentUser: activeUser, users, activeChatTaskId } = get();
-        if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
-          scheduleRefreshNotifications(250);
-          return;
-        }
-        if (payload.new && payload.new.send_to_id === activeUser.id) {
-          const k = (payload.new.kind || '').toLowerCase();
-          if (k === 'task_chat' && payload.new.task_id) {
-            if (activeChatTaskId === payload.new.task_id) {
-              notifyService.markAsRead(payload.new.id).catch(() => {});
-              return;
-            }
-            set((s) => ({
-              tasks: s.tasks.map((t) =>
-                t.id === payload.new.task_id ? { ...t, chatCount: (t.chatCount || 0) + 1 } : t
-              ),
-            }));
-          }
-          get().refreshNotifications();
-          const uMap = new Map(users.map((u) => [u.id, u.name]));
-          const newNotif: NotificationItem = {
-            id: payload.new.id,
-            title: payload.new.title || 'APEX Notification',
-            body: payload.new.body || '',
-            kind: payload.new.kind || 'task',
-            isRead: false,
-            createdAt: payload.new.created_at || new Date().toISOString(),
-            taskId: payload.new.task_id,
-            roomId: payload.new.room_id,
-            borrowId: payload.new.borrow_id,
-            createById: payload.new.create_by_id,
-            fromName: payload.new.create_by_id ? uMap.get(payload.new.create_by_id) || 'System' : 'System',
-          };
-          if (k === 'borrow') {
-            set({ borrowReviewNotify: newNotif });
-          } else {
-            set((s) => ({ banners: [newNotif, ...s.banners].slice(0, 4) }));
-            setTimeout(() => {
-              get().dismissBanner(newNotif.id);
-            }, 10000);
-          }
-          sendDesktopAlert({
-            title: newNotif.title,
-            body: newNotif.body,
-            badgeCount: get().unreadNotifyCount + 1,
-          });
-        }
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Borrow' }, (payload: any) => {
+        const row = payload?.new || payload?.old;
+        const myId = get().currentUser.id;
+        if (!row?.task_id) return;
+        if (row.user_id !== myId && row.from_user_id !== myId && row.requester_id !== myId) return;
+        upsertSingleTaskFromId(row.task_id);
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, (payload: any) => {
+        const row = payload?.new || payload?.old;
+        const myId = get().currentUser.id;
+        if (!row?.task_id) return;
+        if (row.user_id !== myId && row.create_by_id !== myId) return;
+        upsertSingleTaskFromId(row.task_id);
+      })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'APEX_Notify',
+          filter: `send_to_id=eq.${currentUser.id}`,
+        },
+        (payload: any) => {
+          const { currentUser: activeUser, users, activeChatTaskId } = get();
+          if (payload.eventType === 'DELETE' && payload.old?.id) {
+            set((s) => {
+              const next = s.notifications.filter((n) => n.id !== payload.old.id);
+              const unread = next.filter((n) => !n.isRead).length;
+              if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+                window.electronAPI.setBadge(unread);
+              }
+              return { notifications: next, unreadNotifyCount: unread };
+            });
+            return;
+          }
+          if (payload.eventType === 'UPDATE' && payload.new?.id) {
+            if (payload.new.send_to_id && payload.new.send_to_id !== activeUser.id) return;
+            set((s) => {
+              const next = s.notifications.map((n) =>
+                n.id === payload.new.id
+                  ? {
+                      ...n,
+                      isRead: payload.new.is_read !== undefined ? Boolean(payload.new.is_read) : n.isRead,
+                      title: payload.new.title ?? n.title,
+                      body: payload.new.body ?? n.body,
+                    }
+                  : n
+              );
+              const unread = next.filter((n) => !n.isRead).length;
+              if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+                window.electronAPI.setBadge(unread);
+              }
+              return { notifications: next, unreadNotifyCount: unread };
+            });
+            return;
+          }
+          if (payload.new && payload.new.send_to_id === activeUser.id) {
+            const k = (payload.new.kind || '').toLowerCase();
+            if (k === 'task_chat' && payload.new.task_id) {
+              if (activeChatTaskId === payload.new.task_id) {
+                notifyService.markAsRead(payload.new.id).catch(() => {});
+                return;
+              }
+              set((s) => ({
+                tasks: s.tasks.map((t) =>
+                  t.id === payload.new.task_id ? { ...t, chatCount: (t.chatCount || 0) + 1 } : t
+                ),
+              }));
+            }
+            const uMap = new Map(users.map((u) => [u.id, u.name]));
+            const newNotif: NotificationItem = {
+              id: payload.new.id,
+              title: payload.new.title || 'APEX Notification',
+              body: payload.new.body || '',
+              kind: payload.new.kind || 'task',
+              isRead: Boolean(payload.new.is_read),
+              createdAt: payload.new.created_at || new Date().toISOString(),
+              taskId: payload.new.task_id,
+              roomId: payload.new.room_id,
+              borrowId: payload.new.borrow_id,
+              createById: payload.new.create_by_id,
+              fromName: payload.new.create_by_id ? uMap.get(payload.new.create_by_id) || 'System' : 'System',
+            };
+            // Delta prepend directly into RAM (0 DB requests!)
+            set((s) => {
+              if (s.notifications.some((n) => n.id === newNotif.id)) return s;
+              const next = [newNotif, ...s.notifications].slice(0, 100);
+              const unread = next.filter((n) => !n.isRead).length;
+              if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+                window.electronAPI.setBadge(unread);
+              }
+              return { notifications: next, unreadNotifyCount: unread };
+            });
+            if (k === 'borrow') {
+              set({ borrowReviewNotify: newNotif });
+            } else {
+              set((s) => ({ banners: [newNotif, ...s.banners].slice(0, 4) }));
+              setTimeout(() => {
+                get().dismissBanner(newNotif.id);
+              }, 10000);
+            }
+            sendDesktopAlert({
+              title: newNotif.title,
+              body: newNotif.body,
+              badgeCount: get().unreadNotifyCount,
+            });
+          }
+        }
+      )
       .subscribe(async (status) => {
         if (disposed) return;
         const ok = status === 'SUBSCRIBED';
         set({ isRealtimeConnected: ok });
-        if (ok && get().currentUser.id) {
-          await channel.track({ user_id: get().currentUser.id, online_at: new Date().toISOString() });
+        if (ok) {
+          const wasReconnect = reconnectAttempts > 0;
+          reconnectAttempts = 0;
+          if (get().currentUser.id) {
+            await channel.track({ user_id: get().currentUser.id, online_at: new Date().toISOString() });
+          }
+          if (wasReconnect) {
+            scheduleRefetchTasks(300);
+            scheduleRefreshNotifications(300);
+          }
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           if (!reconnectTimer) {
+            const delay = Math.min(30000, 2000 * Math.pow(2, reconnectAttempts));
+            reconnectAttempts = Math.min(reconnectAttempts + 1, 5);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
               if (disposed) return;
               if (activeRealtimeCleanup) activeRealtimeCleanup();
               activeRealtimeCleanup = get().subscribeRealtime();
-            }, 2000);
+            }, delay);
           }
         }
       });
@@ -1978,7 +2157,7 @@ openNotification: async (item) => {
       lastFocusSyncAt = now;
       if (activeRealtimeCleanup) activeRealtimeCleanup();
       activeRealtimeCleanup = get().subscribeRealtime();
-      scheduleRefetchTasks(50);
+      // Scoped resync runs inside the new channel on SUBSCRIBED (avoids disposed-closure bug).
       get().refreshNotifications();
     };
 
