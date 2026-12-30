@@ -47,6 +47,8 @@ export const Sidebar: React.FC = () => {
     operatorIsAdminApp,
     isAssignedToMe,
     pendingLeaveReviewCount,
+    myUpcomingMeetings,
+    myOpenRdCount,
     roles,
     userRoles,
     statusColors,
@@ -104,10 +106,26 @@ export const Sidebar: React.FC = () => {
     { id: 'Message', label: t(language, 'Message'), icon: MessageSquare },
   ];
 
-  const middleItems2: { id: NavTab; label: string; icon: LucideIcon }[] = [
+  const [clockTick, setClockTick] = useState(() => Date.now());
+  React.useEffect(() => {
+    const tmr = window.setInterval(() => setClockTick(Date.now()), 60_000);
+    return () => window.clearInterval(tmr);
+  }, []);
+
+  const openMeetingCount = React.useMemo(
+    () =>
+      myUpcomingMeetings.filter((m) => {
+        if (m.status !== 'scheduled' || (m.layout || '').toLowerCase() === 'delete') return false;
+        const isMine = m.organizerId === currentUser.id || m.attendeeIds.includes(currentUser.id);
+        return isMine && new Date(m.endAt).getTime() > clockTick;
+      }).length,
+    [myUpcomingMeetings, currentUser.id, clockTick]
+  );
+
+  const middleItems2: { id: NavTab; label: string; icon: LucideIcon; badge?: number | null }[] = [
     { id: 'Project', label: t(language, 'Project'), icon: Briefcase },
-    { id: 'Meeting', label: 'Meeting', icon: Video },
-    { id: 'RD', label: 'R&D', icon: FlaskConical },
+    { id: 'Meeting', label: 'Meeting', icon: Video, badge: openMeetingCount > 0 ? openMeetingCount : null },
+    { id: 'RD', label: 'R&D', icon: FlaskConical, badge: myOpenRdCount > 0 ? myOpenRdCount : null },
   ];
 
   const bottomItems: { id: NavTab; label: string; icon: LucideIcon; badge?: number | null }[] = [
@@ -164,7 +182,7 @@ export const Sidebar: React.FC = () => {
 
         <div className="h-[1px] bg-[#E5E5E5] dark:bg-[#4E4E4E] mx-1.5 my-1" />
 
-        {middleItems2.map((item) => renderNavButton(item.id, item.label, item.icon))}
+        {middleItems2.map((item) => renderNavButton(item.id, item.label, item.icon, item.badge))}
       </div>
 
       {/* Bottom StackPanel */}

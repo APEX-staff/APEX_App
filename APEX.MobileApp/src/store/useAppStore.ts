@@ -130,11 +130,32 @@ interface AppState {
   markTaskRead: (taskId: string, kind: 'chat' | 'file') => void;
   deleteTask: (taskId: string) => Promise<void>;
 
-  // Notifications & Leave Badge
+  // Notifications & Leave / Meeting / R&D Badge
   notifications: NotificationItem[];
   unreadNotifyCount: number;
   pendingLeaveReviewCount: number;
+  myUpcomingMeetings: Array<{
+    id: string;
+    title: string;
+    startAt: string;
+    endAt: string;
+    locationLabel: string;
+    meetingLink?: string;
+    organizerId: string;
+    attendeeIds: string[];
+    status: string;
+    layout?: string;
+  }>;
+  myOpenRdItems: Array<{
+    id: string;
+    status: string;
+    assigneeIds: string[];
+    assignedToId?: string;
+    layout?: string;
+  }>;
+  myOpenRdCount: number;
   refreshPendingLeaveCount: () => Promise<void>;
+  refreshMyBadgesAndUpcoming: () => Promise<void>;
   markAllNotificationsAsRead: () => Promise<void>;
   markNotificationAsRead: (id: string) => Promise<void>;
   markNotificationsReadByContext: (
@@ -1178,6 +1199,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 },
 
 pendingLeaveReviewCount: 0,
+myUpcomingMeetings: [],
+myOpenRdItems: [],
+myOpenRdCount: 0,
 refreshPendingLeaveCount: async () => {
   const { currentUser } = get();
   if (!currentUser.id) return;
@@ -1187,6 +1211,61 @@ refreshPendingLeaveCount: async () => {
     set({ pendingLeaveReviewCount: pending });
   } catch {
     // ignore
+  }
+},
+refreshMyBadgesAndUpcoming: async () => {
+  const { currentUser } = get();
+  if (!currentUser?.id) return;
+  const uid = currentUser.id;
+  const nowIso = new Date().toISOString();
+  const supabase = getSupabase();
+  try {
+    const [mtgRes, rdRes] = await Promise.all([
+      supabase
+        .from('APEX_Meeting')
+        .select('id, title, start_at, end_at, location_label, meeting_link, organizer_id, attendee_ids, status, layout')
+        .eq('status', 'scheduled')
+        .gte('end_at', nowIso)
+        .or(`organizer_id.eq.${uid},attendee_ids.cs.{${uid}}`),
+      supabase
+        .from('APEX_RD_Request')
+        .select('id, status, assignee_ids, assigned_to_id, layout')
+        .not('status', 'in', '(done,rejected)')
+        .or(`assigned_to_id.eq.${uid},assignee_ids.cs.{${uid}}`),
+    ]);
+
+    const myUpcomingMeetings = (mtgRes.data || [])
+      .filter((m: any) => (m.layout || '').toLowerCase() !== 'delete')
+      .map((m: any) => ({
+        id: m.id,
+        title: m.title || 'Meeting',
+        startAt: m.start_at,
+        endAt: m.end_at,
+        locationLabel: m.location_label || '',
+        meetingLink: m.meeting_link || undefined,
+        organizerId: m.organizer_id || '',
+        attendeeIds: Array.isArray(m.attendee_ids) ? m.attendee_ids.filter(Boolean) : [],
+        status: m.status || 'scheduled',
+        layout: m.layout || undefined,
+      }));
+
+    const myOpenRdItems = (rdRes.data || [])
+      .filter((r: any) => (r.layout || '').toLowerCase() !== 'delete')
+      .map((r: any) => ({
+        id: r.id,
+        status: r.status || 'new',
+        assigneeIds: Array.isArray(r.assignee_ids) ? r.assignee_ids.filter(Boolean) : [],
+        assignedToId: r.assigned_to_id || undefined,
+        layout: r.layout || undefined,
+      }));
+
+    set({
+      myUpcomingMeetings,
+      myOpenRdItems,
+      myOpenRdCount: myOpenRdItems.length,
+    });
+  } catch (err) {
+    console.error('Failed to fetch Meeting/R&D badges:', err);
   }
 },
 
@@ -1689,6 +1768,7 @@ openNotification: async (item) => {
         window.electronAPI.setBadge(unreadCount);
       }
       get().refreshPendingLeaveCount();
+      get().refreshMyBadgesAndUpcoming();
 
       // Tear down previous Realtime channel before re-subscribing
       if (activeRealtimeCleanup) {
@@ -2125,6 +2205,80 @@ openNotification: async (item) => {
         if (!row?.task_id) return;
         if (row.user_id !== myId && row.create_by_id !== myId) return;
         upsertSingleTaskFromId(row.task_id);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Meeting' }, (payload: any) => {
+        const myId = get().currentUser.id;
+        if (!myId) return;
+        if (payload.eventType === 'DELETE' && payload.old?.id) {
+          set((s) => ({
+            myUpcomingMeetings: s.myUpcomingMeetings.filter((m) => m.id !== payload.old.id),
+          }));
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id) return;
+        const attendees: string[] = Array.isArray(row.attendee_ids) ? row.attendee_ids.filter(Boolean) : [];
+        const isMine = row.organizer_id === myId || attendees.includes(myId);
+        const isActive =
+          isMine &&
+          row.status === 'scheduled' &&
+          (row.layout || '').toLowerCase() !== 'delete' &&
+          new Date(row.end_at).getTime() > Date.now();
+        set((s) => {
+          const rest = s.myUpcomingMeetings.filter((m) => m.id !== row.id);
+          if (!isActive) return { myUpcomingMeetings: rest };
+          return {
+            myUpcomingMeetings: [
+              ...rest,
+              {
+                id: row.id,
+                title: row.title || 'Meeting',
+                startAt: row.start_at,
+                endAt: row.end_at,
+                locationLabel: row.location_label || '',
+                meetingLink: row.meeting_link || undefined,
+                organizerId: row.organizer_id || '',
+                attendeeIds: attendees,
+                status: row.status || 'scheduled',
+                layout: row.layout || undefined,
+              },
+            ],
+          };
+        });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_RD_Request' }, (payload: any) => {
+        const myId = get().currentUser.id;
+        if (!myId) return;
+        if (payload.eventType === 'DELETE' && payload.old?.id) {
+          set((s) => {
+            const next = s.myOpenRdItems.filter((r) => r.id !== payload.old.id);
+            return { myOpenRdItems: next, myOpenRdCount: next.length };
+          });
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id) return;
+        const assignees: string[] = Array.isArray(row.assignee_ids) ? row.assignee_ids.filter(Boolean) : [];
+        const isMine = row.assigned_to_id === myId || assignees.includes(myId);
+        const st = String(row.status || '').toLowerCase();
+        const isOpen =
+          isMine && st !== 'done' && st !== 'rejected' && (row.layout || '').toLowerCase() !== 'delete';
+        set((s) => {
+          const rest = s.myOpenRdItems.filter((r) => r.id !== row.id);
+          const next = isOpen
+            ? [
+                ...rest,
+                {
+                  id: row.id,
+                  status: row.status || 'new',
+                  assigneeIds: assignees,
+                  assignedToId: row.assigned_to_id || undefined,
+                  layout: row.layout || undefined,
+                },
+              ]
+            : rest;
+          return { myOpenRdItems: next, myOpenRdCount: next.length };
+        });
       })
       .on(
         'postgres_changes',

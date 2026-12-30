@@ -1,23 +1,30 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { X, Bell, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { CallOverlay } from '@/components/messages/CallOverlay';
+import { UpcomingAlertDialog } from '@/components/ui/UpcomingAlertDialog';
 import { useCallStore } from '@/services/callService';
-import { TaskView } from '@/components/tasks/TaskView';
-import { UserView } from '@/components/users/UserView';
-import { DashboardView } from '@/components/dashboard/DashboardView';
-import { PlanView } from '@/components/plan/PlanView';
-import { MessageView } from '@/components/messages/MessageView';
-import { ProjectView } from '@/components/projects/ProjectView';
-import { NotifyView } from '@/components/notifications/NotifyView';
-import { LeaveView } from '@/components/leave/LeaveView';
-import { SetupView } from '@/components/setup/SetupView';
-import { TimeSheetView } from '@/components/timesheet/TimeSheetView';
 import { useAppStore } from '@/store/useAppStore';
 import { ApexDotsLoader } from '@/components/ui/ApexControls';
+import { APP_VERSION } from '@/config/version';
 import { getSupabase } from '@/services/supabase';
 import { taskService } from '@/services/taskService';
 import { notifyService } from '@/services/notifyService';
+
+const TaskView = lazy(() => import('@/components/tasks/TaskView').then((m) => ({ default: m.TaskView })));
+const UserView = lazy(() => import('@/components/users/UserView').then((m) => ({ default: m.UserView })));
+const DashboardView = lazy(() => import('@/components/dashboard/DashboardView').then((m) => ({ default: m.DashboardView })));
+const PlanView = lazy(() => import('@/components/plan/PlanView').then((m) => ({ default: m.PlanView })));
+const MessageView = lazy(() => import('@/components/messages/MessageView').then((m) => ({ default: m.MessageView })));
+const ProjectView = lazy(() => import('@/components/projects/ProjectView').then((m) => ({ default: m.ProjectView })));
+const MeetingView = lazy(() => import('@/components/meeting/MeetingView').then((m) => ({ default: m.MeetingView })));
+const RdView = lazy(() => import('@/components/rd/RdView').then((m) => ({ default: m.RdView })));
+const PointsView = lazy(() => import('@/components/points/PointsView').then((m) => ({ default: m.PointsView })));
+const NotifyView = lazy(() => import('@/components/notifications/NotifyView').then((m) => ({ default: m.NotifyView })));
+const LeaveView = lazy(() => import('@/components/leave/LeaveView').then((m) => ({ default: m.LeaveView })));
+const SetupView = lazy(() => import('@/components/setup/SetupView').then((m) => ({ default: m.SetupView })));
+const TimeSheetView = lazy(() => import('@/components/timesheet/TimeSheetView').then((m) => ({ default: m.TimeSheetView })));
+const QuickReviewView = lazy(() => import('@/components/quick/QuickReviewView').then((m) => ({ default: m.QuickReviewView })));
 
 export const App: React.FC = () => {
   const {
@@ -72,6 +79,45 @@ export const App: React.FC = () => {
     return useCallStore.getState().initGlobalListener(currentUser.id);
   }, [currentUser?.id, authState]);
 
+  const [availableWebVersion, setAvailableWebVersion] = useState<string | null>(null);
+
+  // On Web, poll ./version.json every 60s (and on tab focus) to notify user when a new version is deployed
+  useEffect(() => {
+    const isWebClient = typeof window !== 'undefined' && !window.electronAPI?.getSystemUser;
+    if (!isWebClient) return;
+    let cancelled = false;
+    const checkVersion = async () => {
+      try {
+        const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const remote = typeof data?.version === 'string' ? data.version.trim() : '';
+        if (!cancelled && remote && remote !== APP_VERSION) {
+          setAvailableWebVersion(remote);
+        }
+      } catch {
+        // ignore offline/network errors
+      }
+    };
+    const timer = window.setInterval(checkVersion, 60000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkVersion();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!window.electronAPI?.onNavigateTab) return;
+    return window.electronAPI.onNavigateTab((tab) => {
+      useAppStore.getState().setActiveTab(tab as any);
+    });
+  }, []);
+
   const canonicalTab = useMemo(() => {
     switch (activeTab) {
       case 'Dashboard':
@@ -90,6 +136,15 @@ export const App: React.FC = () => {
         return 'Message';
       case 'Project':
         return 'Project';
+      case 'Meeting':
+      case 'meeting':
+        return 'Meeting';
+      case 'RD':
+      case 'rd':
+        return 'RD';
+      case 'Points':
+      case 'points':
+        return 'Points';
       case 'Notify':
       case 'notifications':
         return 'Notify';
@@ -120,6 +175,9 @@ export const App: React.FC = () => {
     { key: 'User', element: <UserView /> },
     { key: 'Message', element: <MessageView /> },
     { key: 'Project', element: <ProjectView /> },
+    { key: 'Meeting', element: <MeetingView /> },
+    { key: 'RD', element: <RdView /> },
+    { key: 'Points', element: <PointsView /> },
     { key: 'Notify', element: <NotifyView /> },
     { key: 'Leave', element: <LeaveView /> },
     { key: 'Setup', element: <SetupView /> },
@@ -215,6 +273,44 @@ export const App: React.FC = () => {
     );
   }
 
+  const isQuickReview =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('mode') === 'quick-review';
+
+  if (isQuickReview) {
+    return (
+      <div className={themeShellClass}>
+        <Suspense
+          fallback={
+            <div className="flex h-screen w-screen items-center justify-center bg-[var(--apex-base-bg)]">
+              <ApexDotsLoader dotSize={10} />
+            </div>
+          }
+        >
+          <QuickReviewView />
+        </Suspense>
+        <CallOverlay />
+        <UpcomingAlertDialog compact />
+
+        {/* Web Auto-Update Banner */}
+        {availableWebVersion && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-[#1A1A1A] dark:bg-[#F3F3F3] text-white dark:text-[#1F1F1F] rounded-[6px] px-4 py-2 shadow-xl border border-white/15 dark:border-black/15 flex items-center space-x-3 text-[12px]">
+            <span>
+              New version <strong>v{availableWebVersion}</strong> is available (current: v{APP_VERSION}).
+            </span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-2.5 py-1 rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-semibold hover:opacity-90"
+            >
+              Reload
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={`flex h-screen w-screen overflow-hidden ${themeShellClass}`}>
       {/* 1:1 WPF 70px Sidebar */}
@@ -222,20 +318,28 @@ export const App: React.FC = () => {
 
       {/* Main Content Area (keep visited tabs mounted to preserve all tab state) */}
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-        {tabViews.map(({ key, element }) =>
-          visitedTabs.includes(key) ? (
-            <div
-              key={key}
-              className={
-                canonicalTab === key
-                  ? 'flex-1 flex flex-col h-full w-full overflow-hidden'
-                  : 'hidden'
-              }
-            >
-              {element}
+        <Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center bg-[var(--apex-base-bg)]/45 backdrop-blur-md">
+              <ApexDotsLoader dotSize={11} />
             </div>
-          ) : null
-        )}
+          }
+        >
+          {tabViews.map(({ key, element }) =>
+            visitedTabs.includes(key) ? (
+              <div
+                key={key}
+                className={
+                  canonicalTab === key
+                    ? 'flex-1 flex flex-col h-full w-full overflow-hidden'
+                    : 'hidden'
+                }
+              >
+                {element}
+              </div>
+            ) : null
+          )}
+        </Suspense>
 
         {(isLoadingData || isTabLoading) && (
           <div
@@ -247,6 +351,23 @@ export const App: React.FC = () => {
         )}
 
         <CallOverlay />
+        <UpcomingAlertDialog />
+
+        {/* Web Auto-Update Banner */}
+        {availableWebVersion && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-[#1A1A1A] dark:bg-[#F3F3F3] text-white dark:text-[#1F1F1F] rounded-[6px] px-4 py-2 shadow-xl border border-white/15 dark:border-black/15 flex items-center space-x-3 text-[12px]">
+            <span>
+              New version <strong>v{availableWebVersion}</strong> is available (current: v{APP_VERSION}).
+            </span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-2.5 py-1 rounded-[4px] bg-[var(--apex-theme-action-bg)] text-[var(--apex-theme-action-fg)] font-semibold hover:opacity-90"
+            >
+              Reload
+            </button>
+          </div>
+        )}
 
         {/* Global Borrow Request Review Overlay */}
         {borrowReviewNotify && (

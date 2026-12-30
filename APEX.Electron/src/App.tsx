@@ -2,6 +2,7 @@
 import { X, Bell, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { CallOverlay } from '@/components/messages/CallOverlay';
+import { UpcomingAlertDialog } from '@/components/ui/UpcomingAlertDialog';
 import { useCallStore } from '@/services/callService';
 import { useAppStore } from '@/store/useAppStore';
 import { ApexDotsLoader } from '@/components/ui/ApexControls';
@@ -289,6 +290,7 @@ export const App: React.FC = () => {
           <QuickReviewView />
         </Suspense>
         <CallOverlay />
+        <UpcomingAlertDialog compact />
 
         {/* Web Auto-Update Banner */}
         {availableWebVersion && (
@@ -349,6 +351,7 @@ export const App: React.FC = () => {
         )}
 
         <CallOverlay />
+        <UpcomingAlertDialog />
 
         {/* Web Auto-Update Banner */}
         {availableWebVersion && (
