@@ -76,7 +76,11 @@ export const notifyService = {
     if (error) throw error;
   },
 
-  async markContextRead(userId: string, opts: { roomId?: string; taskId?: string }): Promise<void> {
+  async markContextRead(
+    userId: string,
+    opts: { roomId?: string; taskId?: string; borrowId?: string; kind?: string; kinds?: string[] }
+  ): Promise<void> {
+    if (!userId) return;
     const supabase = getSupabase();
     let q = supabase
       .from('APEX_Notify')
@@ -84,9 +88,22 @@ export const notifyService = {
       .eq('send_to_id', userId)
       .eq('is_read', false);
 
-    if (opts.roomId) q = q.eq('room_id', opts.roomId);
-    else if (opts.taskId) q = q.eq('task_id', opts.taskId);
-    else return;
+    if (opts.roomId) {
+      q = q.eq('room_id', opts.roomId);
+    } else if (opts.borrowId) {
+      q = q.eq('borrow_id', opts.borrowId);
+    } else if (opts.taskId) {
+      q = q.eq('task_id', opts.taskId);
+      if (opts.kinds && opts.kinds.length > 0) {
+        q = q.in('kind', opts.kinds);
+      }
+    } else if (opts.kind) {
+      q = q.eq('kind', opts.kind);
+    } else if (opts.kinds && opts.kinds.length > 0) {
+      q = q.in('kind', opts.kinds);
+    } else {
+      return;
+    }
 
     await q;
   },

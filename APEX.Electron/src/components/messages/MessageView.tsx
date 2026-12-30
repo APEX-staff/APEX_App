@@ -290,7 +290,7 @@ export const MessageView: React.FC<{
             setLoadingChat(false);
           }
           messageService.markRoomRead(targetRoomId, currentUser.id).catch(() => {});
-          notifyService.markContextRead(currentUser.id, { roomId: targetRoomId }).catch(() => {});
+          useAppStore.getState().markNotificationsReadByContext({ roomId: targetRoomId }, true).catch(() => {});
           return;
         }
 
@@ -310,7 +310,7 @@ export const MessageView: React.FC<{
         setRoomFiles(files);
         onRoomFilesChange?.(files);
         await messageService.markRoomRead(targetRoomId, currentUser.id);
-        notifyService.markContextRead(currentUser.id, { roomId: targetRoomId }).catch(() => {});
+        useAppStore.getState().markNotificationsReadByContext({ roomId: targetRoomId }, true).catch(() => {});
         reloadRooms().catch(() => {});
       } catch (err) {
         console.error('Failed to load chat:', err);
@@ -447,7 +447,7 @@ export const MessageView: React.FC<{
           // Only mark read when this exact chat room is actually visible to the user
           if (currentUser?.id && isChatVisible()) {
             messageService.markRoomRead(activeRoomId, currentUser.id).catch(() => {});
-            notifyService.markContextRead(currentUser.id, { roomId: activeRoomId }).catch(() => {});
+            useAppStore.getState().markNotificationsReadByContext({ roomId: activeRoomId }, true).catch(() => {});
           }
         }
       )

@@ -137,6 +137,10 @@ interface AppState {
   refreshPendingLeaveCount: () => Promise<void>;
   markAllNotificationsAsRead: () => Promise<void>;
   markNotificationAsRead: (id: string) => Promise<void>;
+  markNotificationsReadByContext: (
+    opts: { roomId?: string; taskId?: string; borrowId?: string; kind?: string; kinds?: string[] },
+    forceDb?: boolean
+  ) => Promise<void>;
   refreshNotifications: () => Promise<void>;
   openNotification: (item: NotificationItem) => Promise<void>;
 
@@ -332,7 +336,8 @@ type FastTaskSyncPayload =
 
 type FastNotifySyncPayload =
   | { op: 'read_all'; userId: string }
-  | { op: 'read_one'; userId: string; id: string };
+  | { op: 'read_one'; userId: string; id: string }
+  | { op: 'read_many'; userId: string; ids: string[] };
 
 export function broadcastTaskSync(payload: FastTaskSyncPayload) {
   if (!activeFastChannel) return;
@@ -364,6 +369,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (tab === 'leave') normalized = 'Leave';
     if (tab === 'settings') normalized = 'Setup';
     set({ activeTab: normalized });
+    // Auto-read notifications of that tab's category when user opens it directly (only fires DB PATCH if any unread exists)
+    if (normalized === 'Leave') {
+      get().markNotificationsReadByContext({ kind: 'leave' });
+    } else if (normalized === 'TimeSheet') {
+      get().markNotificationsReadByContext({ kind: 'timesheet' });
+    } else if (normalized === 'Meeting') {
+      get().markNotificationsReadByContext({ kind: 'meeting' });
+    }
   },
   themeName:
     (typeof window !== 'undefined' &&
@@ -982,6 +995,12 @@ export const useAppStore = create<AppState>((set, get) => ({
         t.id === taskId ? (kind === 'chat' ? { ...t, chatCount: 0 } : { ...t, fileCount: 0 }) : t
       ),
     }));
+    // Auto-read related Task chat / file notifications immediately when opened
+    if (kind === 'chat') {
+      get().markNotificationsReadByContext({ taskId, kinds: ['task_chat'] });
+    } else if (kind === 'file') {
+      get().markNotificationsReadByContext({ taskId, kinds: ['task_file'] });
+    }
   },
 
   toggleTaskLike: async (taskId, kind = 'like') => {
@@ -1171,6 +1190,63 @@ refreshPendingLeaveCount: async () => {
   }
 },
 
+  markNotificationsReadByContext: async (opts, forceDb = false) => {
+    const { notifications, currentUser } = get();
+    if (!currentUser?.id) return;
+
+    const matchNotif = (n: NotificationItem): boolean => {
+      if (n.isRead) return false;
+      const k = (n.kind || '').toLowerCase();
+      if (opts.roomId) return n.roomId === opts.roomId;
+      if (opts.borrowId) return n.borrowId === opts.borrowId;
+      if (opts.taskId) {
+        if (n.taskId !== opts.taskId) return false;
+        if (opts.kinds && opts.kinds.length > 0) {
+          return opts.kinds.map((x) => x.toLowerCase()).includes(k);
+        }
+        return true;
+      }
+      if (opts.kind) {
+        const target = opts.kind.toLowerCase();
+        if (k === target) return true;
+        // Also match legacy notifications inferred by title/body prefix
+        const tl = (n.title || '').toLowerCase();
+        if (target === 'rd' && (tl.startsWith('[r&d]') || tl.startsWith('r&d '))) return true;
+        if (target === 'meeting' && (tl.startsWith('[meeting]') || tl.startsWith('meeting '))) return true;
+        if (target === 'timesheet' && tl.includes('timesheet')) return true;
+        return false;
+      }
+      if (opts.kinds && opts.kinds.length > 0) {
+        return opts.kinds.map((x) => x.toLowerCase()).includes(k);
+      }
+      return false;
+    };
+
+    const matchedIds = notifications.filter(matchNotif).map((n) => n.id);
+    if (matchedIds.length === 0 && !forceDb) return;
+
+    if (matchedIds.length > 0) {
+      const idSet = new Set(matchedIds);
+      const updated = notifications.map((n) => (idSet.has(n.id) ? { ...n, isRead: true } : n));
+      const unread = updated.filter((n) => !n.isRead).length;
+      set((s) => ({
+        notifications: updated,
+        unreadNotifyCount: unread,
+        banners: s.banners.filter((b) => !idSet.has(b.id)),
+      }));
+      if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+        window.electronAPI.setBadge(unread);
+      }
+      broadcastNotifySync({ op: 'read_many', userId: currentUser.id, ids: matchedIds });
+    }
+
+    try {
+      await notifyService.markContextRead(currentUser.id, opts);
+    } catch (err) {
+      console.error('Failed to mark context notifications read:', err);
+    }
+  },
+
 openNotification: async (item) => {
   await get().markNotificationAsRead(item.id);
   get().dismissBanner(item.id);
@@ -1179,14 +1255,20 @@ openNotification: async (item) => {
   const titleLower = (item.title || '').toLowerCase();
   const bodyLower = (item.body || '').toLowerCase();
   if (k === 'leave') {
+    await get().markNotificationsReadByContext({ kind: 'leave' }, true);
     set({ activeTab: 'Leave' });
   } else if (k === 'timesheet' || titleLower.includes('timesheet') || bodyLower.includes('timesheet')) {
+    await get().markNotificationsReadByContext({ kind: 'timesheet' }, true);
     set({ activeTab: 'TimeSheet' });
   } else if (k === 'rd' || titleLower.startsWith('[r&d]') || titleLower.startsWith('r&d ')) {
+    await get().markNotificationsReadByContext(item.roomId ? { roomId: item.roomId } : { kind: 'rd' }, true);
     set({ activeTab: 'RD', activeRdRoomId: item.roomId || null });
   } else if (k === 'meeting' || titleLower.startsWith('[meeting]') || titleLower.startsWith('meeting ')) {
+    await get().markNotificationsReadByContext(item.roomId ? { roomId: item.roomId } : { kind: 'meeting' }, true);
     set({ activeTab: 'Meeting' });
   } else if (item.roomId) {
+    // Mark ALL unread notifications of this exact room read immediately (like WhatsApp/Slack/Teams)
+    await get().markNotificationsReadByContext({ roomId: item.roomId }, true);
     // Fallback for old notifications saved before kind='rd'/'meeting' fix
     try {
       const supabase = getSupabase();
@@ -1212,7 +1294,11 @@ openNotification: async (item) => {
       // fall through to Message
     }
     set({ activeTab: 'Message', activeMessageRoomId: item.roomId });
+  } else if (item.borrowId) {
+    await get().markNotificationsReadByContext({ borrowId: item.borrowId }, true);
+    set({ activeTab: 'Task', activeChatTaskId: item.taskId || null });
   } else if (item.taskId) {
+    await get().markNotificationsReadByContext({ taskId: item.taskId }, true);
     set({ activeTab: 'Task', activeChatTaskId: item.taskId });
   }
 },
@@ -1859,6 +1945,22 @@ openNotification: async (item) => {
               window.electronAPI.setBadge(unread);
             }
             return { notifications: updated, unreadNotifyCount: unread };
+          });
+        } else if (payload.op === 'read_many' && Array.isArray(payload.ids)) {
+          const idSet = new Set(payload.ids);
+          set((s) => {
+            const updated = s.notifications.map((n) =>
+              idSet.has(n.id) ? { ...n, isRead: true } : n
+            );
+            const unread = updated.filter((n) => !n.isRead).length;
+            if (typeof window !== 'undefined' && window.electronAPI?.setBadge) {
+              window.electronAPI.setBadge(unread);
+            }
+            return {
+              notifications: updated,
+              unreadNotifyCount: unread,
+              banners: s.banners.filter((b) => !idSet.has(b.id)),
+            };
           });
         }
       })
