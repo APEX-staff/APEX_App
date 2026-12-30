@@ -46,6 +46,9 @@ interface CallState {
   rcGrantedToRemote: boolean;
   rcControllingRemote: boolean;
   rcRemoteDesktopCapable: boolean;
+  rcSentCount: number;
+  rcRecvCount: number;
+  rcTransport: 'dc' | 'broadcast' | 'none';
   remotePointer: RemotePointer | null;
 
   startOutgoingCall: (params: {
@@ -164,6 +167,9 @@ function sendControlMsg(payload: Record<string, any>) {
   if (dc && dc.readyState === 'open') {
     try {
       dc.send(JSON.stringify(payload));
+      if (useCallStore.getState().rcTransport !== 'dc') {
+        useCallStore.setState({ rcTransport: 'dc' });
+      }
       return true;
     } catch {
       // fall through to roomChannel
@@ -176,6 +182,9 @@ function sendControlMsg(payload: Record<string, any>) {
         event: 'signal',
         payload: { kind: 'rc-msg', fromId: currentMyId || 'local', msg: payload },
       });
+      if (useCallStore.getState().rcTransport !== 'broadcast') {
+        useCallStore.setState({ rcTransport: 'broadcast' });
+      }
       return true;
     } catch {
       return false;
@@ -198,6 +207,7 @@ function handleControlMsg(msg: any) {
     useCallStore.setState({
       rcControllingRemote: true,
       rcRemoteDesktopCapable: Boolean(msg.desktopCapable),
+      rcSentCount: 0,
     });
   } else if (msg.type === 'rc-deny') {
     useCallStore.setState({ rcControllingRemote: false });
@@ -209,9 +219,12 @@ function handleControlMsg(msg: any) {
     if (window.electronAPI?.sendRemoteControlEvent) {
       window.electronAPI.sendRemoteControlEvent(evt);
     }
-    if (typeof evt.nx === 'number' && typeof evt.ny === 'number') {
-      useCallStore.setState({ remotePointer: { nx: evt.nx, ny: evt.ny, active: true } });
-    }
+    useCallStore.setState((s) => ({
+      rcRecvCount: s.rcRecvCount + 1,
+      ...(typeof evt.nx === 'number' && typeof evt.ny === 'number'
+        ? { remotePointer: { nx: evt.nx, ny: evt.ny, active: true } }
+        : {}),
+    }));
   }
 }
 
@@ -435,6 +448,9 @@ export const useCallStore = create<CallState>((set, get) => ({
   rcGrantedToRemote: false,
   rcControllingRemote: false,
   rcRemoteDesktopCapable: false,
+  rcSentCount: 0,
+  rcRecvCount: 0,
+  rcTransport: 'none',
   remotePointer: null,
 
   initGlobalListener: (currentUserId: string) => {
@@ -665,7 +681,7 @@ export const useCallStore = create<CallState>((set, get) => ({
         roomChannel?.send({
           type: 'broadcast',
           event: 'signal',
-          payload: { kind: 'offer', fromId: 'renegotiate', sdp: offer },
+          payload: { kind: 'offer', fromId: currentMyId || 'local', sdp: offer },
         });
       }
       set({ isCameraOn: true, localStream: new MediaStream(localStream.getTracks()) });
@@ -781,7 +797,7 @@ export const useCallStore = create<CallState>((set, get) => ({
         type: 'rc-allow',
         desktopCapable: Boolean(window.electronAPI?.sendRemoteControlEvent),
       });
-      set({ rcRequestPendingFrom: null, rcGrantedToRemote: true });
+      set({ rcRequestPendingFrom: null, rcGrantedToRemote: true, rcRecvCount: 0 });
     } else {
       sendControlMsg({ type: 'rc-deny' });
       set({ rcRequestPendingFrom: null, rcGrantedToRemote: false });
@@ -802,6 +818,9 @@ export const useCallStore = create<CallState>((set, get) => ({
 
   sendRemoteControlInput: (evt: RemoteControlEvent) => {
     if (!get().rcControllingRemote) return;
-    sendControlMsg({ type: 'rc-input', evt });
+    const ok = sendControlMsg({ type: 'rc-input', evt });
+    if (ok) {
+      set((s) => ({ rcSentCount: s.rcSentCount + 1 }));
+    }
   },
 }));

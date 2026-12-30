@@ -36,6 +36,9 @@ export const CallOverlay: React.FC = () => {
     rcGrantedToRemote,
     rcControllingRemote,
     rcRemoteDesktopCapable,
+    rcSentCount,
+    rcRecvCount,
+    rcTransport,
     remotePointer,
     acceptIncomingCall,
     rejectIncomingCall,
@@ -56,6 +59,30 @@ export const CallOverlay: React.FC = () => {
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const lastMoveSentRef = useRef(0);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [videoSize, setVideoSize] = useState<string>('');
+
+  // Callback ref guarantees srcObject is ALWAYS attached even when <video> mounts dynamically
+  const attachRemoteVideo = React.useCallback(
+    (el: HTMLVideoElement | null) => {
+      (remoteVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+      if (el && remoteStream) {
+        if (el.srcObject !== remoteStream) el.srcObject = remoteStream;
+        el.play().catch(() => {});
+      }
+    },
+    [remoteStream]
+  );
+
+  const attachLocalVideo = React.useCallback(
+    (el: HTMLVideoElement | null) => {
+      (localVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+      if (el && localStream) {
+        if (el.srcObject !== localStream) el.srcObject = localStream;
+        el.play().catch(() => {});
+      }
+    },
+    [localStream]
+  );
 
   const toggleFullscreen = async () => {
     const next = !isMaximized;
@@ -82,15 +109,15 @@ export const CallOverlay: React.FC = () => {
   useEffect(() => {
     const el = remoteVideoRef.current;
     if (el && remoteStream) {
-      el.srcObject = remoteStream;
+      if (el.srcObject !== remoteStream) el.srcObject = remoteStream;
       el.play().catch(() => {});
     }
     const audioEl = remoteAudioRef.current;
     if (audioEl && remoteStream) {
-      audioEl.srcObject = remoteStream;
+      if (audioEl.srcObject !== remoteStream) audioEl.srcObject = remoteStream;
       audioEl.play().catch(() => {});
     }
-  }, [remoteStream, isMinimized, remoteIsSharingScreen]);
+  }, [remoteStream, isMinimized, remoteIsSharingScreen, rcControllingRemote]);
 
   useEffect(() => {
     const el = localVideoRef.current;
@@ -219,12 +246,12 @@ export const CallOverlay: React.FC = () => {
             </span>
             {rcControllingRemote && (
               <span className="px-2 py-0.5 rounded bg-emerald-600/30 border border-emerald-500/50 text-[11px] text-emerald-300">
-                Remote Control Active {!rcRemoteDesktopCapable ? '(Pointer only — peer on Web)' : '(Esc to stop)'}
+                RC Active · {rcTransport.toUpperCase()} · {rcSentCount} sent{videoSize ? ` · ${videoSize}` : ''} {!rcRemoteDesktopCapable ? '(Pointer only — peer on Web)' : '(Esc to stop)'}
               </span>
             )}
             {rcGrantedToRemote && (
               <span className="px-2 py-0.5 rounded bg-amber-600/30 border border-amber-500/50 text-[11px] text-amber-300">
-                Remote User Controlling Screen (Esc to stop)
+                Being Controlled · {rcRecvCount} recv (Esc to stop)
               </span>
             )}
           </div>
@@ -304,10 +331,18 @@ export const CallOverlay: React.FC = () => {
           {remoteStream && (remoteStream.getVideoTracks().length > 0 || remoteIsSharingScreen || rcControllingRemote) ? (
             <>
               <video
-                ref={remoteVideoRef}
+                ref={attachRemoteVideo}
                 autoPlay
                 muted
                 playsInline
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth > 0) setVideoSize(`${v.videoWidth}×${v.videoHeight}`);
+                }}
+                onResize={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth > 0) setVideoSize(`${v.videoWidth}×${v.videoHeight}`);
+                }}
                 onDoubleClick={toggleFullscreen}
                 tabIndex={rcControllingRemote ? 0 : undefined}
                 onContextMenu={(e) => {
@@ -316,7 +351,9 @@ export const CallOverlay: React.FC = () => {
                 onMouseMove={(e) => {
                   if (!rcControllingRemote) return;
                   const now = performance.now();
-                  if (now - lastMoveSentRef.current < 30) return;
+                  // Throttle slightly wider when using Realtime broadcast fallback
+                  const minGap = rcTransport === 'dc' ? 20 : 50;
+                  if (now - lastMoveSentRef.current < minGap) return;
                   lastMoveSentRef.current = now;
                   const pt = getNormalizedCoords(e);
                   if (pt) sendRemoteControlInput({ type: 'move', nx: pt.nx, ny: pt.ny });
@@ -359,6 +396,19 @@ export const CallOverlay: React.FC = () => {
                 </div>
               )}
             </>
+          ) : isSharingScreen && localStream ? (
+            <div className="w-full h-full flex flex-col items-center justify-center relative bg-black">
+              <video
+                ref={attachLocalVideo}
+                autoPlay
+                muted
+                playsInline
+                className="w-full h-full object-contain"
+              />
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-emerald-700/85 text-white text-[11px] font-medium shadow">
+                You are sharing your screen{rcGrantedToRemote ? ` · Remote Control Active (${rcRecvCount} cmds)` : ''}
+              </div>
+            </div>
           ) : (
             <div className="text-center space-y-2 text-gray-400">
               <div className="w-16 h-16 mx-auto rounded-full bg-[#2A2A2A] flex items-center justify-center text-xl font-bold text-white">
@@ -377,10 +427,10 @@ export const CallOverlay: React.FC = () => {
             />
           )}
 
-          {/* Local PiP Preview */}
-          {localStream && (isCameraOn || isSharingScreen) && (
+          {/* Local PiP Preview (when not already shown full stage as sharer) */}
+          {localStream && (isCameraOn || (isSharingScreen && remoteStream && (remoteStream.getVideoTracks().length > 0 || remoteIsSharingScreen))) && (
             <video
-              ref={localVideoRef}
+              ref={attachLocalVideo}
               autoPlay
               muted
               playsInline
