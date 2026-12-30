@@ -52,6 +52,7 @@ export const CallOverlay: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const lastMoveSentRef = useRef(0);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -83,6 +84,11 @@ export const CallOverlay: React.FC = () => {
     if (el && remoteStream) {
       el.srcObject = remoteStream;
       el.play().catch(() => {});
+    }
+    const audioEl = remoteAudioRef.current;
+    if (audioEl && remoteStream) {
+      audioEl.srcObject = remoteStream;
+      audioEl.play().catch(() => {});
     }
   }, [remoteStream, isMinimized, remoteIsSharingScreen]);
 
@@ -290,52 +296,69 @@ export const CallOverlay: React.FC = () => {
           </div>
         )}
 
+        {/* Always-mounted audio sink so voice plays even when no video track is shown */}
+        <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
         {/* Main Video / Screen Stage */}
         <div className="flex-1 relative bg-[#111111] flex items-center justify-center overflow-hidden">
-          {remoteStream && remoteStream.getTracks().length > 0 ? (
-            <video
-              ref={remoteVideoRef}
-              autoPlay
-              playsInline
-              onDoubleClick={toggleFullscreen}
-              tabIndex={rcControllingRemote ? 0 : undefined}
-              onContextMenu={(e) => {
-                if (rcControllingRemote) e.preventDefault();
-              }}
-              onMouseMove={(e) => {
-                if (!rcControllingRemote) return;
-                const now = performance.now();
-                if (now - lastMoveSentRef.current < 30) return;
-                lastMoveSentRef.current = now;
-                const pt = getNormalizedCoords(e);
-                if (pt) sendRemoteControlInput({ type: 'move', nx: pt.nx, ny: pt.ny });
-              }}
-              onMouseDown={(e) => {
-                if (!rcControllingRemote) return;
-                const pt = getNormalizedCoords(e);
-                if (pt) sendRemoteControlInput({ type: 'down', nx: pt.nx, ny: pt.ny, button: e.button });
-              }}
-              onMouseUp={(e) => {
-                if (!rcControllingRemote) return;
-                const pt = getNormalizedCoords(e);
-                if (pt) sendRemoteControlInput({ type: 'up', nx: pt.nx, ny: pt.ny, button: e.button });
-              }}
-              onWheel={(e) => {
-                if (!rcControllingRemote) return;
-                sendRemoteControlInput({ type: 'wheel', deltaY: e.deltaY });
-              }}
-              onKeyDown={(e) => {
-                if (!rcControllingRemote || e.key === 'Escape') return;
-                e.preventDefault();
-                sendRemoteControlInput({ type: 'keydown', keyCode: e.keyCode });
-              }}
-              onKeyUp={(e) => {
-                if (!rcControllingRemote || e.key === 'Escape') return;
-                e.preventDefault();
-                sendRemoteControlInput({ type: 'keyup', keyCode: e.keyCode });
-              }}
-              className={`w-full h-full object-contain outline-none ${rcControllingRemote ? 'cursor-crosshair' : ''}`}
-            />
+          {remoteStream && (remoteStream.getVideoTracks().length > 0 || remoteIsSharingScreen || rcControllingRemote) ? (
+            <>
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                muted
+                playsInline
+                onDoubleClick={toggleFullscreen}
+                tabIndex={rcControllingRemote ? 0 : undefined}
+                onContextMenu={(e) => {
+                  if (rcControllingRemote) e.preventDefault();
+                }}
+                onMouseMove={(e) => {
+                  if (!rcControllingRemote) return;
+                  const now = performance.now();
+                  if (now - lastMoveSentRef.current < 30) return;
+                  lastMoveSentRef.current = now;
+                  const pt = getNormalizedCoords(e);
+                  if (pt) sendRemoteControlInput({ type: 'move', nx: pt.nx, ny: pt.ny });
+                }}
+                onMouseDown={(e) => {
+                  if (!rcControllingRemote) return;
+                  const pt = getNormalizedCoords(e);
+                  if (pt) sendRemoteControlInput({ type: 'down', nx: pt.nx, ny: pt.ny, button: e.button });
+                }}
+                onMouseUp={(e) => {
+                  if (!rcControllingRemote) return;
+                  const pt = getNormalizedCoords(e);
+                  if (pt) sendRemoteControlInput({ type: 'up', nx: pt.nx, ny: pt.ny, button: e.button });
+                }}
+                onWheel={(e) => {
+                  if (!rcControllingRemote) return;
+                  sendRemoteControlInput({ type: 'wheel', deltaY: e.deltaY });
+                }}
+                onKeyDown={(e) => {
+                  if (!rcControllingRemote || e.key === 'Escape') return;
+                  e.preventDefault();
+                  sendRemoteControlInput({ type: 'keydown', keyCode: e.keyCode });
+                }}
+                onKeyUp={(e) => {
+                  if (!rcControllingRemote || e.key === 'Escape') return;
+                  e.preventDefault();
+                  sendRemoteControlInput({ type: 'keyup', keyCode: e.keyCode });
+                }}
+                className={`w-full h-full object-contain outline-none ${rcControllingRemote ? 'cursor-crosshair' : ''}`}
+              />
+              {remoteStream.getVideoTracks().length === 0 && (
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-gray-300 space-y-1.5 bg-black/60">
+                  <Monitor size={28} className="animate-pulse text-blue-400" />
+                  <div className="text-xs font-medium">Waiting for {peerName}&apos;s screen video...</div>
+                </div>
+              )}
+              {rcControllingRemote && remoteStream.getVideoTracks().length > 0 && (
+                <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-emerald-600/85 text-white text-[10px] font-medium shadow">
+                  Controlling {peerName}&apos;s screen · Double-click to fullscreen · Esc to stop
+                </div>
+              )}
+            </>
           ) : (
             <div className="text-center space-y-2 text-gray-400">
               <div className="w-16 h-16 mx-auto rounded-full bg-[#2A2A2A] flex items-center justify-center text-xl font-bold text-white">

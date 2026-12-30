@@ -159,38 +159,67 @@ function sendDataMsg(payload: Record<string, any>) {
   return false;
 }
 
+function sendControlMsg(payload: Record<string, any>) {
+  // Primary: low-latency WebRTC DataChannel. Fallback: Supabase Realtime broadcast so RC works even if DC isn't open.
+  if (dc && dc.readyState === 'open') {
+    try {
+      dc.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      // fall through to roomChannel
+    }
+  }
+  if (roomChannel) {
+    try {
+      roomChannel.send({
+        type: 'broadcast',
+        event: 'signal',
+        payload: { kind: 'rc-msg', fromId: currentMyId || 'local', msg: payload },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function handleControlMsg(msg: any) {
+  if (!msg || typeof msg !== 'object') return;
+  const state = useCallStore.getState();
+  if (msg.type === 'screen-state') {
+    useCallStore.setState({
+      remoteIsSharingScreen: Boolean(msg.sharing),
+      ...(msg.sharing ? {} : { rcControllingRemote: false }),
+    });
+  } else if (msg.type === 'rc-request') {
+    useCallStore.setState({ rcRequestPendingFrom: msg.fromName || state.peerName || 'Remote user' });
+  } else if (msg.type === 'rc-allow') {
+    useCallStore.setState({
+      rcControllingRemote: true,
+      rcRemoteDesktopCapable: Boolean(msg.desktopCapable),
+    });
+  } else if (msg.type === 'rc-deny') {
+    useCallStore.setState({ rcControllingRemote: false });
+  } else if (msg.type === 'rc-stop') {
+    useCallStore.setState({ rcControllingRemote: false });
+  } else if (msg.type === 'rc-input') {
+    if (!useCallStore.getState().rcGrantedToRemote) return;
+    const evt = msg.evt as RemoteControlEvent;
+    if (window.electronAPI?.sendRemoteControlEvent) {
+      window.electronAPI.sendRemoteControlEvent(evt);
+    }
+    if (typeof evt.nx === 'number' && typeof evt.ny === 'number') {
+      useCallStore.setState({ remotePointer: { nx: evt.nx, ny: evt.ny, active: true } });
+    }
+  }
+}
+
 function attachDataChannelHandlers(channel: RTCDataChannel) {
   dc = channel;
   channel.onmessage = (ev) => {
     try {
-      const msg = JSON.parse(ev.data);
-      const state = useCallStore.getState();
-      if (msg.type === 'screen-state') {
-        useCallStore.setState({
-          remoteIsSharingScreen: Boolean(msg.sharing),
-          ...(msg.sharing ? {} : { rcControllingRemote: false }),
-        });
-      } else if (msg.type === 'rc-request') {
-        useCallStore.setState({ rcRequestPendingFrom: msg.fromName || state.peerName || 'Remote user' });
-      } else if (msg.type === 'rc-allow') {
-        useCallStore.setState({
-          rcControllingRemote: true,
-          rcRemoteDesktopCapable: Boolean(msg.desktopCapable),
-        });
-      } else if (msg.type === 'rc-deny') {
-        useCallStore.setState({ rcControllingRemote: false });
-      } else if (msg.type === 'rc-stop') {
-        useCallStore.setState({ rcControllingRemote: false });
-      } else if (msg.type === 'rc-input') {
-        if (!useCallStore.getState().rcGrantedToRemote) return;
-        const evt = msg.evt as RemoteControlEvent;
-        if (window.electronAPI?.sendRemoteControlEvent) {
-          window.electronAPI.sendRemoteControlEvent(evt);
-        }
-        if (typeof evt.nx === 'number' && typeof evt.ny === 'number') {
-          useCallStore.setState({ remotePointer: { nx: evt.nx, ny: evt.ny, active: true } });
-        }
-      }
+      handleControlMsg(JSON.parse(ev.data));
     } catch {
       // ignore malformed packet
     }
@@ -215,14 +244,33 @@ async function createPeerConnection(isCaller: boolean, rId: string, myId: string
   useCallStore.setState({ remoteStream });
 
   peer.ontrack = (event) => {
+    const incomingTrack = event.track;
+    if (incomingTrack) {
+      // Replace any ended/old video track so renegotiated screen share displays immediately
+      if (incomingTrack.kind === 'video') {
+        remoteStream.getVideoTracks().forEach((old) => {
+          if (old.id !== incomingTrack.id) {
+            remoteStream.removeTrack(old);
+          }
+        });
+      }
+      if (!remoteStream.getTracks().some((t) => t.id === incomingTrack.id)) {
+        remoteStream.addTrack(incomingTrack);
+      }
+      incomingTrack.onunmute = () => {
+        useCallStore.setState({ remoteStream: new MediaStream(remoteStream.getTracks()) });
+      };
+    }
     event.streams[0]?.getTracks().forEach((track) => {
+      if (track.kind === 'video') {
+        remoteStream.getVideoTracks().forEach((old) => {
+          if (old.id !== track.id) remoteStream.removeTrack(old);
+        });
+      }
       if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
         remoteStream.addTrack(track);
       }
     });
-    if (event.track && !remoteStream.getTracks().some((t) => t.id === event.track.id)) {
-      remoteStream.addTrack(event.track);
-    }
     useCallStore.setState({ remoteStream: new MediaStream(remoteStream.getTracks()) });
   };
 
@@ -250,6 +298,11 @@ async function createPeerConnection(isCaller: boolean, rId: string, myId: string
       const s = peer.addTrack(track, localStream);
       if (track.kind === 'video') videoSender = s;
     });
+  }
+  // Always ensure a bidirectional video transceiver exists so BOTH caller AND callee can share screen seamlessly!
+  if (isCaller && !videoSender) {
+    const tr = peer.addTransceiver('video', { direction: 'sendrecv' });
+    videoSender = tr.sender;
   }
 
   if (isCaller) {
@@ -290,7 +343,23 @@ async function joinRoomChannel(roomId: string, myId: string, isCaller: boolean) 
       resetCallState();
     } else if (payload.kind === 'offer') {
       const peer = pc || (await createPeerConnection(false, roomId, myId));
+      // Avoid glare InvalidStateError when both peers renegotiate simultaneously
+      if (peer.signalingState !== 'stable') {
+        try {
+          await peer.setLocalDescription({ type: 'rollback' });
+        } catch {
+          // ignore if rollback not supported in current state
+        }
+      }
       await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+      // Ensure our video transceiver (if created by remote offer) is sendrecv so we can share screen back!
+      const vTr = peer.getTransceivers().find((tr) => tr.receiver.track?.kind === 'video');
+      if (vTr) {
+        if (vTr.direction === 'recvonly' || vTr.direction === 'inactive') {
+          try { vTr.direction = 'sendrecv'; } catch {}
+        }
+        videoSender = vTr.sender;
+      }
       for (const cand of pendingCandidates) {
         await peer.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
       }
@@ -304,16 +373,20 @@ async function joinRoomChannel(roomId: string, myId: string, isCaller: boolean) 
       });
       useCallStore.setState({ status: 'connected' });
     } else if (payload.kind === 'answer' && pc) {
-      await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-      for (const cand of pendingCandidates) {
-        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      if (pc.signalingState === 'have-local-offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+        for (const cand of pendingCandidates) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        pendingCandidates = [];
       }
-      pendingCandidates = [];
     } else if (payload.kind === 'screen-state') {
       useCallStore.setState({
         remoteIsSharingScreen: Boolean(payload.sharing),
         ...(payload.sharing ? {} : { rcControllingRemote: false }),
       });
+    } else if (payload.kind === 'rc-msg' && payload.msg) {
+      handleControlMsg(payload.msg);
     } else if (payload.kind === 'ice' && payload.candidate) {
       if (pc && pc.remoteDescription) {
         await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
@@ -639,15 +712,32 @@ export const useCallStore = create<CallState>((set, get) => ({
         if (get().isSharingScreen) get().toggleScreenShare();
       };
 
+      const vTr =
+        pc?.getTransceivers().find((tr) => tr.sender === videoSender || tr.receiver.track?.kind === 'video') ||
+        null;
       const existingSender =
+        vTr?.sender ||
         videoSender ||
         pc?.getSenders().find((s) => s.track?.kind === 'video') ||
-        pc?.getTransceivers().find((tr) => tr.receiver.track?.kind === 'video')?.sender ||
         null;
 
-      if (existingSender) {
+      if (existingSender && pc) {
         videoSender = existingSender;
+        const needsRenegotiate = Boolean(vTr && vTr.currentDirection !== 'sendrecv' && vTr.currentDirection !== 'sendonly');
+        if (vTr && vTr.direction !== 'sendrecv') {
+          try { vTr.direction = 'sendrecv'; } catch {}
+        }
         await existingSender.replaceTrack(sTrack);
+        // Always renegotiate if direction wasn't already sendrecv (fixes callee sharing on audio-only calls!)
+        if (needsRenegotiate) {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          roomChannel?.send({
+            type: 'broadcast',
+            event: 'signal',
+            payload: { kind: 'offer', fromId: currentMyId || 'local', sdp: offer },
+          });
+        }
       } else if (pc) {
         // Ensure track is ALWAYS added & renegotiated even when localStream is null (no mic/camera)!
         const targetStream = localStream || scr;
@@ -668,7 +758,7 @@ export const useCallStore = create<CallState>((set, get) => ({
         localStream: new MediaStream([...audioTracks, sTrack]),
       });
 
-      sendDataMsg({ type: 'screen-state', sharing: true });
+      sendControlMsg({ type: 'screen-state', sharing: true });
       roomChannel?.send({
         type: 'broadcast',
         event: 'signal',
@@ -682,18 +772,18 @@ export const useCallStore = create<CallState>((set, get) => ({
   toggleMinimize: () => set((s) => ({ isMinimized: !s.isMinimized })),
 
   requestRemoteControl: (myName: string) => {
-    sendDataMsg({ type: 'rc-request', fromName: myName });
+    sendControlMsg({ type: 'rc-request', fromName: myName });
   },
 
   respondRemoteControl: (allow: boolean) => {
     if (allow) {
-      sendDataMsg({
+      sendControlMsg({
         type: 'rc-allow',
         desktopCapable: Boolean(window.electronAPI?.sendRemoteControlEvent),
       });
       set({ rcRequestPendingFrom: null, rcGrantedToRemote: true });
     } else {
-      sendDataMsg({ type: 'rc-deny' });
+      sendControlMsg({ type: 'rc-deny' });
       set({ rcRequestPendingFrom: null, rcGrantedToRemote: false });
     }
   },
@@ -701,17 +791,17 @@ export const useCallStore = create<CallState>((set, get) => ({
   stopRemoteControl: () => {
     if (get().rcGrantedToRemote) {
       window.electronAPI?.stopRemoteControl?.();
-      sendDataMsg({ type: 'rc-stop' });
+      sendControlMsg({ type: 'rc-stop' });
       set({ rcGrantedToRemote: false, remotePointer: null });
     }
     if (get().rcControllingRemote) {
-      sendDataMsg({ type: 'rc-stop' });
+      sendControlMsg({ type: 'rc-stop' });
       set({ rcControllingRemote: false });
     }
   },
 
   sendRemoteControlInput: (evt: RemoteControlEvent) => {
     if (!get().rcControllingRemote) return;
-    sendDataMsg({ type: 'rc-input', evt });
+    sendControlMsg({ type: 'rc-input', evt });
   },
 }));
