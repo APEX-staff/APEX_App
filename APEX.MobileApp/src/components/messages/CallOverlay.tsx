@@ -50,22 +50,55 @@ export const CallOverlay: React.FC = () => {
     sendRemoteControlInput,
   } = useCallStore();
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const lastMoveSentRef = useRef(0);
   const [isMaximized, setIsMaximized] = useState(false);
 
-  useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream;
+  const toggleFullscreen = async () => {
+    const next = !isMaximized;
+    setIsMaximized(next);
+    try {
+      if (next && containerRef.current?.requestFullscreen) {
+        await containerRef.current.requestFullscreen();
+      } else if (!next && document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fallback keeps CSS w-screen h-screen maximized cleanly
     }
-  }, [remoteStream, isMinimized]);
+  };
 
   useEffect(() => {
-    if (localVideoRef.current && localStream) {
-      localVideoRef.current.srcObject = localStream;
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setIsMaximized(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    const el = remoteVideoRef.current;
+    if (el && remoteStream) {
+      el.srcObject = remoteStream;
+      el.play().catch(() => {});
     }
-  }, [localStream, isMinimized]);
+  }, [remoteStream, isMinimized, remoteIsSharingScreen]);
+
+  useEffect(() => {
+    const el = localVideoRef.current;
+    if (el && localStream) {
+      el.srcObject = localStream;
+      el.play().catch(() => {});
+    }
+  }, [localStream, isMinimized, isSharingScreen, isCameraOn]);
+
+  useEffect(() => {
+    if (rcControllingRemote) {
+      remoteVideoRef.current?.focus();
+    }
+  }, [rcControllingRemote]);
 
   useEffect(() => {
     if (!rcGrantedToRemote && !rcControllingRemote) return;
@@ -159,7 +192,10 @@ export const CallOverlay: React.FC = () => {
   }
 
   return (
-    <div className={`fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center select-none ${isMaximized ? 'p-0' : 'p-4'}`}>
+    <div
+      ref={containerRef}
+      className={`fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center select-none ${isMaximized ? 'p-0' : 'p-4'}`}
+    >
       <div
         className={`bg-[#181818] text-white flex flex-col overflow-hidden shadow-2xl transition-all ${
           isMaximized
@@ -209,9 +245,9 @@ export const CallOverlay: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => setIsMaximized((v) => !v)}
+              onClick={toggleFullscreen}
               className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
-              title={isMaximized ? 'Restore window size' : 'Maximize full screen'}
+              title={isMaximized ? 'Exit full screen' : 'Full screen'}
             >
               {isMaximized ? <Minimize size={16} /> : <Maximize size={16} />}
             </button>
@@ -261,6 +297,7 @@ export const CallOverlay: React.FC = () => {
               ref={remoteVideoRef}
               autoPlay
               playsInline
+              onDoubleClick={toggleFullscreen}
               tabIndex={rcControllingRemote ? 0 : undefined}
               onContextMenu={(e) => {
                 if (rcControllingRemote) e.preventDefault();

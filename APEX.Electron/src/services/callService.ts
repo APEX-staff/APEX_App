@@ -5,6 +5,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 export type CallStatus = 'idle' | 'calling' | 'ringing' | 'connected';
 
 export interface IncomingCallInfo {
+  callId: string;
   roomId: string;
   callerId: string;
   callerName: string;
@@ -28,6 +29,7 @@ export interface RemoteControlEvent {
 
 interface CallState {
   status: CallStatus;
+  callId: string | null;
   roomId: string | null;
   peerName: string;
   incomingCall: IncomingCallInfo | null;
@@ -81,9 +83,44 @@ let roomChannel: RealtimeChannel | null = null;
 let globalChannel: RealtimeChannel | null = null;
 let screenStream: MediaStream | null = null;
 let cameraTrack: MediaStreamTrack | null = null;
+let videoSender: RTCRtpSender | null = null;
+let ringTimer: ReturnType<typeof setTimeout> | null = null;
+let currentMyId: string | null = null;
 let pendingCandidates: RTCIceCandidateInit[] = [];
 
+function clearRingTimer() {
+  if (ringTimer) {
+    clearTimeout(ringTimer);
+    ringTimer = null;
+  }
+}
+
+function resetCallState() {
+  clearRingTimer();
+  cleanupCallResources();
+  useCallStore.setState({
+    status: 'idle',
+    callId: null,
+    roomId: null,
+    peerName: '',
+    incomingCall: null,
+    localStream: null,
+    remoteStream: null,
+    isMicMuted: false,
+    isCameraOn: false,
+    isSharingScreen: false,
+    remoteIsSharingScreen: false,
+    isMinimized: false,
+    rcRequestPendingFrom: null,
+    rcGrantedToRemote: false,
+    rcControllingRemote: false,
+    rcRemoteDesktopCapable: false,
+    remotePointer: null,
+  });
+}
+
 function cleanupCallResources() {
+  clearRingTimer();
   if (dc) {
     try { dc.close(); } catch {}
     dc = null;
@@ -105,6 +142,7 @@ function cleanupCallResources() {
   });
   screenStream = null;
   cameraTrack = null;
+  videoSender = null;
   pendingCandidates = [];
   window.electronAPI?.stopRemoteControl?.();
 }
@@ -208,7 +246,10 @@ async function createPeerConnection(isCaller: boolean, rId: string, myId: string
 
   const localStream = useCallStore.getState().localStream;
   if (localStream) {
-    localStream.getTracks().forEach((track) => peer.addTrack(track, localStream));
+    localStream.getTracks().forEach((track) => {
+      const s = peer.addTrack(track, localStream);
+      if (track.kind === 'video') videoSender = s;
+    });
   }
 
   if (isCaller) {
@@ -235,6 +276,7 @@ async function joinRoomChannel(roomId: string, myId: string, isCaller: boolean) 
     if (!payload || payload.fromId === myId) return;
 
     if (payload.kind === 'accept') {
+      clearRingTimer();
       useCallStore.setState({ status: 'connected' });
       const peer = await createPeerConnection(true, roomId, myId);
       const offer = await peer.createOffer();
@@ -245,20 +287,7 @@ async function joinRoomChannel(roomId: string, myId: string, isCaller: boolean) 
         payload: { kind: 'offer', fromId: myId, sdp: offer },
       });
     } else if (payload.kind === 'reject' || payload.kind === 'end') {
-      cleanupCallResources();
-      useCallStore.setState({
-        status: 'idle',
-        roomId: null,
-        incomingCall: null,
-        localStream: null,
-        remoteStream: null,
-        isSharingScreen: false,
-        remoteIsSharingScreen: false,
-        rcRequestPendingFrom: null,
-        rcGrantedToRemote: false,
-        rcControllingRemote: false,
-        remotePointer: null,
-      });
+      resetCallState();
     } else if (payload.kind === 'offer') {
       const peer = pc || (await createPeerConnection(false, roomId, myId));
       await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
@@ -280,6 +309,11 @@ async function joinRoomChannel(roomId: string, myId: string, isCaller: boolean) 
         await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
       }
       pendingCandidates = [];
+    } else if (payload.kind === 'screen-state') {
+      useCallStore.setState({
+        remoteIsSharingScreen: Boolean(payload.sharing),
+        ...(payload.sharing ? {} : { rcControllingRemote: false }),
+      });
     } else if (payload.kind === 'ice' && payload.candidate) {
       if (pc && pc.remoteDescription) {
         await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
@@ -313,6 +347,7 @@ async function acquireLocalMedia(withVideo: boolean): Promise<MediaStream | null
 
 export const useCallStore = create<CallState>((set, get) => ({
   status: 'idle',
+  callId: null,
   roomId: null,
   peerName: '',
   incomingCall: null,
@@ -330,6 +365,7 @@ export const useCallStore = create<CallState>((set, get) => ({
   remotePointer: null,
 
   initGlobalListener: (currentUserId: string) => {
+    currentMyId = currentUserId;
     if (globalChannel) {
       try { getSupabase().removeChannel(globalChannel); } catch {}
     }
@@ -341,11 +377,15 @@ export const useCallStore = create<CallState>((set, get) => ({
       const targets: string[] = Array.isArray(payload.targetUserIds) ? payload.targetUserIds : [];
       if (!targets.includes(currentUserId)) return;
       if (get().status !== 'idle') return;
+      const callId = payload.callId || `${payload.roomId}-${Date.now()}`;
+      clearRingTimer();
       set({
         status: 'ringing',
+        callId,
         roomId: payload.roomId,
         peerName: payload.callerName || 'Caller',
         incomingCall: {
+          callId,
           roomId: payload.roomId,
           callerId: payload.callerId,
           callerName: payload.callerName || 'Caller',
@@ -353,7 +393,43 @@ export const useCallStore = create<CallState>((set, get) => ({
         },
         isMinimized: false,
       });
-    });
+      // Safety auto-dismiss ringing after 45s in case caller closed abruptly
+      ringTimer = setTimeout(() => {
+        if (get().status === 'ringing' && get().callId === callId) {
+          resetCallState();
+        }
+      }, 45_000);
+    })
+      .on('broadcast', { event: 'call-accepted' }, ({ payload }: any) => {
+        // Sync same user's other open windows (e.g. App answered -> Quick immediately stops ringing!)
+        if (!payload || payload.userId !== currentUserId) return;
+        const st = get();
+        if (st.status === 'ringing' && (st.callId === payload.callId || st.roomId === payload.roomId)) {
+          clearRingTimer();
+          set({ status: 'idle', callId: null, roomId: null, incomingCall: null });
+        }
+      })
+      .on('broadcast', { event: 'call-rejected' }, ({ payload }: any) => {
+        // Sync same user's other open windows (e.g. declined in App -> Quick stops ringing!)
+        if (!payload || payload.userId !== currentUserId) return;
+        const st = get();
+        if (st.status === 'ringing' && (st.callId === payload.callId || st.roomId === payload.roomId)) {
+          clearRingTimer();
+          set({ status: 'idle', callId: null, roomId: null, incomingCall: null });
+        }
+      })
+      .on('broadcast', { event: 'call-ended' }, ({ payload }: any) => {
+        // Sync ALL participants — including callees who haven't answered yet and only listen on globalChannel!
+        if (!payload) return;
+        const st = get();
+        const match =
+          (payload.callId && st.callId === payload.callId) ||
+          (payload.roomId && st.roomId === payload.roomId) ||
+          (payload.roomId && st.incomingCall?.roomId === payload.roomId);
+        if (match && st.status !== 'idle') {
+          resetCallState();
+        }
+      });
     ch.subscribe();
     return () => {
       try { supabase.removeChannel(ch); } catch {}
@@ -363,10 +439,13 @@ export const useCallStore = create<CallState>((set, get) => ({
 
   startOutgoingCall: async ({ roomId, callerId, callerName, targetUserIds, peerName, withVideo }) => {
     cleanupCallResources();
+    currentMyId = callerId;
+    const callId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${roomId}-${Date.now()}`;
     const stream = await acquireLocalMedia(withVideo);
     cameraTrack = stream?.getVideoTracks()[0] || null;
     set({
       status: 'calling',
+      callId,
       roomId,
       peerName,
       incomingCall: null,
@@ -388,18 +467,34 @@ export const useCallStore = create<CallState>((set, get) => ({
       globalChannel.send({
         type: 'broadcast',
         event: 'call-invite',
-        payload: { roomId, callerId, callerName, targetUserIds, withVideo },
+        payload: { callId, roomId, callerId, callerName, targetUserIds, withVideo },
       });
     }
+    ringTimer = setTimeout(() => {
+      if (get().status === 'calling' && get().callId === callId) {
+        get().endCall();
+      }
+    }, 45_000);
   },
 
   acceptIncomingCall: async (withVideo, myId) => {
     const inc = get().incomingCall;
     if (!inc) return;
+    clearRingTimer();
+    currentMyId = myId;
+    // Immediately dismiss ringing UI on this user's other windows (App <-> Quick <-> Web)
+    if (globalChannel) {
+      globalChannel.send({
+        type: 'broadcast',
+        event: 'call-accepted',
+        payload: { callId: inc.callId, roomId: inc.roomId, userId: myId },
+      });
+    }
     const stream = await acquireLocalMedia(withVideo);
     cameraTrack = stream?.getVideoTracks()[0] || null;
     set({
       status: 'connected',
+      callId: inc.callId,
       roomId: inc.roomId,
       peerName: inc.callerName,
       incomingCall: null,
@@ -420,45 +515,44 @@ export const useCallStore = create<CallState>((set, get) => ({
 
   rejectIncomingCall: () => {
     const inc = get().incomingCall;
+    clearRingTimer();
     if (inc) {
+      if (globalChannel && currentMyId) {
+        globalChannel.send({
+          type: 'broadcast',
+          event: 'call-rejected',
+          payload: { callId: inc.callId, roomId: inc.roomId, userId: currentMyId },
+        });
+      }
       const supabase = getSupabase();
       const ch = supabase.channel(`apex-call-${inc.roomId}`);
       ch.subscribe((st) => {
         if (st === 'SUBSCRIBED') {
-          ch.send({ type: 'broadcast', event: 'signal', payload: { kind: 'reject', fromId: 'callee' } });
+          ch.send({ type: 'broadcast', event: 'signal', payload: { kind: 'reject', fromId: currentMyId || 'callee' } });
           setTimeout(() => supabase.removeChannel(ch), 300);
         }
       });
     }
-    set({ status: 'idle', roomId: null, incomingCall: null });
+    set({ status: 'idle', callId: null, roomId: null, incomingCall: null });
   },
 
   endCall: () => {
+    const { callId, roomId } = get();
+    if (globalChannel && (callId || roomId)) {
+      globalChannel.send({
+        type: 'broadcast',
+        event: 'call-ended',
+        payload: { callId, roomId, byUserId: currentMyId },
+      });
+    }
     if (roomChannel) {
       roomChannel.send({
         type: 'broadcast',
         event: 'signal',
-        payload: { kind: 'end', fromId: 'local' },
+        payload: { kind: 'end', fromId: currentMyId || 'local' },
       });
     }
-    cleanupCallResources();
-    set({
-      status: 'idle',
-      roomId: null,
-      peerName: '',
-      incomingCall: null,
-      localStream: null,
-      remoteStream: null,
-      isMicMuted: false,
-      isCameraOn: false,
-      isSharingScreen: false,
-      remoteIsSharingScreen: false,
-      isMinimized: false,
-      rcRequestPendingFrom: null,
-      rcGrantedToRemote: false,
-      rcControllingRemote: false,
-      remotePointer: null,
-    });
+    resetCallState();
   },
 
   toggleMic: () => {
@@ -512,11 +606,20 @@ export const useCallStore = create<CallState>((set, get) => ({
     if (isSharingScreen) {
       screenStream?.getTracks().forEach((t) => t.stop());
       screenStream = null;
-      const sender = pc?.getSenders().find((s) => s.track?.kind === 'video');
+      const sender =
+        videoSender ||
+        pc?.getSenders().find((s) => s.track?.kind === 'video') ||
+        pc?.getTransceivers().find((tr) => tr.receiver.track?.kind === 'video')?.sender ||
+        null;
       if (sender) {
         await sender.replaceTrack(cameraTrack && get().isCameraOn ? cameraTrack : null).catch(() => {});
       }
       sendDataMsg({ type: 'screen-state', sharing: false });
+      roomChannel?.send({
+        type: 'broadcast',
+        event: 'signal',
+        payload: { kind: 'screen-state', fromId: currentMyId || 'local', sharing: false },
+      });
       window.electronAPI?.stopRemoteControl?.();
       set({
         isSharingScreen: false,
@@ -536,21 +639,41 @@ export const useCallStore = create<CallState>((set, get) => ({
         if (get().isSharingScreen) get().toggleScreenShare();
       };
 
-      const sender = pc?.getSenders().find((s) => s.track?.kind === 'video');
-      if (sender) {
-        await sender.replaceTrack(sTrack);
-      } else if (pc && localStream) {
-        pc.addTrack(sTrack, localStream);
+      const existingSender =
+        videoSender ||
+        pc?.getSenders().find((s) => s.track?.kind === 'video') ||
+        pc?.getTransceivers().find((tr) => tr.receiver.track?.kind === 'video')?.sender ||
+        null;
+
+      if (existingSender) {
+        videoSender = existingSender;
+        await existingSender.replaceTrack(sTrack);
+      } else if (pc) {
+        // Ensure track is ALWAYS added & renegotiated even when localStream is null (no mic/camera)!
+        const targetStream = localStream || scr;
+        videoSender = pc.addTrack(sTrack, targetStream);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         roomChannel?.send({
           type: 'broadcast',
           event: 'signal',
-          payload: { kind: 'offer', fromId: 'renegotiate', sdp: offer },
+          payload: { kind: 'offer', fromId: currentMyId || 'local', sdp: offer },
         });
       }
+
+      // Mirror shared screen into localStream preview for sharer
+      const audioTracks = localStream?.getAudioTracks() || [];
+      set({
+        isSharingScreen: true,
+        localStream: new MediaStream([...audioTracks, sTrack]),
+      });
+
       sendDataMsg({ type: 'screen-state', sharing: true });
-      set({ isSharingScreen: true });
+      roomChannel?.send({
+        type: 'broadcast',
+        event: 'signal',
+        payload: { kind: 'screen-state', fromId: currentMyId || 'local', sharing: true },
+      });
     } catch (err) {
       console.warn('Screen share cancelled or failed:', err);
     }
