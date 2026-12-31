@@ -1290,55 +1290,74 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">
-                CC (Leader+ · view &amp; chat only)
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-gray-700 dark:text-gray-300">
+                  CC (Leader+ · view &amp; chat only)
+                </label>
+                {ccUserIds.length > 0 && (
+                  <span className="text-[10px] font-semibold text-[#9A9A9A]">
+                    {ccUserIds.length} selected
+                  </span>
+                )}
+              </div>
               <div ref={ccDropdownRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setIsCcOpen((o) => !o)}
-                  className="w-full min-h-[30px] px-2 py-1 border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A] rounded-[4px] flex items-center justify-between gap-1 text-[12px] hover:border-gray-500"
+                  className="w-full h-[30px] px-2.5 border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A] rounded-[4px] flex items-center justify-between gap-2 text-[12px] hover:border-gray-500"
                 >
-                  <div className="flex flex-wrap items-center gap-1 min-w-0">
-                    {ccUserIds.length === 0 ? (
-                      <span className="text-[#9A9A9A] text-[11px]">Select Leader+ to CC...</span>
-                    ) : (
-                      ccUserIds.map((uid) => {
-                        const u = users.find((x) => x.id === uid);
-                        if (!u) return null;
-                        return (
-                          <span
-                            key={uid}
-                            className="inline-flex items-center gap-1 pl-0.5 pr-1.5 py-0.5 rounded-full bg-[var(--apex-control-hover-bg)] text-[10px] font-medium"
-                          >
-                            <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={16} />
-                            <span className="max-w-[90px] truncate">{u.name}</span>
-                          </span>
-                        );
-                      })
-                    )}
-                  </div>
+                  <span className={ccUserIds.length === 0 ? 'text-[#9A9A9A] text-[11px]' : 'font-medium text-[11px]'}>
+                    {ccUserIds.length === 0 ? 'Select Leader+ to CC...' : `${ccUserIds.length} user(s) selected`}
+                  </span>
                   <ChevronDown size={14} className="text-[#9A9A9A] shrink-0" />
                 </button>
                 {isCcOpen && (
-                  <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] shadow-xl p-1.5 space-y-1 max-h-[240px] flex flex-col">
-                    <input
-                      type="text"
-                      value={ccSearch}
-                      onChange={(e) => setCcSearch(e.target.value)}
-                      placeholder="Search Leader+..."
-                      className="h-[26px] px-2 text-[11px] rounded-[4px] border border-[var(--apex-base-border)] bg-transparent focus:outline-none"
-                    />
-                    <div className="overflow-y-auto flex-1 space-y-0.5">
+                  <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] shadow-xl p-1.5 space-y-1.5 max-h-[260px] flex flex-col">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={ccSearch}
+                        onChange={(e) => setCcSearch(e.target.value)}
+                        placeholder="Search Leader+..."
+                        className="flex-1 h-[26px] px-2 text-[11px] rounded-[4px] border border-[var(--apex-base-border)] bg-transparent focus:outline-none"
+                      />
+                      {ccFiltered.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allIds = ccFiltered.map((u) => u.id);
+                            const allSelected = allIds.every((id) => ccUserIds.includes(id));
+                            setCcUserIds((prev) =>
+                              allSelected
+                                ? prev.filter((id) => !allIds.includes(id))
+                                : Array.from(new Set([...prev, ...allIds]))
+                            );
+                          }}
+                          className="h-[26px] px-2 text-[10px] font-medium rounded-[4px] border border-[var(--apex-base-border)] hover:bg-[var(--apex-control-hover-bg)] shrink-0"
+                        >
+                          {ccFiltered.every((u) => ccUserIds.includes(u.id)) ? 'Clear' : 'All'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="overflow-y-auto flex-1 space-y-1">
                       {ccFiltered.length === 0 ? (
                         <div className="text-[11px] text-[#9A9A9A] text-center py-3">No Leader+ users</div>
                       ) : (
                         ccFiltered.map((u) => {
                           const checked = ccUserIds.includes(u.id);
+                          const uRoleNames = userRoles
+                            .filter((ur) => ur.user_id === u.id)
+                            .map((ur) => roles.find((r) => r.id === ur.role_id)?.name)
+                            .filter(Boolean)
+                            .join(', ');
                           return (
                             <label
                               key={u.id}
-                              className="flex items-center gap-2 px-2 py-1.5 rounded-[4px] cursor-pointer hover:bg-[var(--apex-control-hover-bg)]"
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-[4px] border cursor-pointer transition-colors ${
+                                checked
+                                  ? 'border-[var(--apex-theme-action-bg)]/60 bg-[var(--apex-control-check-bg)]'
+                                  : 'border-[var(--apex-base-border)] bg-[var(--apex-control-bg)] hover:bg-[var(--apex-control-hover-bg)]'
+                              }`}
                             >
                               <input
                                 type="checkbox"
@@ -1351,9 +1370,11 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                                 className="w-3.5 h-3.5 shrink-0"
                               />
                               <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
-                              <div className="min-w-0 leading-tight">
+                              <div className="min-w-0 leading-tight flex-1">
                                 <div className="text-[12px] font-medium truncate">{u.name}</div>
-                                <div className="text-[10px] text-[#9A9A9A] truncate">{u.team || u.position || '-'}</div>
+                                <div className="text-[10px] text-[#9A9A9A] truncate">
+                                  {[u.team || u.position, uRoleNames].filter(Boolean).join(' · ') || '-'}
+                                </div>
                               </div>
                             </label>
                           );
@@ -1363,6 +1384,33 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   </div>
                 )}
               </div>
+              {ccUserIds.length > 0 && (
+                <div className="mt-1.5 max-h-[120px] overflow-y-auto rounded-[4px] border border-[var(--apex-base-border)] divide-y divide-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/35">
+                  {ccUserIds.map((uid) => {
+                    const u = users.find((x) => x.id === uid);
+                    if (!u) return null;
+                    return (
+                      <div key={uid} className="flex items-center justify-between gap-2 px-2 py-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={22} />
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[11px] font-medium truncate">{u.name}</div>
+                            <div className="text-[10px] text-[#9A9A9A] truncate">{u.team || u.position || '-'}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCcUserIds((prev) => prev.filter((id) => id !== uid))}
+                          className="p-1 rounded hover:bg-[var(--apex-control-hover-bg)] text-[#9A9A9A] hover:text-red-500 shrink-0"
+                          title="Remove CC"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div>
