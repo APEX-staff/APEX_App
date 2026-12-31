@@ -450,6 +450,7 @@ export const CallOverlay: React.FC = () => {
                 }}
                 onMouseDown={(e) => {
                   if (!rcControllingRemote) return;
+                  if (e.button === 1 || e.button === 2) e.preventDefault();
                   const pt = getNormalizedCoords(e);
                   if (pt) {
                     pendingMoveRef.current = null;
@@ -463,8 +464,12 @@ export const CallOverlay: React.FC = () => {
                 }}
                 onMouseUp={(e) => {
                   if (!rcControllingRemote) return;
+                  if (e.button === 1 || e.button === 2) e.preventDefault();
                   const pt = getNormalizedCoords(e);
                   if (pt) sendRemoteControlInput({ type: 'up', nx: pt.nx, ny: pt.ny, button: e.button });
+                }}
+                onAuxClick={(e) => {
+                  if (rcControllingRemote && e.button === 1) e.preventDefault();
                 }}
                 onWheel={(e) => {
                   if (!rcControllingRemote) return;

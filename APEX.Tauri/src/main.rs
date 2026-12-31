@@ -953,9 +953,9 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
     unsafe {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-            MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
-            MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
-            MOUSEEVENTF_WHEEL, MOUSEINPUT,
+            MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+            MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
+            MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CYSCREEN,
@@ -1024,10 +1024,11 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
                 }
             }
             "down" => {
-                let btn_flag = if evt.button.unwrap_or(0) == 2 {
-                    MOUSEEVENTF_RIGHTDOWN
-                } else {
-                    MOUSEEVENTF_LEFTDOWN
+                let btn = evt.button.unwrap_or(0);
+                let btn_flag = match btn {
+                    1 => MOUSEEVENTF_MIDDLEDOWN,
+                    2 => MOUSEEVENTF_RIGHTDOWN,
+                    _ => MOUSEEVENTF_LEFTDOWN,
                 };
                 let inputs = [
                     make_mouse_input(abs_x, abs_y, 0, abs_move_flag),
@@ -1036,15 +1037,16 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
                 let sent = SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
                 let ok_pos = if sent == 0 { SetCursorPos(px, py) } else { 1 };
                 log_debug(&format!(
-                    "RC down mon={:?} x={} y={} monOrigin=({},{}) size={}x{} SendInput={}/2 fallbackPos={}",
-                    evt.monitor_index, px, py, ox as i32, oy as i32, w as i32, h as i32, sent, ok_pos
+                    "RC down btn={} mon={:?} x={} y={} monOrigin=({},{}) size={}x{} SendInput={}/2 fallbackPos={}",
+                    btn, evt.monitor_index, px, py, ox as i32, oy as i32, w as i32, h as i32, sent, ok_pos
                 ));
             }
             "up" => {
-                let btn_flag = if evt.button.unwrap_or(0) == 2 {
-                    MOUSEEVENTF_RIGHTUP
-                } else {
-                    MOUSEEVENTF_LEFTUP
+                let btn = evt.button.unwrap_or(0);
+                let btn_flag = match btn {
+                    1 => MOUSEEVENTF_MIDDLEUP,
+                    2 => MOUSEEVENTF_RIGHTUP,
+                    _ => MOUSEEVENTF_LEFTUP,
                 };
                 let inputs = [
                     make_mouse_input(abs_x, abs_y, 0, abs_move_flag),
