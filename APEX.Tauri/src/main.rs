@@ -692,6 +692,47 @@ async fn download_url_to_nas(
     .unwrap_or_else(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+struct MonitorInfo {
+    index: usize,
+    name: String,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    is_primary: bool,
+}
+
+#[tauri::command]
+fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    let primary_pos = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height));
+    app.available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(index, m)| {
+            let pos = m.position();
+            let sz = m.size();
+            let is_primary = primary_pos
+                .map(|p| p.0 == pos.x && p.1 == pos.y && p.2 == sz.width && p.3 == sz.height)
+                .unwrap_or(index == 0);
+            MonitorInfo {
+                index,
+                name: m.name().cloned().unwrap_or_else(|| format!("Monitor {}", index + 1)),
+                x: pos.x,
+                y: pos.y,
+                width: sz.width,
+                height: sz.height,
+                is_primary,
+            }
+        })
+        .collect()
+}
+
 #[derive(Deserialize)]
 struct RemoteControlEvent {
     #[serde(rename = "type")]
@@ -703,6 +744,8 @@ struct RemoteControlEvent {
     delta_y: Option<f64>,
     #[serde(rename = "keyCode")]
     key_code: Option<u8>,
+    #[serde(rename = "monitorIndex")]
+    monitor_index: Option<usize>,
 }
 
 #[tauri::command]
@@ -710,62 +753,110 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-            keybd_event, mouse_event, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-            MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+            MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
+            MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
+            MOUSEEVENTF_WHEEL, MOUSEINPUT,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CYSCREEN,
+            GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+            SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
         };
 
-        // Prefer Tauri primary monitor physical size (handles 125%/150% DPI scaling accurately).
-        let (w, h) = app
-            .primary_monitor()
-            .ok()
-            .flatten()
+        // Pick target monitor (supports multi-monitor including negative coordinates like Y = -1080)
+        let monitors = app.available_monitors().unwrap_or_default();
+        let target_mon = evt
+            .monitor_index
+            .and_then(|idx| monitors.get(idx))
+            .cloned()
+            .or_else(|| app.primary_monitor().ok().flatten());
+
+        let (ox, oy, w, h) = target_mon
             .map(|m| {
+                let p = m.position();
                 let sz = m.size();
-                (sz.width as f64, sz.height as f64)
+                (p.x as f64, p.y as f64, sz.width as f64, sz.height as f64)
             })
             .unwrap_or_else(|| {
                 (
+                    0.0,
+                    0.0,
                     GetSystemMetrics(SM_CXSCREEN) as f64,
                     GetSystemMetrics(SM_CYSCREEN) as f64,
                 )
             });
-        let x = (evt.nx.unwrap_or(0.0) * w).round() as i32;
-        let y = (evt.ny.unwrap_or(0.0) * h).round() as i32;
+
+        let px = (ox + evt.nx.unwrap_or(0.0) * w).round() as i32;
+        let py = (oy + evt.ny.unwrap_or(0.0) * h).round() as i32;
+
+        // Convert physical pixel to virtual desktop normalized [0..65535] for SendInput
+        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
+        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f64;
+        let vw = (GetSystemMetrics(SM_CXVIRTUALSCREEN) as f64).max(1.0);
+        let vh = (GetSystemMetrics(SM_CYVIRTUALSCREEN) as f64).max(1.0);
+        let abs_x = (((px as f64 - vx) * 65535.0) / (vw - 1.0).max(1.0)).round() as i32;
+        let abs_y = (((py as f64 - vy) * 65535.0) / (vh - 1.0).max(1.0)).round() as i32;
+
+        let make_mouse_input = |dx: i32, dy: i32, mouse_data: u32, flags: u32| -> INPUT {
+            INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx,
+                        dy,
+                        mouseData: mouse_data,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            }
+        };
+
+        let abs_move_flag = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
 
         match evt.evt_type.as_str() {
             "move" => {
-                let ok = SetCursorPos(x, y);
-                if ok == 0 {
-                    log_debug(&format!(
-                        "RC move SetCursorPos FAILED x={} y={} screen={}x{}",
-                        x, y, w as i32, h as i32
-                    ));
+                let inp = make_mouse_input(abs_x, abs_y, 0, abs_move_flag);
+                let sent = SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32);
+                if sent == 0 {
+                    let ok = SetCursorPos(px, py);
+                    if ok == 0 {
+                        log_debug(&format!(
+                            "RC move FAILED mon={:?} x={} y={} SendInput=0 SetCursorPos=0",
+                            evt.monitor_index, px, py
+                        ));
+                    }
                 }
             }
             "down" => {
-                let ok = SetCursorPos(x, y);
-                log_debug(&format!(
-                    "RC down x={} y={} screen={}x{} SetCursorPos_ok={}",
-                    x, y, w as i32, h as i32, ok
-                ));
-                let flag = if evt.button.unwrap_or(0) == 2 {
+                let btn_flag = if evt.button.unwrap_or(0) == 2 {
                     MOUSEEVENTF_RIGHTDOWN
                 } else {
                     MOUSEEVENTF_LEFTDOWN
                 };
-                mouse_event(flag, 0, 0, 0, 0);
+                let inputs = [
+                    make_mouse_input(abs_x, abs_y, 0, abs_move_flag),
+                    make_mouse_input(abs_x, abs_y, 0, btn_flag),
+                ];
+                let sent = SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+                let ok_pos = if sent == 0 { SetCursorPos(px, py) } else { 1 };
+                log_debug(&format!(
+                    "RC down mon={:?} x={} y={} monOrigin=({},{}) size={}x{} SendInput={}/2 fallbackPos={}",
+                    evt.monitor_index, px, py, ox as i32, oy as i32, w as i32, h as i32, sent, ok_pos
+                ));
             }
             "up" => {
-                SetCursorPos(x, y);
-                let flag = if evt.button.unwrap_or(0) == 2 {
+                let btn_flag = if evt.button.unwrap_or(0) == 2 {
                     MOUSEEVENTF_RIGHTUP
                 } else {
                     MOUSEEVENTF_LEFTUP
                 };
-                mouse_event(flag, 0, 0, 0, 0);
+                let inputs = [
+                    make_mouse_input(abs_x, abs_y, 0, abs_move_flag),
+                    make_mouse_input(abs_x, abs_y, 0, btn_flag),
+                ];
+                let _ = SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
             }
             "wheel" => {
                 let delta = if evt.delta_y.unwrap_or(0.0) > 0.0 {
@@ -773,16 +864,41 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
                 } else {
                     120i32
                 };
-                mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
+                let inp = make_mouse_input(0, 0, delta as u32, MOUSEEVENTF_WHEEL);
+                let _ = SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32);
             }
             "keydown" => {
                 if let Some(vk) = evt.key_code {
-                    keybd_event(vk, 0, 0, 0);
+                    let inp = INPUT {
+                        r#type: INPUT_KEYBOARD,
+                        Anonymous: INPUT_0 {
+                            ki: KEYBDINPUT {
+                                wVk: vk as u16,
+                                wScan: 0,
+                                dwFlags: 0,
+                                time: 0,
+                                dwExtraInfo: 0,
+                            },
+                        },
+                    };
+                    let _ = SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32);
                 }
             }
             "keyup" => {
                 if let Some(vk) = evt.key_code {
-                    keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+                    let inp = INPUT {
+                        r#type: INPUT_KEYBOARD,
+                        Anonymous: INPUT_0 {
+                            ki: KEYBDINPUT {
+                                wVk: vk as u16,
+                                wScan: 0,
+                                dwFlags: KEYEVENTF_KEYUP,
+                                time: 0,
+                                dwExtraInfo: 0,
+                            },
+                        },
+                    };
+                    let _ = SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32);
                 }
             }
             _ => {}
@@ -1064,6 +1180,7 @@ fn main() {
             download_url_to_nas,
             remote_control_event,
             remote_control_stop,
+            get_monitors,
             open_quick_review,
             close_quick_review,
             set_quick_review_opacity,

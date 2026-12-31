@@ -26,6 +26,7 @@ export interface RemoteControlEvent {
   button?: number;
   deltaY?: number;
   keyCode?: number;
+  monitorIndex?: number;
 }
 
 interface CallState {
@@ -57,6 +58,8 @@ interface CallState {
   iceState: string;
   iceMode: 'P2P' | 'TURN' | '';
   turnConfigured: boolean;
+  rcTargetMonitorIndex: number;
+  setRcTargetMonitorIndex: (idx: number) => void;
 
   startOutgoingCall: (params: {
     roomId: string;
@@ -275,7 +278,10 @@ function handleControlMsg(msg: any) {
     if (!useCallStore.getState().rcGrantedToRemote) return;
     const evt = msg.evt as RemoteControlEvent;
     if (window.electronAPI?.sendRemoteControlEvent) {
-      window.electronAPI.sendRemoteControlEvent(evt);
+      window.electronAPI.sendRemoteControlEvent({
+        ...evt,
+        monitorIndex: useCallStore.getState().rcTargetMonitorIndex,
+      });
     }
     const nextRecv = useCallStore.getState().rcRecvCount + 1;
     useCallStore.setState({
@@ -548,6 +554,8 @@ export const useCallStore = create<CallState>((set, get) => ({
   iceState: 'new',
   iceMode: '',
   turnConfigured: false,
+  rcTargetMonitorIndex: 0,
+  setRcTargetMonitorIndex: (idx: number) => set({ rcTargetMonitorIndex: idx }),
 
   initGlobalListener: (currentUserId: string) => {
     currentMyId = currentUserId;

@@ -45,6 +45,8 @@ export const CallOverlay: React.FC = () => {
     remotePointer,
     iceState,
     iceMode,
+    rcTargetMonitorIndex,
+    setRcTargetMonitorIndex,
     acceptIncomingCall,
     rejectIncomingCall,
     endCall,
@@ -65,6 +67,23 @@ export const CallOverlay: React.FC = () => {
   const lastMoveSentRef = useRef(0);
   const [isMaximized, setIsMaximized] = useState(false);
   const [videoSize, setVideoSize] = useState<string>('');
+  const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; is_primary: boolean }>>([]);
+
+  useEffect(() => {
+    if (!rcGrantedToRemote || !window.electronAPI?.getMonitors) return;
+    window.electronAPI
+      .getMonitors()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setMonitors(list);
+          const prim = list.find((m) => m.is_primary);
+          if (prim && rcTargetMonitorIndex >= list.length) {
+            setRcTargetMonitorIndex(prim.index);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [rcGrantedToRemote]);
 
   // Callback ref guarantees srcObject is ALWAYS attached even when <video> mounts dynamically
   const attachRemoteVideo = React.useCallback(
@@ -276,8 +295,27 @@ export const CallOverlay: React.FC = () => {
               </span>
             )}
             {rcGrantedToRemote && (
-              <span className="px-2 py-0.5 rounded bg-amber-600/30 border border-amber-500/50 text-[11px] text-amber-300">
-                Being Controlled · {rcRecvCount} recv (Esc to stop)
+              <span className="px-2 py-0.5 rounded bg-amber-600/30 border border-amber-500/50 text-[11px] text-amber-300 inline-flex items-center gap-1.5">
+                <span>Being Controlled · {rcRecvCount} recv (Esc to stop)</span>
+                {monitors.length > 1 && (
+                  <span className="inline-flex items-center gap-0.5 ml-1">
+                    {monitors.map((m) => (
+                      <button
+                        key={m.index}
+                        type="button"
+                        onClick={() => setRcTargetMonitorIndex(m.index)}
+                        className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                          rcTargetMonitorIndex === m.index
+                            ? 'bg-emerald-500 text-black'
+                            : 'bg-black/40 text-amber-200 hover:bg-black/60'
+                        }`}
+                        title={`Control Monitor ${m.index + 1} (${m.width}x${m.height}${m.is_primary ? ' Primary' : ''})`}
+                      >
+                        M{m.index + 1}
+                      </button>
+                    ))}
+                  </span>
+                )}
               </span>
             )}
           </div>

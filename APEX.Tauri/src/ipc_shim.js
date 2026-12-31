@@ -92,6 +92,9 @@
     stopRemoteControl: function () {
       invoke('remote_control_stop').catch(function () {});
     },
+    getMonitors: function () {
+      return invoke('get_monitors').catch(function () { return []; });
+    },
     copyToNas: function (payload) {
       var dataArr = payload && payload.data ? Array.from(payload.data) : [];
       return invoke('copy_to_nas', {

@@ -24,8 +24,18 @@ export interface ElectronAPI {
     button?: number;
     deltaY?: number;
     keyCode?: number;
+    monitorIndex?: number;
   }) => void;
   stopRemoteControl?: () => void;
+  getMonitors?: () => Promise<Array<{
+    index: number;
+    name: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    is_primary: boolean;
+  }>>;
   copyToNas?: (payload: { folderPath: string; fileName: string; data: Uint8Array }) => Promise<string>;
   downloadUrlToNas?: (payload: {
     url: string;
