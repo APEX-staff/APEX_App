@@ -117,7 +117,7 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
   const handleCardFileDrop = async (e: React.DragEvent, task: TaskItem) => {
     e.preventDefault();
     const dropped = Array.from(e.dataTransfer.files || []);
-    if (dropped.length === 0 || !canInteract || task.isDeleted || task.status === 0) return;
+    if (dropped.length === 0 || !canInteract || task.isDeleted || task.shareReadOnly || task.status === 0) return;
     try {
       const teams = await setupService.fetchTeams().catch(() => []);
       const res = await uploadTaskFilesWithWorkflow({
@@ -207,6 +207,23 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
                             <span className="font-bold text-[13px] text-[#1F1F1F] dark:text-white truncate hover:underline">
                               {task.name}
                             </span>
+                            {task.isSharedWithMe && task.shareReadOnly && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300 shrink-0">
+                                CC
+                              </span>
+                            )}
+                            {task.rdRequestId && (
+                              <span
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  useAppStore.getState().setActiveTab('RD');
+                                }}
+                                className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-300 shrink-0 hover:bg-blue-500/25"
+                                title="Open R&D request"
+                              >
+                                R&D
+                              </span>
+                            )}
                           </div>
                           {Boolean(task.checkOnly) && (
                             <input

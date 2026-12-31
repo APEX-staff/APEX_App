@@ -166,12 +166,23 @@ export const QuickReviewView: React.FC = () => {
     window.electronAPI?.setQuickReviewPin?.(next);
   };
 
-  const handleOpenWeb = () => {
-    if (window.electronAPI?.openPath) {
-      window.electronAPI.openPath(APEX_WEB_URL);
-    } else {
-      window.open(APEX_WEB_URL, '_blank', 'noopener');
+  const openWebWithParams = (params?: Record<string, string | undefined | null>) => {
+    const qs = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) qs.set(k, v);
+      });
     }
+    const url = qs.toString() ? `${APEX_WEB_URL}?${qs.toString()}` : APEX_WEB_URL;
+    if (window.electronAPI?.openPath) {
+      window.electronAPI.openPath(url);
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  };
+
+  const handleOpenWeb = () => {
+    openWebWithParams();
   };
 
   const handleCopyWeb = () => {
@@ -988,19 +999,11 @@ export const QuickReviewView: React.FC = () => {
                                   onOpenFiles={setFilesTask}
                                   onOpenComplete={setCompleteTask}
                                   onEdit={() =>
-                                    window.electronAPI?.focusMainWindow?.({
-                                      tab: 'Task',
-                                      taskId: task.id,
-                                      openMode: 'edit',
-                                    })
+                                    openWebWithParams({ tab: 'Task', taskId: task.id, openMode: 'edit' })
                                   }
                                   onShare={setShareTask}
                                   onDuplicate={() =>
-                                    window.electronAPI?.focusMainWindow?.({
-                                      tab: 'Task',
-                                      taskId: task.id,
-                                      openMode: 'duplicate',
-                                    })
+                                    openWebWithParams({ tab: 'Task', taskId: task.id, openMode: 'duplicate' })
                                   }
                                   onDelete={(t) => deleteTask(t.id)}
                                 />
@@ -1170,10 +1173,22 @@ export const QuickReviewView: React.FC = () => {
                   key={n.id}
                   onClick={() => {
                     if (!n.isRead) markNotificationAsRead(n.id);
-                    if (window.electronAPI?.focusMainWindow) {
-                      window.electronAPI.focusMainWindow({ notification: n });
+                    const k = (n.kind || '').toLowerCase();
+                    const tl = (n.title || '').toLowerCase();
+                    if (k === 'leave') {
+                      openWebWithParams({ tab: 'Leave', leaveUserId: n.createById, date: n.createdAt });
+                    } else if (k === 'timesheet' || tl.includes('timesheet')) {
+                      openWebWithParams({ tab: 'TimeSheet', date: n.createdAt });
+                    } else if (k === 'rd' || tl.startsWith('[r&d]') || tl.startsWith('r&d ')) {
+                      openWebWithParams({ tab: 'RD', roomId: n.roomId });
+                    } else if (k === 'meeting' || tl.startsWith('[meeting]') || tl.startsWith('meeting ')) {
+                      openWebWithParams({ tab: 'Meeting', roomId: n.roomId });
+                    } else if (n.roomId) {
+                      openWebWithParams({ tab: 'Message', roomId: n.roomId });
+                    } else if (n.taskId) {
+                      openWebWithParams({ tab: 'Task', taskId: n.taskId, openMode: k.includes('file') ? 'files' : 'chat' });
                     } else {
-                      openNotification(n);
+                      openWebWithParams({ tab: 'Notify' });
                     }
                   }}
                   className={`rounded-[4px] border p-2 cursor-pointer transition-colors ${

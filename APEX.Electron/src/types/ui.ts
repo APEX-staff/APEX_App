@@ -114,6 +114,7 @@ export interface TaskItem {
   eta?: string;
   optionId?: string | null;
   timesheetTypeId?: string | null;
+  rdRequestId?: string | null;
   reviewComment?: string;
   borrowInfo?: string;
   layout?: string;

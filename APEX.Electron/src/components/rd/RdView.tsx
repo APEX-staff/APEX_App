@@ -41,6 +41,10 @@ import {
 } from '@/services/rdService';
 import { notifyService } from '@/services/notifyService';
 import { messageService, RoomFileItem } from '@/services/messageService';
+import { taskService } from '@/services/taskService';
+import { timesheetService } from '@/services/timesheetService';
+import { TASK_STATUS, getTaskStatusName, getTaskStatusColor } from '@/utils/statusConstants';
+import { TaskItem } from '@/types';
 import { MessageView } from '@/components/messages/MessageView';
 import { getSupabase } from '@/services/supabase';
 import {
@@ -76,7 +80,8 @@ const formatDateShort = (iso?: string) => {
 };
 
 export const RdView: React.FC = () => {
-  const { currentUser, users, can, isAdminApp, pushToast, activeRdRoomId: pendingRdRoomId, setActiveRdRoomId: setPendingRdRoomId } = useAppStore();
+  const { currentUser, users, projects, can, isAdminApp, pushToast, activeRdRoomId: pendingRdRoomId, setActiveRdRoomId: setPendingRdRoomId, setActiveTab, setActiveChatTaskId, setActiveTaskAction, ensureTaskLoadedById, statusColors } = useAppStore();
+  const [linkedTasks, setLinkedTasks] = useState<TaskItem[]>([]);
 
   const [requests, setRequests] = useState<RdRequest[]>([]);
   const [files, setFiles] = useState<RdFile[]>([]);
@@ -446,8 +451,13 @@ export const RdView: React.FC = () => {
     if (!selectedRequest) {
       setActiveRdRoomId(null);
       setRdChatFiles([]);
+      setLinkedTasks([]);
       return;
     }
+    taskService
+      .fetchTasksByRdRequest(selectedRequest.id)
+      .then((rows) => setLinkedTasks(rows.filter((t) => !t.isDeleted)))
+      .catch(() => setLinkedTasks([]));
     let cancelled = false;
     (async () => {
       try {
@@ -587,6 +597,24 @@ export const RdView: React.FC = () => {
 
       const recipients = [req.createdById, ...req.assigneeIds, ...(patch.assigneeIds || [])];
       if (patch.status && patch.status !== req.status) {
+        if (patch.status === 'rejected') {
+          // Soft-delete open linked tasks when R&D is rejected
+          try {
+            const existingRdTasks = await taskService.fetchTasksByRdRequest(req.id);
+            const supabase = getSupabase();
+            for (const tk of existingRdTasks) {
+              if (!tk.isDeleted && tk.status !== TASK_STATUS.COMPLETE) {
+                await supabase
+                  .from('APEX_Task')
+                  .update({ layout: 'delete', update_at: new Date().toISOString() })
+                  .eq('id', tk.id);
+              }
+            }
+            setLinkedTasks([]);
+          } catch (err) {
+            console.warn('Could not close rejected R&D tasks:', err);
+          }
+        }
         const stLabel = RD_STATUSES.find((s) => s.value === patch.status)?.label || patch.status;
         await notifyRdUsers(recipients, `R&D ${req.code} → ${stLabel}`, `${currentUser.name} moved "${req.title}" to ${stLabel}.`);
       }
@@ -628,6 +656,97 @@ export const RdView: React.FC = () => {
         messageService.ensureRoomMembers(roomToSync, draftAssigneeIds).catch(() => {});
       }
 
+      // Auto-sync Plan parent Task (manager -> manager) + Subtasks (manager -> each assignee)
+      let syncedTaskCount = 0;
+      try {
+        const apexProj =
+          projects.find((p) => (p.key || '').toUpperCase() === 'APEX' || p.layout === 'timesheet') ||
+          projects.find((p) => (p.name || '').toUpperCase().includes('APEX'));
+        const apexProjectId = apexProj?.id || '48551910-2a60-481c-b8dc-a9ee6a0e400f';
+        const tsTypes = await timesheetService.fetchTimeSheetTypes().catch(() => []);
+        const rdType = tsTypes.find((t) => (t.type || '').trim().toLowerCase() === 'r&d');
+        const rdTypeId = rdType?.id || '79296596-657c-7490-ca5d-449f6de3cc9a';
+        const nowIso = new Date().toISOString();
+        const taskTitle = `${selectedRequest.code} · ${selectedRequest.title}`;
+        const existing = await taskService.fetchTasksByRdRequest(selectedRequest.id);
+        const liveExisting = existing.filter((t) => !t.isDeleted);
+
+        let parentTask = liveExisting.find((t) => !t.parentId);
+        let parentTaskId = parentTask?.id || '';
+        if (!parentTaskId) {
+          parentTaskId = await taskService.createTask({
+            name: taskTitle,
+            detail: selectedRequest.description || undefined,
+            project_id: apexProjectId,
+            timesheet_type_id: rdTypeId,
+            rd_request_id: selectedRequest.id,
+            assigned_by_id: currentUser.id,
+            assigned_to_id: currentUser.id,
+            create_by_id: currentUser.id,
+            update_by_id: currentUser.id,
+            planned_start: nowIso,
+            planned_end: dueIso,
+            status: TASK_STATUS.NEW,
+          });
+        } else {
+          await taskService.updateTask(parentTaskId, {
+            name: taskTitle,
+            detail: selectedRequest.description || undefined,
+            planned_end: dueIso,
+            update_by_id: currentUser.id,
+          });
+        }
+
+        const existingSubs = liveExisting.filter((t) => Boolean(t.parentId));
+        const assigneeSet = new Set(draftAssigneeIds);
+        const supabase = getSupabase();
+
+        // Update existing or soft-delete removed assignees' incomplete subtasks
+        for (const sub of existingSubs) {
+          if (assigneeSet.has(sub.assignedToId || '')) {
+            await taskService.updateTask(sub.id, {
+              name: taskTitle,
+              detail: selectedRequest.description || undefined,
+              planned_end: dueIso,
+              update_by_id: currentUser.id,
+            });
+          } else if (sub.status !== TASK_STATUS.COMPLETE) {
+            await supabase
+              .from('APEX_Task')
+              .update({ layout: 'delete', update_at: nowIso })
+              .eq('id', sub.id);
+          }
+        }
+
+        // Create missing subtasks for newly assigned R&D members
+        for (const uid of draftAssigneeIds) {
+          const already = existingSubs.some((s) => s.assignedToId === uid);
+          if (!already) {
+            await taskService.createTask({
+              name: taskTitle,
+              detail: selectedRequest.description || undefined,
+              project_id: apexProjectId,
+              timesheet_type_id: rdTypeId,
+              rd_request_id: selectedRequest.id,
+              parent_id: parentTaskId,
+              assigned_by_id: currentUser.id,
+              assigned_to_id: uid,
+              create_by_id: currentUser.id,
+              update_by_id: currentUser.id,
+              planned_start: nowIso,
+              planned_end: dueIso,
+              status: TASK_STATUS.NEW,
+            });
+            syncedTaskCount++;
+          }
+        }
+
+        const refreshed = await taskService.fetchTasksByRdRequest(selectedRequest.id);
+        setLinkedTasks(refreshed.filter((t) => !t.isDeleted));
+      } catch (syncErr) {
+        console.error('Auto-sync R&D -> Task failed:', syncErr);
+      }
+
       setRequests((prev) =>
         prev.map((r) =>
           r.id === selectedRequest.id
@@ -659,7 +778,13 @@ export const RdView: React.FC = () => {
           `${currentUser.name} confirmed assignment (${names}) · Due ${formatDateShort(dueIso)}.`
         );
       }
-      pushToast('Saved & Locked', autoNextStatus ? 'Assignment saved & moved to In Progress.' : 'Assignment saved & locked.', 'success');
+      pushToast(
+        'Saved & Locked',
+        autoNextStatus
+          ? `Assignment saved, moved to In Progress${syncedTaskCount > 0 ? ` · ${syncedTaskCount} task(s) created` : ''}.`
+          : `Assignment saved & locked${syncedTaskCount > 0 ? ` · ${syncedTaskCount} task(s) created` : ''}.`,
+        'success'
+      );
     } catch (err: any) {
       pushToast('Error', err?.message || 'Could not save assignment.', 'error');
     } finally {
@@ -1618,6 +1743,48 @@ export const RdView: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {/* Linked Plan Parent Task & Subtasks */}
+                {linkedTasks.length > 0 && (
+                  <div className="p-2.5 rounded-[6px] bg-[var(--apex-base-bg)]/50 border border-[var(--apex-base-border)] space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-[#9A9A9A]">
+                      Linked Tasks ({linkedTasks.filter((t) => Boolean(t.parentId)).length} subtask)
+                    </div>
+                    <div className="space-y-1">
+                      {linkedTasks.map((tk) => {
+                        const isParent = !tk.parentId;
+                        const u = userMap.get(tk.assignedToId || '');
+                        return (
+                          <button
+                            key={tk.id}
+                            type="button"
+                            onClick={async () => {
+                              await ensureTaskLoadedById(tk.id);
+                              setActiveTaskAction('chat');
+                              setActiveChatTaskId(tk.id);
+                              setActiveTab(isParent ? 'Plan' : 'Task');
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] bg-[var(--apex-control-bg)] border border-[var(--apex-base-border)] hover:bg-[var(--apex-control-hover-bg)] text-left text-[11px]"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: getTaskStatusColor(tk.status, statusColors) }}
+                              />
+                              <span className="truncate font-medium">
+                                {isParent ? '[Plan] ' : ''}
+                                {u?.name || 'Member'}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-[#9A9A9A] shrink-0">
+                              {getTaskStatusName(tk.status)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Description */}
                 <div>

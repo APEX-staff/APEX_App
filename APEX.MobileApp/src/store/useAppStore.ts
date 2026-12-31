@@ -821,6 +821,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         eta: taskData.eta || undefined,
         option_id: taskData.optionId || undefined,
         timesheet_type_id: taskData.timesheetTypeId || undefined,
+        rd_request_id: taskData.rdRequestId || undefined,
         parent_id: taskData.parentId || undefined,
         planned_start: taskData.plannedStart,
         planned_end: taskData.plannedEnd,
@@ -856,6 +857,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         eta: taskData.eta,
         optionId: taskData.optionId || null,
         timesheetTypeId: taskData.timesheetTypeId || null,
+        rdRequestId: taskData.rdRequestId || null,
         progress: 0,
         performance: 0,
         fileCount: 0,
@@ -1026,6 +1028,79 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       if (updatedParent && updatedParent.hoursComplete !== undefined) {
         await taskService.updateTaskHoursComplete(updatedParent.id, updatedParent.hoursComplete, currentUser.id);
+      }
+
+      // Auto-sync linked R&D request status based on all non-deleted subtasks (or tasks) for rd_request_id
+      if (target.rdRequestId) {
+        const rdTasks = await taskService.fetchTasksByRdRequest(target.rdRequestId);
+        const activeRdTasks = rdTasks.filter((t) => !t.isDeleted);
+        const subTasks = activeRdTasks.filter((t) => Boolean(t.parentId));
+        const pool = subTasks.length > 0 ? subTasks : activeRdTasks;
+        if (pool.length > 0) {
+          const allComplete = pool.every((t) => normalizeTaskStatus(t.status) === TASK_STATUS.COMPLETE);
+          const allCheckedOrComplete = pool.every((t) => {
+            const st = normalizeTaskStatus(t.status);
+            return st === TASK_STATUS.CHECKED || st === TASK_STATUS.COMPLETE;
+          });
+          let nextRdStatus: 'in_progress' | 'review' | 'done' | null = null;
+          if (allComplete) {
+            nextRdStatus = 'done';
+          } else if (allCheckedOrComplete) {
+            nextRdStatus = 'review';
+          } else if (norm === TASK_STATUS.RECHECKED || norm === TASK_STATUS.START) {
+            nextRdStatus = 'in_progress';
+          }
+
+          if (nextRdStatus) {
+            const supabase = getSupabase();
+            const { data: rdRow } = await supabase
+              .from('APEX_RD_Request')
+              .select('id, code, title, status, created_by_id, assigned_to_id, assignee_ids')
+              .eq('id', target.rdRequestId)
+              .maybeSingle();
+            if (rdRow && rdRow.status !== nextRdStatus && rdRow.status !== 'rejected') {
+              await supabase
+                .from('APEX_RD_Request')
+                .update({ status: nextRdStatus, update_at: nowIso, updated_at: nowIso })
+                .eq('id', rdRow.id)
+                .then(({ error }) => {
+                  if (error) {
+                    return supabase
+                      .from('APEX_RD_Request')
+                      .update({ status: nextRdStatus, updated_at: nowIso })
+                      .eq('id', rdRow.id);
+                  }
+                });
+              // Auto-complete parent Plan task when all subtasks are Complete
+              if (nextRdStatus === 'done') {
+                const parentPlan = activeRdTasks.find((t) => !t.parentId && normalizeTaskStatus(t.status) !== TASK_STATUS.COMPLETE);
+                if (parentPlan) {
+                  await taskService.updateTaskStatus(parentPlan, TASK_STATUS.COMPLETE, currentUser.id, comment);
+                }
+              }
+              const notifyIds = Array.from(
+                new Set([
+                  rdRow.created_by_id,
+                  rdRow.assigned_to_id,
+                  ...(Array.isArray(rdRow.assignee_ids) ? rdRow.assignee_ids : []),
+                ].filter((id: any) => id && id !== currentUser.id))
+              ) as string[];
+              const label = nextRdStatus === 'done' ? 'Done' : nextRdStatus === 'review' ? 'Review / QA' : 'In Progress';
+              for (const uid of notifyIds) {
+                notifyService
+                  .insertNotify({
+                    send_to_id: uid,
+                    create_by_id: currentUser.id,
+                    kind: 'rd',
+                    title: `[R&D] ${rdRow.code || 'RD'} → ${label}`,
+                    body: `Auto-updated from task "${target.name}" (${statusName}).`,
+                    task_id: target.id,
+                  })
+                  .catch(() => {});
+              }
+            }
+          }
+        }
       }
     } catch (err) {
       console.error('Failed to update task status on Supabase:', err);
@@ -1406,6 +1481,14 @@ openDeepLink: async (payload) => {
     return;
   }
   if (payload.roomId) {
+    if (payload.tab === 'RD') {
+      set({ activeTab: 'RD', activeRdRoomId: payload.roomId });
+      return;
+    }
+    if (payload.tab === 'Meeting') {
+      set({ activeTab: 'Meeting', activeMeetingRoomId: payload.roomId });
+      return;
+    }
     set({ activeTab: (payload.tab as NavTab) || 'Message', activeMessageRoomId: payload.roomId });
     return;
   }
@@ -1816,7 +1899,7 @@ openNotification: async (item) => {
 
       const seeDeleted = hasPermission(current.id, current.role, roles, userRoles, 'see_deleted');
       const initialWindow = getDefault3MonthWindow(new Date());
-      const [allUsers, allProjects, rawTasks] = await Promise.all([
+      const [allUsers, allProjects, rawTasksInWindow, myShares] = await Promise.all([
         seeDeleted ? userService.fetchUsers(true).catch(() => users) : Promise.resolve(users),
         seeDeleted ? projectService.fetchProjects(true).catch(() => projects) : Promise.resolve(projects),
         taskService
@@ -1827,7 +1910,24 @@ openNotification: async (item) => {
             true
           )
           .catch(() => []),
+        current.id ? taskService.fetchTaskShares(current.id).catch(() => []) : Promise.resolve([]),
       ]);
+      const shareMap = new Map<string, boolean>();
+      myShares.forEach((sh) => shareMap.set(sh.taskId, Boolean(sh.isReadOnly)));
+      const rawTasks = [...rawTasksInWindow];
+      const existingTaskIdSet = new Set(rawTasks.map((t) => t.id));
+      const missingSharedIds = myShares.map((s) => s.taskId).filter((id) => id && !existingTaskIdSet.has(id));
+      if (missingSharedIds.length > 0) {
+        const fetchedShared = await Promise.all(
+          missingSharedIds.map((id) => taskService.fetchTaskById(id).catch(() => null))
+        );
+        fetchedShared.forEach((row) => {
+          if (row && (seeDeleted || !row.isDeleted) && !existingTaskIdSet.has(row.id)) {
+            existingTaskIdSet.add(row.id);
+            rawTasks.push(row);
+          }
+        });
+      }
       const taskIds = rawTasks.map((t) => t.id);
       const combined = await taskService.fetchTaskMetaAndHolds(taskIds, current.id).catch(() => ({
         fileCounts: {} as Record<string, number>,
@@ -1844,6 +1944,7 @@ openNotification: async (item) => {
         const perf = isComplete
           ? calcTaskPerformance(t.plannedStart, t.plannedEnd, t.startedAt, t.completedAt, holdHrs)
           : 0;
+        const hasShare = shareMap.has(t.id);
         return {
           ...t,
           holdHoursTotal: holdHrs,
@@ -1851,6 +1952,8 @@ openNotification: async (item) => {
           fileCount: combined.fileCounts[t.id] ?? 0,
           chatCount: combined.chatCounts[t.id] ?? 0,
           hasLike: combined.likedTaskIds.has(t.id),
+          isSharedWithMe: hasShare || t.isSharedWithMe,
+          shareReadOnly: hasShare ? shareMap.get(t.id) : t.shareReadOnly,
         };
       });
 
@@ -2323,11 +2426,30 @@ openNotification: async (item) => {
         if (row.user_id !== myId && row.from_user_id !== myId && row.requester_id !== myId) return;
         upsertSingleTaskFromId(row.task_id);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, (payload: any) => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Share' }, async (payload: any) => {
         const row = payload?.new || payload?.old;
         const myId = get().currentUser.id;
         if (!row?.task_id) return;
         if (row.user_id !== myId && row.create_by_id !== myId) return;
+        if (row.user_id === myId) {
+          if (payload.eventType === 'DELETE') {
+            set((s) => ({
+              tasks: s.tasks.map((t) =>
+                t.id === row.task_id ? { ...t, isSharedWithMe: false, shareReadOnly: false } : t
+              ),
+            }));
+          } else {
+            await upsertSingleTaskFromId(row.task_id);
+            set((s) => ({
+              tasks: s.tasks.map((t) =>
+                t.id === row.task_id
+                  ? { ...t, isSharedWithMe: true, shareReadOnly: Boolean(payload.new?.is_read_only) }
+                  : t
+              ),
+            }));
+          }
+          return;
+        }
         upsertSingleTaskFromId(row.task_id);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Meeting' }, (payload: any) => {

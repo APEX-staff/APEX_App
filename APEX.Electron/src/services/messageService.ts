@@ -124,17 +124,11 @@ export const messageService = {
     return (rooms || [])
       .filter((r: any) => {
         const titleStr = String(r.title || '');
-        // Hide R&D chat rooms from Message tab Groups list (they open inside the R&D tab)
+        // Hide R&D chat rooms and ALL Task chat rooms from Message tab (CC users view Task Chat inside Tasks tab)
         if (titleStr.startsWith('[R&D]')) return false;
         const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);
-        if (!isTaskRoom) return true;
-        if (!r.task_id) return false;
-        // Hide if user created this task room themselves
-        if (r.create_by_id === userId) return false;
-        const info = taskInfoMap.get(r.task_id);
-        if (!info || info.isDeleted) return false;
-        // Only show in Message tab if user is NOT a core participant of the task
-        return !info.owners.has(userId);
+        if (isTaskRoom) return false;
+        return true;
       })
       .map((r: any) => {
         const isTaskRoom = r.kind === 'task' || Boolean(r.task_id);

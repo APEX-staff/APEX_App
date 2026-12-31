@@ -155,18 +155,28 @@ export const UpcomingAlertDialog: React.FC<{ compact?: boolean }> = ({ compact =
     saveDismissed(next);
   };
 
+  const openWebUrl = (params: Record<string, string>) => {
+    const qs = new URLSearchParams(params).toString();
+    const url = `https://apex-staff.github.io/APEX_App/?${qs}`;
+    if (window.electronAPI?.openPath) {
+      window.electronAPI.openPath(url);
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  };
+
   const handleOpen = () => {
     handleDismiss();
     if (isMeeting) {
-      if (compact && window.electronAPI?.focusMainWindow) {
-        window.electronAPI.focusMainWindow({ tab: 'Meeting', meetingId: current.id });
+      if (compact) {
+        openWebUrl({ tab: 'Meeting', meetingId: current.id });
       } else {
         setActiveTab('Meeting');
         useAppStore.getState().setActiveMeetingId(current.id);
       }
     } else {
-      if (compact && window.electronAPI?.focusMainWindow) {
-        window.electronAPI.focusMainWindow({ tab: 'Task', taskId: current.id, openMode: 'chat' });
+      if (compact) {
+        openWebUrl({ tab: 'Task', taskId: current.id, openMode: 'chat' });
       } else {
         setActiveTab('Task');
         useAppStore.getState().setActiveTaskAction('chat');

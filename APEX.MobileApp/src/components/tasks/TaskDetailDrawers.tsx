@@ -296,16 +296,19 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
       await messageService.syncGroupMembers(roomId, pickedMemberIds, adminMemberIds);
       const taskOwnerIds = new Set([task.assignedToId, task.assignedById, task.createById].filter(Boolean));
       const externalMembers = pickedMemberIds.filter((uid) => uid !== currentUser.id && !taskOwnerIds.has(uid));
+      // Treat any user added to Task Chat as CC (read-only + chat only, visible in Task tab — NOT Message tab)
+      if (externalMembers.length > 0) {
+        await taskService.addTaskCcMembers(task.id, externalMembers, currentUser.id);
+      }
       for (const uid of externalMembers) {
         notifyService
           .insertNotify({
             send_to_id: uid,
             create_by_id: currentUser.id,
-            kind: 'message',
-            title: `Added to Task Chat: ${task.name}`,
-            body: `${currentUser.name} added you to task chat "${task.name}". Open Message tab to view & chat.`,
+            kind: 'task_chat',
+            title: `CC on Task: ${task.name}`,
+            body: `${currentUser.name} added you to "${task.name}" (view & chat only).`,
             task_id: task.id,
-            room_id: roomId,
           })
           .catch(() => {});
       }

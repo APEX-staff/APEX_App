@@ -76,6 +76,25 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!currentUser?.id || authState !== 'authenticated') return;
+    // Handle deep-link URL query parameters (e.g. opened from Quick Review -> Web)
+    if (typeof window !== 'undefined' && window.location.search) {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('mode') !== 'quick-review') {
+        const tab = qs.get('tab') || undefined;
+        const taskId = qs.get('taskId') || undefined;
+        const openMode = (qs.get('openMode') || undefined) as any;
+        const roomId = qs.get('roomId') || undefined;
+        const meetingId = qs.get('meetingId') || undefined;
+        const leaveUserId = qs.get('leaveUserId') || undefined;
+        const date = qs.get('date') || undefined;
+        if (tab || taskId || roomId || meetingId || leaveUserId) {
+          useAppStore.getState().openDeepLink({ tab, taskId, openMode, roomId, meetingId, leaveUserId, date });
+          try {
+            window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+          } catch {}
+        }
+      }
+    }
     return useCallStore.getState().initGlobalListener(currentUser.id);
   }, [currentUser?.id, authState]);
 

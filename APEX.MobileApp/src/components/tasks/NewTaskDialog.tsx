@@ -108,10 +108,47 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   const [taskTypesList, setTaskTypesList] = useState<string[]>(['YYMMDD', 'MODEL', 'DRAWING', 'CHECK', 'MTO']);
   const [projectMemberIds, setProjectMemberIds] = useState<string[] | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [ccUserIds, setCcUserIds] = useState<string[]>([]);
+  const [isCcOpen, setIsCcOpen] = useState(false);
+  const [ccSearch, setCcSearch] = useState('');
   const [isFormFilesOpen, setIsFormFilesOpen] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const ccDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Leader+ candidates for CC combobox (rank >= 30 or role.can_cc === true)
+  const ccCandidates = useMemo(() => {
+    const leaderRoleIds = new Set(
+      roles
+        .filter((r) => Boolean(r.can_cc) || Number((r as any).rank ?? 0) >= 30)
+        .map((r) => r.id)
+    );
+    const leaderUserIds = new Set(
+      userRoles.filter((ur) => leaderRoleIds.has(ur.role_id)).map((ur) => ur.user_id)
+    );
+    return users
+      .filter((u) => (u.layout || '').toLowerCase() !== 'delete' && u.id !== currentUser.id && u.id !== assignedToId && leaderUserIds.has(u.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [users, roles, userRoles, currentUser.id, assignedToId]);
+
+  const ccFiltered = useMemo(() => {
+    const q = ccSearch.trim().toLowerCase();
+    return q
+      ? ccCandidates.filter((u) => u.name.toLowerCase().includes(q) || (u.team || '').toLowerCase().includes(q))
+      : ccCandidates;
+  }, [ccCandidates, ccSearch]);
+
+  useEffect(() => {
+    if (!isCcOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (ccDropdownRef.current && !ccDropdownRef.current.contains(e.target as Node)) {
+        setIsCcOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [isCcOpen]);
 
   // Initialize / reset form when dialog opens or editTask/duplicateFrom changes
   useEffect(() => {
@@ -221,6 +258,18 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setHoursInput('');
     }
     setPendingFiles([]);
+    setCcSearch('');
+    setIsCcOpen(false);
+    if (editTask) {
+      taskService
+        .fetchTaskSharesByTask(editTask.id)
+        .then((rows) => {
+          setCcUserIds(rows.filter((r) => r.isReadOnly && r.message === 'CC').map((r) => r.userId));
+        })
+        .catch(() => setCcUserIds([]));
+    } else {
+      setCcUserIds([]);
+    }
     setIsFormFilesOpen(false);
     setIsDraggingFiles(false);
   }, [isOpen, editTask, duplicateFrom, lockAssignedToSelf, currentUser.id, selectableProjects]);
@@ -844,6 +893,8 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
         if (editTask.optionId && editTask.optionId !== selectedOption?.id) {
           await recalcOptionBudget(editTask.optionId);
         }
+        const filteredCc = ccUserIds.filter((uid) => uid && uid !== currentUser.id && uid !== selectedUser.id);
+        await taskService.saveTaskCcMembers(editTask.id, filteredCc, currentUser.id).catch(() => {});
         pushToast('Updated', `Task "${finalTaskTitle}" updated.`, 'success');
         onClose();
         return;
@@ -891,6 +942,22 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       const createdId = await addTask(newTask);
 
       if (createdId) {
+        const filteredCc = ccUserIds.filter((uid) => uid && uid !== currentUser.id && uid !== selectedUser.id);
+        if (filteredCc.length > 0) {
+          await taskService.saveTaskCcMembers(createdId, filteredCc, currentUser.id).catch(() => {});
+          for (const uid of filteredCc) {
+            notifyService
+              .insertNotify({
+                send_to_id: uid,
+                create_by_id: currentUser.id,
+                kind: 'task_chat',
+                title: `CC on Task: ${finalTaskTitle}`,
+                body: `${currentUser.name} CC'd you on [${selectedProject.key}] ${finalTaskTitle} (view & chat only).`,
+                task_id: createdId,
+              })
+              .catch(() => {});
+          }
+        }
         for (const f of pendingFiles) {
           try {
             const storageKey = `tasks/${createdId}/${Date.now()}_${f.name}`;
@@ -1220,6 +1287,82 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                   );
                 }}
               />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">
+                CC (Leader+ · view &amp; chat only)
+              </label>
+              <div ref={ccDropdownRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsCcOpen((o) => !o)}
+                  className="w-full min-h-[30px] px-2 py-1 border border-gray-300 dark:border-[#6A6A6A] bg-white dark:bg-[#2A2A2A] rounded-[4px] flex items-center justify-between gap-1 text-[12px] hover:border-gray-500"
+                >
+                  <div className="flex flex-wrap items-center gap-1 min-w-0">
+                    {ccUserIds.length === 0 ? (
+                      <span className="text-[#9A9A9A] text-[11px]">Select Leader+ to CC...</span>
+                    ) : (
+                      ccUserIds.map((uid) => {
+                        const u = users.find((x) => x.id === uid);
+                        if (!u) return null;
+                        return (
+                          <span
+                            key={uid}
+                            className="inline-flex items-center gap-1 pl-0.5 pr-1.5 py-0.5 rounded-full bg-[var(--apex-control-hover-bg)] text-[10px] font-medium"
+                          >
+                            <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={16} />
+                            <span className="max-w-[90px] truncate">{u.name}</span>
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+                  <ChevronDown size={14} className="text-[#9A9A9A] shrink-0" />
+                </button>
+                {isCcOpen && (
+                  <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-[4px] border border-[var(--apex-popup-border)] bg-[var(--apex-control-bg)] shadow-xl p-1.5 space-y-1 max-h-[240px] flex flex-col">
+                    <input
+                      type="text"
+                      value={ccSearch}
+                      onChange={(e) => setCcSearch(e.target.value)}
+                      placeholder="Search Leader+..."
+                      className="h-[26px] px-2 text-[11px] rounded-[4px] border border-[var(--apex-base-border)] bg-transparent focus:outline-none"
+                    />
+                    <div className="overflow-y-auto flex-1 space-y-0.5">
+                      {ccFiltered.length === 0 ? (
+                        <div className="text-[11px] text-[#9A9A9A] text-center py-3">No Leader+ users</div>
+                      ) : (
+                        ccFiltered.map((u) => {
+                          const checked = ccUserIds.includes(u.id);
+                          return (
+                            <label
+                              key={u.id}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded-[4px] cursor-pointer hover:bg-[var(--apex-control-hover-bg)]"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setCcUserIds((prev) =>
+                                    checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                  )
+                                }
+                                className="w-3.5 h-3.5 shrink-0"
+                              />
+                              <ApexAvatar src={u.avatar} name={u.name} initials={u.initials} color={u.color} size={28} />
+                              <div className="min-w-0 leading-tight">
+                                <div className="text-[12px] font-medium truncate">{u.name}</div>
+                                <div className="text-[10px] text-[#9A9A9A] truncate">{u.team || u.position || '-'}</div>
+                              </div>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div>

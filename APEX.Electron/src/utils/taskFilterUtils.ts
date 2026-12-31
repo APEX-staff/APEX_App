@@ -143,11 +143,16 @@ export function filterTasks(tasks: TaskItem[], criteria: TaskFilterCriteria): Ta
         if (!isSelfAssigned) return false;
       }
     } else if (!canSeeAllTasks && currentUserId) {
-      if (isSelfAssigned) return false;
-      if (isAssignedToMe) {
-        if (task.assignedToId !== currentUserId) return false;
+      // CC / shared read-only tasks are always visible to CC'd users regardless of To Me / By Me toggle
+      if (task.isSharedWithMe && task.shareReadOnly) {
+        // allow through to date/status filters
       } else {
-        if (task.assignedById !== currentUserId) return false;
+        if (isSelfAssigned) return false;
+        if (isAssignedToMe) {
+          if (task.assignedToId !== currentUserId) return false;
+        } else {
+          if (task.assignedById !== currentUserId) return false;
+        }
       }
     }
 

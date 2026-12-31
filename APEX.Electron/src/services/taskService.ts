@@ -38,6 +38,7 @@ export interface SupabaseTaskRow {
   eta?: string;
   option_id?: string | null;
   timesheet_type_id?: string | null;
+  rd_request_id?: string | null;
   review_comment?: string;
   borrow_info?: string;
   parent_id?: string;
@@ -140,6 +141,7 @@ function mapTaskRows(rows: SupabaseTaskRow[]): TaskItem[] {
       eta: row.eta || '',
       optionId: row.option_id || null,
       timesheetTypeId: row.timesheet_type_id || null,
+      rdRequestId: row.rd_request_id || null,
       reviewComment: row.review_comment || '',
       borrowInfo: row.borrow_info || '',
       layout: row.layout || '',
@@ -686,6 +688,86 @@ export const taskService = {
       .update({ status, update_at: new Date().toISOString() })
       .eq('id', borrowId);
     if (error) throw error;
+  },
+
+  async fetchTaskSharesByTask(taskId: string): Promise<{ userId: string; isReadOnly: boolean; message: string }[]> {
+    const supabase = getSupabase();
+    const { data } = await supabase
+      .from('APEX_Task_Share')
+      .select('user_id, is_read_only, message')
+      .eq('task_id', taskId);
+    return (data || []).map((r: any) => ({
+      userId: r.user_id,
+      isReadOnly: Boolean(r.is_read_only),
+      message: r.message || '',
+    }));
+  },
+
+  async addTaskCcMembers(taskId: string, userIds: string[], creatorId: string): Promise<void> {
+    if (!taskId || userIds.length === 0) return;
+    const supabase = getSupabase();
+    const { data: existing } = await supabase
+      .from('APEX_Task_Share')
+      .select('user_id')
+      .eq('task_id', taskId);
+    const existingSet = new Set((existing || []).map((r: any) => r.user_id));
+    const toInsert = Array.from(new Set(userIds)).filter((uid) => uid && !existingSet.has(uid));
+    if (toInsert.length === 0) return;
+    const nowIso = new Date().toISOString();
+    await supabase.from('APEX_Task_Share').insert(
+      toInsert.map((user_id) => ({
+        task_id: taskId,
+        user_id,
+        create_by_id: creatorId,
+        is_read_only: true,
+        message: 'CC',
+        created_at: nowIso,
+      }))
+    );
+  },
+
+  async saveTaskCcMembers(taskId: string, ccUserIds: string[], creatorId: string): Promise<void> {
+    if (!taskId) return;
+    const supabase = getSupabase();
+    // Preserve non-CC shares; replace only CC rows (message='CC' & is_read_only=true)
+    await supabase
+      .from('APEX_Task_Share')
+      .delete()
+      .eq('task_id', taskId)
+      .eq('is_read_only', true)
+      .eq('message', 'CC');
+    const unique = Array.from(new Set(ccUserIds.filter(Boolean)));
+    if (unique.length === 0) return;
+    const { data: existing } = await supabase
+      .from('APEX_Task_Share')
+      .select('user_id')
+      .eq('task_id', taskId);
+    const existingSet = new Set((existing || []).map((r: any) => r.user_id));
+    const toInsert = unique.filter((uid) => !existingSet.has(uid));
+    if (toInsert.length === 0) return;
+    const nowIso = new Date().toISOString();
+    await supabase.from('APEX_Task_Share').insert(
+      toInsert.map((user_id) => ({
+        task_id: taskId,
+        user_id,
+        create_by_id: creatorId,
+        is_read_only: true,
+        message: 'CC',
+        created_at: nowIso,
+      }))
+    );
+  },
+
+  async fetchTasksByRdRequest(rdRequestId: string): Promise<TaskItem[]> {
+    if (!rdRequestId) return [];
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('APEX_Task')
+      .select('*')
+      .eq('rd_request_id', rdRequestId)
+      .order('created_at', { ascending: true });
+    if (error || !data) return [];
+    return mapTaskRows(data as SupabaseTaskRow[]);
   },
 
   async fetchTaskShares(userId: string): Promise<{ taskId: string; isReadOnly: boolean }[]> {

@@ -67,7 +67,7 @@ export function getTaskCapabilities(
     showComplete: canAct && !isComplete && (isSelf || isBy),
     showHold: canAct && !isSelf && (isBy || isCreate) && !isTo && !isComplete,
     showLike: canInteract && !isDeleted && !readOnly && !isComplete && !isHold,
-    showChat: canInteract && !isDeleted,
+    showChat: canInteract && !isDeleted || (readOnly && !isDeleted),
     showFiles: canInteract && !isDeleted && !readOnly,
     enableProgress: canAct && isTo && !isComplete && !isHold,
     enablePerformance: canAct && isBy && !isHold,
