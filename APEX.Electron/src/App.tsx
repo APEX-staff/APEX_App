@@ -4,6 +4,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { CallOverlay } from '@/components/messages/CallOverlay';
 import { UpcomingAlertDialog } from '@/components/ui/UpcomingAlertDialog';
 import { useCallStore } from '@/services/callService';
+import { subscribeWebNavBridge } from '@/utils/webNavBridge';
 import { useAppStore } from '@/store/useAppStore';
 import { ApexDotsLoader } from '@/components/ui/ApexControls';
 import { APP_VERSION } from '@/config/version';
@@ -95,7 +96,17 @@ export const App: React.FC = () => {
         }
       }
     }
-    return useCallStore.getState().initGlobalListener(currentUser.id);
+    const cleanupCall = useCallStore.getState().initGlobalListener(currentUser.id);
+    const isWebClient = typeof window !== 'undefined' && !window.electronAPI?.getSystemUser;
+    const cleanupWebNav = isWebClient
+      ? subscribeWebNavBridge(currentUser.id, (navPayload) => {
+          useAppStore.getState().openDeepLink(navPayload);
+        })
+      : undefined;
+    return () => {
+      cleanupCall?.();
+      cleanupWebNav?.();
+    };
   }, [currentUser?.id, authState]);
 
   const [availableWebVersion, setAvailableWebVersion] = useState<string | null>(null);

@@ -40,6 +40,7 @@ import { leaveService, LeaveItem } from '@/services/leaveService';
 import { notifyService } from '@/services/notifyService';
 import { getSupabase } from '@/services/supabase';
 import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
+import { openOrNavigateWeb, APEX_WEB_URL } from '@/utils/webNavBridge';
 import { APP_VERSION } from '@/config/version';
 import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
 import { MessageView } from '@/components/messages/MessageView';
@@ -63,7 +64,6 @@ import {
 } from '@/components/tasks/TaskDetailDrawers';
 import { TaskItem } from '@/types';
 
-const APEX_WEB_URL = 'https://apex-staff.github.io/APEX_App/';
 const ACTIVE_STATUSES = [
   TASK_STATUS.NEW,
   TASK_STATUS.START,
@@ -167,18 +167,7 @@ export const QuickReviewView: React.FC = () => {
   };
 
   const openWebWithParams = (params?: Record<string, string | undefined | null>) => {
-    const qs = new URLSearchParams();
-    if (params) {
-      Object.entries(params).forEach(([k, v]) => {
-        if (v) qs.set(k, v);
-      });
-    }
-    const url = qs.toString() ? `${APEX_WEB_URL}?${qs.toString()}` : APEX_WEB_URL;
-    if (window.electronAPI?.openPath) {
-      window.electronAPI.openPath(url);
-    } else {
-      window.open(url, '_blank', 'noopener');
-    }
+    openOrNavigateWeb(currentUser?.id, params).catch(() => {});
   };
 
   const handleOpenWeb = () => {

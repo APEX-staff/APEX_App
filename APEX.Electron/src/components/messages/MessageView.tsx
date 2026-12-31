@@ -555,8 +555,16 @@ export const MessageView: React.FC<{
       );
       if (recipients.length === 0) return;
 
-      const roomTitle = rooms.find((r) => r.id === roomId)?.title || headerTitle || 'Message';
-      const isRdRoom = roomTitle.startsWith('[R&D]') || Boolean(embeddedRoomId && roomTitle.includes('RD-'));
+      let roomTitle = rooms.find((r) => r.id === roomId)?.title || '';
+      if (!roomTitle) {
+        const { data: roomRow } = await getSupabase()
+          .from('APEX_Message_Room')
+          .select('title')
+          .eq('id', roomId)
+          .maybeSingle();
+        roomTitle = roomRow?.title || headerTitle || 'Message';
+      }
+      const isRdRoom = Boolean(embeddedRoomId) || roomTitle.startsWith('[R&D]') || roomTitle.includes('RD-');
       const isMeetingRoom = roomTitle.startsWith('[Meeting]');
       const notifyKind = isRdRoom ? 'rd' : isMeetingRoom ? 'meeting' : 'message';
       const title = selectedMode === 'room' ? `${roomTitle}` : `Message from ${currentUser.name}`;

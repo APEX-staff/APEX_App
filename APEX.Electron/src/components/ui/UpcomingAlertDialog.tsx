@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Clock, ExternalLink, Video, X } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
+import { openOrNavigateWeb } from '@/utils/webNavBridge';
 
 type AlertItem =
   | {
@@ -156,13 +157,7 @@ export const UpcomingAlertDialog: React.FC<{ compact?: boolean }> = ({ compact =
   };
 
   const openWebUrl = (params: Record<string, string>) => {
-    const qs = new URLSearchParams(params).toString();
-    const url = `https://apex-staff.github.io/APEX_App/?${qs}`;
-    if (window.electronAPI?.openPath) {
-      window.electronAPI.openPath(url);
-    } else {
-      window.open(url, '_blank', 'noopener');
-    }
+    openOrNavigateWeb(currentUser?.id, params).catch(() => {});
   };
 
   const handleOpen = () => {

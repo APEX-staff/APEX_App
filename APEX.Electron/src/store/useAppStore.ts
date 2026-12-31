@@ -1491,6 +1491,30 @@ openDeepLink: async (payload) => {
       set({ activeTab: 'Meeting', activeMeetingRoomId: payload.roomId });
       return;
     }
+    // Fallback for old R&D or Meeting room notifies sent with kind='message'
+    try {
+      const supabase = getSupabase();
+      const { data: rdMatch } = await supabase
+        .from('APEX_RD_Request')
+        .select('id')
+        .eq('chat_room_id', payload.roomId)
+        .maybeSingle();
+      if (rdMatch) {
+        set({ activeTab: 'RD', activeRdRoomId: payload.roomId });
+        return;
+      }
+      const { data: mtgMatch } = await supabase
+        .from('APEX_Meeting')
+        .select('id')
+        .eq('chat_room_id', payload.roomId)
+        .maybeSingle();
+      if (mtgMatch) {
+        set({ activeTab: 'Meeting', activeMeetingId: mtgMatch.id, activeMeetingRoomId: payload.roomId });
+        return;
+      }
+    } catch {
+      // fall through to Message
+    }
     set({ activeTab: (payload.tab as NavTab) || 'Message', activeMessageRoomId: payload.roomId });
     return;
   }
