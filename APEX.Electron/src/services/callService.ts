@@ -54,6 +54,9 @@ interface CallState {
   rcRecvCount: number;
   rcTransport: 'dc' | 'broadcast' | 'none';
   remotePointer: RemotePointer | null;
+  iceState: string;
+  iceMode: 'P2P' | 'TURN' | '';
+  turnConfigured: boolean;
 
   startOutgoingCall: (params: {
     roomId: string;
@@ -77,12 +80,39 @@ interface CallState {
   initGlobalListener: (currentUserId: string) => () => void;
 }
 
-const RTC_CONFIG: RTCConfiguration = {
+const FALLBACK_RTC_CONFIG: RTCConfiguration = {
   iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
 };
+
+let cachedIceServers: { servers: RTCIceServer[]; expiresAt: number; turnEnabled: boolean } | null = null;
+
+async function fetchRtcConfig(): Promise<RTCConfiguration> {
+  if (cachedIceServers && Date.now() < cachedIceServers.expiresAt) {
+    useCallStore.setState({ turnConfigured: cachedIceServers.turnEnabled });
+    return { iceServers: cachedIceServers.servers };
+  }
+  try {
+    const supabase = getSupabase();
+    const { data, error } = await supabase.functions.invoke('get-turn-credentials', {
+      method: 'POST',
+    });
+    if (!error && Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+      const turnEnabled = Boolean(data.turnEnabled);
+      const ttlMs = Math.max(60_000, Math.min(Number(data.ttl || 86400) * 500, 12 * 3600_000));
+      cachedIceServers = { servers: data.iceServers, expiresAt: Date.now() + ttlMs, turnEnabled };
+      useCallStore.setState({ turnConfigured: turnEnabled });
+      return { iceServers: data.iceServers };
+    }
+  } catch (err) {
+    console.warn('TURN credentials fetch failed, falling back to STUN:', err);
+  }
+  useCallStore.setState({ turnConfigured: false });
+  return FALLBACK_RTC_CONFIG;
+}
 
 let pc: RTCPeerConnection | null = null;
 let dc: RTCDataChannel | null = null;
@@ -127,6 +157,8 @@ function resetCallState() {
     rcPeerVersion: null,
     rcPeerRecvCount: 0,
     remotePointer: null,
+    iceState: 'new',
+    iceMode: '',
   });
 }
 
@@ -282,7 +314,8 @@ async function createPeerConnection(isCaller: boolean, rId: string, myId: string
     try { pc.close(); } catch {}
   }
   pendingCandidates = [];
-  const peer = new RTCPeerConnection(RTC_CONFIG);
+  const rtcConfig = await fetchRtcConfig();
+  const peer = new RTCPeerConnection(rtcConfig);
   pc = peer;
 
   const remoteStream = new MediaStream();
@@ -329,11 +362,36 @@ async function createPeerConnection(isCaller: boolean, rId: string, myId: string
     }
   };
 
+  peer.oniceconnectionstatechange = async () => {
+    const st = peer.iceConnectionState;
+    useCallStore.setState({ iceState: st });
+    if (st === 'connected' || st === 'completed') {
+      try {
+        const stats = await peer.getStats();
+        let mode: 'P2P' | 'TURN' | '' = '';
+        stats.forEach((report: any) => {
+          if (report.type === 'candidate-pair' && (report.nominated || report.state === 'succeeded')) {
+            const localCand = report.localCandidateId ? stats.get(report.localCandidateId) : null;
+            const remoteCand = report.remoteCandidateId ? stats.get(report.remoteCandidateId) : null;
+            if (localCand?.candidateType === 'relay' || remoteCand?.candidateType === 'relay') {
+              mode = 'TURN';
+            } else if (!mode) {
+              mode = 'P2P';
+            }
+          }
+        });
+        if (mode) useCallStore.setState({ iceMode: mode });
+      } catch {
+        // ignore stats error
+      }
+    }
+  };
+
   peer.onconnectionstatechange = () => {
     if (peer.connectionState === 'connected') {
       useCallStore.setState({ status: 'connected' });
     } else if (peer.connectionState === 'failed' || peer.connectionState === 'closed') {
-      // handled on hangup
+      useCallStore.setState({ iceState: peer.connectionState });
     }
   };
 
@@ -487,6 +545,9 @@ export const useCallStore = create<CallState>((set, get) => ({
   rcRecvCount: 0,
   rcTransport: 'none',
   remotePointer: null,
+  iceState: 'new',
+  iceMode: '',
+  turnConfigured: false,
 
   initGlobalListener: (currentUserId: string) => {
     currentMyId = currentUserId;

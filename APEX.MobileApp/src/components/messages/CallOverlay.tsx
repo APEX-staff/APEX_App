@@ -43,6 +43,8 @@ export const CallOverlay: React.FC = () => {
     rcRecvCount,
     rcTransport,
     remotePointer,
+    iceState,
+    iceMode,
     acceptIncomingCall,
     rejectIncomingCall,
     endCall,
@@ -242,10 +244,18 @@ export const CallOverlay: React.FC = () => {
         {/* Top Bar */}
         <div className="h-12 px-4 border-b border-[#2E2E2E] flex items-center justify-between bg-[#202020] shrink-0">
           <div className="flex items-center space-x-2.5 min-w-0">
-            <span className={`w-2.5 h-2.5 rounded-full ${status === 'connected' ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${iceState === 'failed' ? 'bg-red-500' : status === 'connected' && (iceState === 'connected' || iceState === 'completed') ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'}`} />
             <span className="text-[13px] font-semibold truncate">{peerName}</span>
-            <span className="text-[11px] text-gray-400">
-              {status === 'calling' ? 'Calling...' : 'Connected'}
+            <span className={`text-[11px] ${iceState === 'failed' ? 'text-red-400 font-medium' : 'text-gray-400'}`}>
+              {status === 'calling'
+                ? 'Calling...'
+                : iceState === 'failed'
+                  ? 'Media Failed (Firewall/NAT)'
+                  : iceState === 'checking' || iceState === 'new'
+                    ? 'Connecting media...'
+                    : iceMode
+                      ? `Connected · ${iceMode}`
+                      : 'Connected'}
             </span>
             {rcControllingRemote && (
               <span
