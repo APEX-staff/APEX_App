@@ -36,6 +36,9 @@ export const CallOverlay: React.FC = () => {
     rcGrantedToRemote,
     rcControllingRemote,
     rcRemoteDesktopCapable,
+    rcPeerPlatform,
+    rcPeerVersion,
+    rcPeerRecvCount,
     rcSentCount,
     rcRecvCount,
     rcTransport,
@@ -245,8 +248,21 @@ export const CallOverlay: React.FC = () => {
               {status === 'calling' ? 'Calling...' : 'Connected'}
             </span>
             {rcControllingRemote && (
-              <span className="px-2 py-0.5 rounded bg-emerald-600/30 border border-emerald-500/50 text-[11px] text-emerald-300">
-                RC Active · {rcTransport.toUpperCase()} · {rcSentCount} sent{videoSize ? ` · ${videoSize}` : ''} {!rcRemoteDesktopCapable ? '(Pointer only — peer on Web)' : '(Esc to stop)'}
+              <span
+                className={`px-2 py-0.5 rounded border text-[11px] ${
+                  rcRemoteDesktopCapable
+                    ? 'bg-emerald-600/30 border-emerald-500/50 text-emerald-300'
+                    : 'bg-amber-600/30 border-amber-500/50 text-amber-200'
+                }`}
+              >
+                RC Active · {rcTransport.toUpperCase()} · {rcSentCount} sent
+                {rcRemoteDesktopCapable ? ` / ${rcPeerRecvCount} recv` : ''}
+                {videoSize ? ` · ${videoSize}` : ''}{' '}
+                {rcRemoteDesktopCapable
+                  ? `(${(rcPeerPlatform || 'desktop').toUpperCase()}${rcPeerVersion ? ` v${rcPeerVersion}` : ''} · Esc to stop)`
+                  : rcPeerPlatform === 'legacy'
+                    ? '(Peer bản cũ <= v0.0.0.8 — mở APP_TAURI 0.0.0.0)'
+                    : '(Peer trên Web — không điều khiển được Windows)'}
               </span>
             )}
             {rcGrantedToRemote && (

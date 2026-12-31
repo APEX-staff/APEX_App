@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getSupabase } from './supabase';
+import { APP_VERSION } from '../config/version';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 export type CallStatus = 'idle' | 'calling' | 'ringing' | 'connected';
@@ -46,6 +47,9 @@ interface CallState {
   rcGrantedToRemote: boolean;
   rcControllingRemote: boolean;
   rcRemoteDesktopCapable: boolean;
+  rcPeerPlatform: 'tauri' | 'electron' | 'web' | 'legacy' | null;
+  rcPeerVersion: string | null;
+  rcPeerRecvCount: number;
   rcSentCount: number;
   rcRecvCount: number;
   rcTransport: 'dc' | 'broadcast' | 'none';
@@ -90,6 +94,7 @@ let videoSender: RTCRtpSender | null = null;
 let ringTimer: ReturnType<typeof setTimeout> | null = null;
 let currentMyId: string | null = null;
 let pendingCandidates: RTCIceCandidateInit[] = [];
+let lastRcAckSentAt = 0;
 
 function clearRingTimer() {
   if (ringTimer) {
@@ -118,6 +123,9 @@ function resetCallState() {
     rcGrantedToRemote: false,
     rcControllingRemote: false,
     rcRemoteDesktopCapable: false,
+    rcPeerPlatform: null,
+    rcPeerVersion: null,
+    rcPeerRecvCount: 0,
     remotePointer: null,
   });
 }
@@ -204,27 +212,51 @@ function handleControlMsg(msg: any) {
   } else if (msg.type === 'rc-request') {
     useCallStore.setState({ rcRequestPendingFrom: msg.fromName || state.peerName || 'Remote user' });
   } else if (msg.type === 'rc-allow') {
+    const inferredPlatform: 'tauri' | 'electron' | 'web' | 'legacy' =
+      msg.peerPlatform === 'tauri' ||
+      msg.peerPlatform === 'electron' ||
+      msg.peerPlatform === 'web' ||
+      msg.peerPlatform === 'legacy'
+        ? msg.peerPlatform
+        : msg.desktopCapable === undefined
+          ? 'legacy'
+          : msg.desktopCapable
+            ? 'electron'
+            : 'web';
     useCallStore.setState({
       rcControllingRemote: true,
       rcRemoteDesktopCapable: Boolean(msg.desktopCapable),
+      rcPeerPlatform: inferredPlatform,
+      rcPeerVersion: typeof msg.peerVersion === 'string' ? msg.peerVersion : null,
+      rcPeerRecvCount: 0,
       rcSentCount: 0,
     });
   } else if (msg.type === 'rc-deny') {
-    useCallStore.setState({ rcControllingRemote: false });
+    useCallStore.setState({ rcControllingRemote: false, rcPeerPlatform: null, rcPeerVersion: null, rcPeerRecvCount: 0 });
   } else if (msg.type === 'rc-stop') {
-    useCallStore.setState({ rcControllingRemote: false });
+    useCallStore.setState({ rcControllingRemote: false, rcPeerPlatform: null, rcPeerVersion: null, rcPeerRecvCount: 0 });
+  } else if (msg.type === 'rc-ack') {
+    if (typeof msg.recvCount === 'number') {
+      useCallStore.setState({ rcPeerRecvCount: msg.recvCount });
+    }
   } else if (msg.type === 'rc-input') {
     if (!useCallStore.getState().rcGrantedToRemote) return;
     const evt = msg.evt as RemoteControlEvent;
     if (window.electronAPI?.sendRemoteControlEvent) {
       window.electronAPI.sendRemoteControlEvent(evt);
     }
-    useCallStore.setState((s) => ({
-      rcRecvCount: s.rcRecvCount + 1,
+    const nextRecv = useCallStore.getState().rcRecvCount + 1;
+    useCallStore.setState({
+      rcRecvCount: nextRecv,
       ...(typeof evt.nx === 'number' && typeof evt.ny === 'number'
         ? { remotePointer: { nx: evt.nx, ny: evt.ny, active: true } }
         : {}),
-    }));
+    });
+    const now = Date.now();
+    if (evt.type === 'down' || nextRecv === 1 || now - lastRcAckSentAt >= 500) {
+      lastRcAckSentAt = now;
+      sendControlMsg({ type: 'rc-ack', recvCount: nextRecv });
+    }
   }
 }
 
@@ -448,6 +480,9 @@ export const useCallStore = create<CallState>((set, get) => ({
   rcGrantedToRemote: false,
   rcControllingRemote: false,
   rcRemoteDesktopCapable: false,
+  rcPeerPlatform: null,
+  rcPeerVersion: null,
+  rcPeerRecvCount: 0,
   rcSentCount: 0,
   rcRecvCount: 0,
   rcTransport: 'none',
@@ -793,9 +828,18 @@ export const useCallStore = create<CallState>((set, get) => ({
 
   respondRemoteControl: (allow: boolean) => {
     if (allow) {
+      const api = window.electronAPI as (Window['electronAPI'] & { isTauri?: boolean; isElectron?: boolean }) | undefined;
+      const peerPlatform: 'tauri' | 'electron' | 'web' = api?.isTauri
+        ? 'tauri'
+        : api?.isElectron
+          ? 'electron'
+          : 'web';
+      lastRcAckSentAt = 0;
       sendControlMsg({
         type: 'rc-allow',
-        desktopCapable: Boolean(window.electronAPI?.sendRemoteControlEvent),
+        desktopCapable: Boolean(api?.sendRemoteControlEvent),
+        peerPlatform,
+        peerVersion: APP_VERSION,
       });
       set({ rcRequestPendingFrom: null, rcGrantedToRemote: true, rcRecvCount: 0 });
     } else {
