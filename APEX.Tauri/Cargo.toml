@@ -1,6 +1,6 @@
 [package]
 name = "apex-tauri"
-version = "0.0.13"
+version = "0.0.14"
 description = "APEX Collaboration & Task Management - Lightweight Tauri (Rust + WebView2) Test Edition"
 authors = ["APEX"]
 edition = "2021"
