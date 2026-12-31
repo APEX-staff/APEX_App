@@ -46,6 +46,7 @@ export const CallOverlay: React.FC = () => {
     iceState,
     iceMode,
     rcTargetMonitorIndex,
+    rcMonitorAutoMatched,
     setRcTargetMonitorIndex,
     acceptIncomingCall,
     rejectIncomingCall,
@@ -65,12 +66,14 @@ export const CallOverlay: React.FC = () => {
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const lastMoveSentRef = useRef(0);
+  const pendingMoveRef = useRef<{ nx: number; ny: number } | null>(null);
+  const moveFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
   const [videoSize, setVideoSize] = useState<string>('');
   const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; is_primary: boolean }>>([]);
 
   useEffect(() => {
-    if (!rcGrantedToRemote || !window.electronAPI?.getMonitors) return;
+    if ((!rcGrantedToRemote && !isSharingScreen) || !window.electronAPI?.getMonitors) return;
     window.electronAPI
       .getMonitors()
       .then((list) => {
@@ -78,12 +81,18 @@ export const CallOverlay: React.FC = () => {
           setMonitors(list);
           const prim = list.find((m) => m.is_primary);
           if (prim && rcTargetMonitorIndex >= list.length) {
-            setRcTargetMonitorIndex(prim.index);
+            setRcTargetMonitorIndex(prim.index, false);
           }
         }
       })
       .catch(() => {});
-  }, [rcGrantedToRemote]);
+  }, [rcGrantedToRemote, isSharingScreen]);
+
+  useEffect(() => {
+    return () => {
+      if (moveFlushTimerRef.current) clearTimeout(moveFlushTimerRef.current);
+    };
+  }, []);
 
   // Callback ref guarantees srcObject is ALWAYS attached even when <video> mounts dynamically
   const attachRemoteVideo = React.useCallback(
@@ -156,15 +165,6 @@ export const CallOverlay: React.FC = () => {
       remoteVideoRef.current?.focus();
     }
   }, [rcControllingRemote]);
-
-  useEffect(() => {
-    if (!rcGrantedToRemote && !rcControllingRemote) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') stopRemoteControl();
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, [rcGrantedToRemote, rcControllingRemote, stopRemoteControl]);
 
   if (status === 'idle') return null;
 
@@ -288,7 +288,7 @@ export const CallOverlay: React.FC = () => {
                 {rcRemoteDesktopCapable ? ` / ${rcPeerRecvCount} recv` : ''}
                 {videoSize ? ` · ${videoSize}` : ''}{' '}
                 {rcRemoteDesktopCapable
-                  ? `(${(rcPeerPlatform || 'desktop').toUpperCase()}${rcPeerVersion ? ` v${rcPeerVersion}` : ''} · Esc to stop)`
+                  ? `(${(rcPeerPlatform || 'desktop').toUpperCase()}${rcPeerVersion ? ` v${rcPeerVersion}` : ''})`
                   : rcPeerPlatform === 'legacy'
                     ? '(Peer bản cũ <= v0.0.0.8 — mở APP_TAURI 0.0.0.0)'
                     : '(Peer trên Web — không điều khiển được Windows)'}
@@ -296,14 +296,17 @@ export const CallOverlay: React.FC = () => {
             )}
             {rcGrantedToRemote && (
               <span className="px-2 py-0.5 rounded bg-amber-600/30 border border-amber-500/50 text-[11px] text-amber-300 inline-flex items-center gap-1.5">
-                <span>Being Controlled · {rcRecvCount} recv (Esc to stop)</span>
+                <span>
+                  Being Controlled · {rcRecvCount} recv
+                  {rcMonitorAutoMatched && monitors.length > 1 ? ` · Auto M${rcTargetMonitorIndex + 1}` : ''}
+                </span>
                 {monitors.length > 1 && (
                   <span className="inline-flex items-center gap-0.5 ml-1">
                     {monitors.map((m) => (
                       <button
                         key={m.index}
                         type="button"
-                        onClick={() => setRcTargetMonitorIndex(m.index)}
+                        onClick={() => setRcTargetMonitorIndex(m.index, true)}
                         className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
                           rcTargetMonitorIndex === m.index
                             ? 'bg-emerald-500 text-black'
@@ -399,6 +402,8 @@ export const CallOverlay: React.FC = () => {
                 autoPlay
                 muted
                 playsInline
+                disablePictureInPicture
+                style={{ willChange: 'transform' }}
                 onLoadedMetadata={(e) => {
                   const v = e.currentTarget;
                   if (v.videoWidth > 0) setVideoSize(`${v.videoWidth}×${v.videoHeight}`);
@@ -414,18 +419,47 @@ export const CallOverlay: React.FC = () => {
                 }}
                 onMouseMove={(e) => {
                   if (!rcControllingRemote) return;
-                  const now = performance.now();
-                  // Throttle slightly wider when using Realtime broadcast fallback
-                  const minGap = rcTransport === 'dc' ? 20 : 50;
-                  if (now - lastMoveSentRef.current < minGap) return;
-                  lastMoveSentRef.current = now;
                   const pt = getNormalizedCoords(e);
-                  if (pt) sendRemoteControlInput({ type: 'move', nx: pt.nx, ny: pt.ny });
+                  if (!pt) return;
+                  const now = performance.now();
+                  // Ultra-low latency over unordered DataChannel (8ms ≈ 120Hz) with trailing flush so final pixel is exact
+                  const minGap = rcTransport === 'dc' ? 8 : 40;
+                  const elapsed = now - lastMoveSentRef.current;
+                  if (elapsed >= minGap) {
+                    lastMoveSentRef.current = now;
+                    pendingMoveRef.current = null;
+                    if (moveFlushTimerRef.current) {
+                      clearTimeout(moveFlushTimerRef.current);
+                      moveFlushTimerRef.current = null;
+                    }
+                    sendRemoteControlInput({ type: 'move', nx: pt.nx, ny: pt.ny });
+                  } else {
+                    pendingMoveRef.current = pt;
+                    if (!moveFlushTimerRef.current) {
+                      moveFlushTimerRef.current = setTimeout(() => {
+                        moveFlushTimerRef.current = null;
+                        const lastPt = pendingMoveRef.current;
+                        pendingMoveRef.current = null;
+                        if (lastPt) {
+                          lastMoveSentRef.current = performance.now();
+                          sendRemoteControlInput({ type: 'move', nx: lastPt.nx, ny: lastPt.ny });
+                        }
+                      }, Math.max(1, minGap - elapsed));
+                    }
+                  }
                 }}
                 onMouseDown={(e) => {
                   if (!rcControllingRemote) return;
                   const pt = getNormalizedCoords(e);
-                  if (pt) sendRemoteControlInput({ type: 'down', nx: pt.nx, ny: pt.ny, button: e.button });
+                  if (pt) {
+                    pendingMoveRef.current = null;
+                    if (moveFlushTimerRef.current) {
+                      clearTimeout(moveFlushTimerRef.current);
+                      moveFlushTimerRef.current = null;
+                    }
+                    lastMoveSentRef.current = performance.now();
+                    sendRemoteControlInput({ type: 'down', nx: pt.nx, ny: pt.ny, button: e.button });
+                  }
                 }}
                 onMouseUp={(e) => {
                   if (!rcControllingRemote) return;
@@ -437,16 +471,16 @@ export const CallOverlay: React.FC = () => {
                   sendRemoteControlInput({ type: 'wheel', deltaY: e.deltaY });
                 }}
                 onKeyDown={(e) => {
-                  if (!rcControllingRemote || e.key === 'Escape') return;
+                  if (!rcControllingRemote) return;
                   e.preventDefault();
                   sendRemoteControlInput({ type: 'keydown', keyCode: e.keyCode });
                 }}
                 onKeyUp={(e) => {
-                  if (!rcControllingRemote || e.key === 'Escape') return;
+                  if (!rcControllingRemote) return;
                   e.preventDefault();
                   sendRemoteControlInput({ type: 'keyup', keyCode: e.keyCode });
                 }}
-                className={`w-full h-full object-contain outline-none ${rcControllingRemote ? 'cursor-crosshair' : ''}`}
+                className={`w-full h-full object-contain outline-none ${rcControllingRemote ? 'cursor-default' : ''}`}
               />
               {remoteStream.getVideoTracks().length === 0 && (
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-gray-300 space-y-1.5 bg-black/60">
@@ -456,7 +490,7 @@ export const CallOverlay: React.FC = () => {
               )}
               {rcControllingRemote && remoteStream.getVideoTracks().length > 0 && (
                 <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-emerald-600/85 text-white text-[10px] font-medium shadow">
-                  Controlling {peerName}&apos;s screen · Double-click to fullscreen · Esc to stop
+                  Controlling {peerName}&apos;s screen · Double-click to fullscreen
                 </div>
               )}
             </>

@@ -59,7 +59,8 @@ interface CallState {
   iceMode: 'P2P' | 'TURN' | '';
   turnConfigured: boolean;
   rcTargetMonitorIndex: number;
-  setRcTargetMonitorIndex: (idx: number) => void;
+  rcMonitorAutoMatched: boolean;
+  setRcTargetMonitorIndex: (idx: number, manual?: boolean) => void;
 
   startOutgoingCall: (params: {
     roomId: string;
@@ -119,6 +120,7 @@ async function fetchRtcConfig(): Promise<RTCConfiguration> {
 
 let pc: RTCPeerConnection | null = null;
 let dc: RTCDataChannel | null = null;
+let fastDc: RTCDataChannel | null = null;
 let roomChannel: RealtimeChannel | null = null;
 let globalChannel: RealtimeChannel | null = null;
 let screenStream: MediaStream | null = null;
@@ -128,6 +130,30 @@ let ringTimer: ReturnType<typeof setTimeout> | null = null;
 let currentMyId: string | null = null;
 let pendingCandidates: RTCIceCandidateInit[] = [];
 let lastRcAckSentAt = 0;
+let rawRcSentCount = 0;
+let rawRcRecvCount = 0;
+let lastSentUiSyncAt = 0;
+let lastRecvUiSyncAt = 0;
+let lastPointerUiSyncAt = 0;
+
+function tuneVideoSenderForLowLatency(sender: RTCRtpSender | null) {
+  if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') return;
+  try {
+    const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    params.degradationPreference = 'maintain-framerate';
+    const enc = params.encodings[0] as RTCRtpEncodingParameters & { priority?: string; networkPriority?: string };
+    enc.maxFramerate = 60;
+    enc.maxBitrate = 4_500_000;
+    enc.priority = 'high';
+    enc.networkPriority = 'high';
+    sender.setParameters(params).catch(() => {});
+  } catch {
+    // ignore unsupported parameters in older WebViews
+  }
+}
 
 function clearRingTimer() {
   if (ringTimer) {
@@ -159,14 +185,26 @@ function resetCallState() {
     rcPeerPlatform: null,
     rcPeerVersion: null,
     rcPeerRecvCount: 0,
+    rcSentCount: 0,
+    rcRecvCount: 0,
+    rcMonitorAutoMatched: false,
     remotePointer: null,
     iceState: 'new',
     iceMode: '',
   });
+  rawRcSentCount = 0;
+  rawRcRecvCount = 0;
+  lastSentUiSyncAt = 0;
+  lastRecvUiSyncAt = 0;
+  lastPointerUiSyncAt = 0;
 }
 
 function cleanupCallResources() {
   clearRingTimer();
+  if (fastDc) {
+    try { fastDc.close(); } catch {}
+    fastDc = null;
+  }
   if (dc) {
     try { dc.close(); } catch {}
     dc = null;
@@ -205,8 +243,20 @@ function sendDataMsg(payload: Record<string, any>) {
   return false;
 }
 
-function sendControlMsg(payload: Record<string, any>) {
-  // Primary: low-latency WebRTC DataChannel. Fallback: Supabase Realtime broadcast so RC works even if DC isn't open.
+function sendControlMsg(payload: Record<string, any>, unreliableFast = false) {
+  // Primary for high-frequency mouse moves: unordered, maxRetransmits=0 DataChannel (zero head-of-line blocking!)
+  if (unreliableFast && fastDc && fastDc.readyState === 'open') {
+    try {
+      fastDc.send(JSON.stringify(payload));
+      if (useCallStore.getState().rcTransport !== 'dc') {
+        useCallStore.setState({ rcTransport: 'dc' });
+      }
+      return true;
+    } catch {
+      // fall through to reliable dc
+    }
+  }
+  // Reliable ordered DataChannel for clicks, keys, control messages, and fallback moves
   if (dc && dc.readyState === 'open') {
     try {
       dc.send(JSON.stringify(payload));
@@ -247,6 +297,8 @@ function handleControlMsg(msg: any) {
   } else if (msg.type === 'rc-request') {
     useCallStore.setState({ rcRequestPendingFrom: msg.fromName || state.peerName || 'Remote user' });
   } else if (msg.type === 'rc-allow') {
+    rawRcSentCount = 0;
+    lastSentUiSyncAt = 0;
     const inferredPlatform: 'tauri' | 'electron' | 'web' | 'legacy' =
       msg.peerPlatform === 'tauri' ||
       msg.peerPlatform === 'electron' ||
@@ -283,22 +335,40 @@ function handleControlMsg(msg: any) {
         monitorIndex: useCallStore.getState().rcTargetMonitorIndex,
       });
     }
-    const nextRecv = useCallStore.getState().rcRecvCount + 1;
-    useCallStore.setState({
-      rcRecvCount: nextRecv,
-      ...(typeof evt.nx === 'number' && typeof evt.ny === 'number'
-        ? { remotePointer: { nx: evt.nx, ny: evt.ny, active: true } }
-        : {}),
-    });
+    rawRcRecvCount += 1;
     const now = Date.now();
-    if (evt.type === 'down' || nextRecv === 1 || now - lastRcAckSentAt >= 500) {
+    // Batch UI state updates to avoid re-rendering CallOverlay on every 120Hz mousemove!
+    const patch: Partial<CallState> = {};
+    if (evt.type === 'down' || rawRcRecvCount === 1 || now - lastRecvUiSyncAt >= 250) {
+      lastRecvUiSyncAt = now;
+      patch.rcRecvCount = rawRcRecvCount;
+    }
+    if (typeof evt.nx === 'number' && typeof evt.ny === 'number' && (evt.type !== 'move' || now - lastPointerUiSyncAt >= 80)) {
+      lastPointerUiSyncAt = now;
+      patch.remotePointer = { nx: evt.nx, ny: evt.ny, active: true };
+    }
+    if (Object.keys(patch).length > 0) {
+      useCallStore.setState(patch);
+    }
+    if (evt.type === 'down' || rawRcRecvCount === 1 || now - lastRcAckSentAt >= 500) {
       lastRcAckSentAt = now;
-      sendControlMsg({ type: 'rc-ack', recvCount: nextRecv });
+      sendControlMsg({ type: 'rc-ack', recvCount: rawRcRecvCount });
     }
   }
 }
 
 function attachDataChannelHandlers(channel: RTCDataChannel) {
+  if (channel.label === 'apex-remote-fast') {
+    fastDc = channel;
+    channel.onmessage = (ev) => {
+      try {
+        handleControlMsg(JSON.parse(ev.data));
+      } catch {
+        // ignore malformed packet
+      }
+    };
+    return;
+  }
   dc = channel;
   channel.onmessage = (ev) => {
     try {
@@ -415,8 +485,13 @@ async function createPeerConnection(isCaller: boolean, rId: string, myId: string
   }
 
   if (isCaller) {
-    const dataChannel = peer.createDataChannel('apex-remote');
+    const dataChannel = peer.createDataChannel('apex-remote', { ordered: true });
     attachDataChannelHandlers(dataChannel);
+    const fastChannel = peer.createDataChannel('apex-remote-fast', {
+      ordered: false,
+      maxRetransmits: 0,
+    });
+    attachDataChannelHandlers(fastChannel);
   } else {
     peer.ondatachannel = (ev) => {
       attachDataChannelHandlers(ev.channel);
@@ -555,7 +630,9 @@ export const useCallStore = create<CallState>((set, get) => ({
   iceMode: '',
   turnConfigured: false,
   rcTargetMonitorIndex: 0,
-  setRcTargetMonitorIndex: (idx: number) => set({ rcTargetMonitorIndex: idx }),
+  rcMonitorAutoMatched: false,
+  setRcTargetMonitorIndex: (idx: number, manual = true) =>
+    set({ rcTargetMonitorIndex: idx, ...(manual ? { rcMonitorAutoMatched: false } : {}) }),
 
   initGlobalListener: (currentUserId: string) => {
     currentMyId = currentUserId;
@@ -817,6 +894,7 @@ export const useCallStore = create<CallState>((set, get) => ({
       set({
         isSharingScreen: false,
         rcGrantedToRemote: false,
+        rcMonitorAutoMatched: false,
         rcRequestPendingFrom: null,
         remotePointer: null,
       });
@@ -824,13 +902,49 @@ export const useCallStore = create<CallState>((set, get) => ({
     }
 
     try {
-      const scr = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      let scr: MediaStream;
+      try {
+        scr = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            frameRate: { ideal: 60, max: 60 },
+            cursor: 'always',
+          } as MediaTrackConstraints,
+          audio: false,
+        });
+      } catch {
+        scr = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      }
       const sTrack = scr.getVideoTracks()[0];
       if (!sTrack) return;
+      try {
+        if ('contentHint' in sTrack) (sTrack as MediaStreamTrack & { contentHint: string }).contentHint = 'motion';
+      } catch {}
       screenStream = scr;
       sTrack.onended = () => {
         if (get().isSharingScreen) get().toggleScreenShare();
       };
+
+      // Auto-detect which physical monitor was shared (logs exact label/settings in debug.log!)
+      if (window.electronAPI?.resolveSharedMonitor) {
+        const settings = (typeof sTrack.getSettings === 'function' ? sTrack.getSettings() : {}) as MediaTrackSettings & {
+          displaySurface?: string;
+        };
+        window.electronAPI
+          .resolveSharedMonitor({
+            label: sTrack.label || '',
+            width: Number(settings.width || 0),
+            height: Number(settings.height || 0),
+            displaySurface: String(settings.displaySurface || ''),
+          })
+          .then((idx) => {
+            if (typeof idx === 'number' && idx >= 0) {
+              set({ rcTargetMonitorIndex: idx, rcMonitorAutoMatched: true });
+            } else {
+              set({ rcMonitorAutoMatched: false });
+            }
+          })
+          .catch(() => {});
+      }
 
       const vTr =
         pc?.getTransceivers().find((tr) => tr.sender === videoSender || tr.receiver.track?.kind === 'video') ||
@@ -848,6 +962,7 @@ export const useCallStore = create<CallState>((set, get) => ({
           try { vTr.direction = 'sendrecv'; } catch {}
         }
         await existingSender.replaceTrack(sTrack);
+        tuneVideoSenderForLowLatency(existingSender);
         // Always renegotiate if direction wasn't already sendrecv (fixes callee sharing on audio-only calls!)
         if (needsRenegotiate) {
           const offer = await pc.createOffer();
@@ -862,6 +977,7 @@ export const useCallStore = create<CallState>((set, get) => ({
         // Ensure track is ALWAYS added & renegotiated even when localStream is null (no mic/camera)!
         const targetStream = localStream || scr;
         videoSender = pc.addTrack(sTrack, targetStream);
+        tuneVideoSenderForLowLatency(videoSender);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         roomChannel?.send({
@@ -904,6 +1020,8 @@ export const useCallStore = create<CallState>((set, get) => ({
           ? 'electron'
           : 'web';
       lastRcAckSentAt = 0;
+      rawRcRecvCount = 0;
+      lastRecvUiSyncAt = 0;
       sendControlMsg({
         type: 'rc-allow',
         desktopCapable: Boolean(api?.sendRemoteControlEvent),
@@ -931,9 +1049,15 @@ export const useCallStore = create<CallState>((set, get) => ({
 
   sendRemoteControlInput: (evt: RemoteControlEvent) => {
     if (!get().rcControllingRemote) return;
-    const ok = sendControlMsg({ type: 'rc-input', evt });
+    const isMove = evt.type === 'move';
+    const ok = sendControlMsg({ type: 'rc-input', evt }, isMove);
     if (ok) {
-      set((s) => ({ rcSentCount: s.rcSentCount + 1 }));
+      rawRcSentCount += 1;
+      const now = Date.now();
+      if (!isMove || rawRcSentCount === 1 || now - lastSentUiSyncAt >= 250) {
+        lastSentUiSyncAt = now;
+        set({ rcSentCount: rawRcSentCount });
+      }
     }
   },
 }));

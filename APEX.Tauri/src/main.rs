@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
@@ -692,7 +693,7 @@ async fn download_url_to_nas(
     .unwrap_or_else(|e| e.to_string())
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Clone)]
 struct MonitorInfo {
     index: usize,
     name: String,
@@ -701,16 +702,74 @@ struct MonitorInfo {
     width: u32,
     height: u32,
     is_primary: bool,
+    hmonitor: isize,
 }
 
-#[tauri::command]
-fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+#[derive(Clone)]
+struct CachedMonitorSnapshot {
+    updated_at: Instant,
+    monitors: Vec<MonitorInfo>,
+    vx: i32,
+    vy: i32,
+    vw: i32,
+    vh: i32,
+}
+
+static MONITOR_CACHE: OnceLock<Mutex<Option<CachedMonitorSnapshot>>> = OnceLock::new();
+
+#[cfg(windows)]
+fn enum_win32_hmonitors() -> Vec<(isize, i32, i32, u32, u32, bool)> {
+    use windows_sys::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    };
+    const MONITORINFOF_PRIMARY_FLAG: u32 = 1;
+
+    unsafe extern "system" fn cb(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let out = &mut *(lparam as *mut Vec<(isize, i32, i32, u32, u32, bool)>);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut info) != 0 {
+            let r = info.rcMonitor;
+            let w = (r.right - r.left).max(0) as u32;
+            let h = (r.bottom - r.top).max(0) as u32;
+            let primary = (info.dwFlags & MONITORINFOF_PRIMARY_FLAG) != 0;
+            out.push((hmon as isize, r.left, r.top, w, h, primary));
+        }
+        1
+    }
+
+    let mut list: Vec<(isize, i32, i32, u32, u32, bool)> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(cb),
+            (&mut list as *mut _) as LPARAM,
+        );
+    }
+    list
+}
+
+fn refresh_monitor_cache(app: &AppHandle) -> CachedMonitorSnapshot {
     let primary_pos = app
         .primary_monitor()
         .ok()
         .flatten()
         .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height));
-    app.available_monitors()
+
+    #[cfg(windows)]
+    let win32_mons = enum_win32_hmonitors();
+    #[cfg(not(windows))]
+    let win32_mons: Vec<(isize, i32, i32, u32, u32, bool)> = Vec::new();
+
+    let monitors: Vec<MonitorInfo> = app
+        .available_monitors()
         .unwrap_or_default()
         .into_iter()
         .enumerate()
@@ -720,6 +779,11 @@ fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
             let is_primary = primary_pos
                 .map(|p| p.0 == pos.x && p.1 == pos.y && p.2 == sz.width && p.3 == sz.height)
                 .unwrap_or(index == 0);
+            let hmonitor = win32_mons
+                .iter()
+                .find(|w| w.1 == pos.x && w.2 == pos.y && w.3 == sz.width && w.4 == sz.height)
+                .map(|w| w.0)
+                .unwrap_or(0);
             MonitorInfo {
                 index,
                 name: m.name().cloned().unwrap_or_else(|| format!("Monitor {}", index + 1)),
@@ -728,9 +792,144 @@ fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
                 width: sz.width,
                 height: sz.height,
                 is_primary,
+                hmonitor,
             }
         })
-        .collect()
+        .collect();
+
+    #[cfg(windows)]
+    let (vx, vy, vw, vh) = unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+            SM_YVIRTUALSCREEN,
+        };
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
+        )
+    };
+    #[cfg(not(windows))]
+    let (vx, vy, vw, vh) = (0, 0, 1920, 1080);
+
+    let snap = CachedMonitorSnapshot {
+        updated_at: Instant::now(),
+        monitors,
+        vx,
+        vy,
+        vw,
+        vh,
+    };
+    let cell = MONITOR_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = cell.lock() {
+        *guard = Some(snap.clone());
+    }
+    snap
+}
+
+fn get_cached_monitors(app: &AppHandle) -> CachedMonitorSnapshot {
+    let cell = MONITOR_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cell.lock() {
+        if let Some(ref snap) = *guard {
+            if snap.updated_at.elapsed() < Duration::from_millis(2000) && !snap.monitors.is_empty()
+            {
+                return snap.clone();
+            }
+        }
+    }
+    refresh_monitor_cache(app)
+}
+
+#[tauri::command]
+fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    refresh_monitor_cache(&app).monitors
+}
+
+#[tauri::command]
+fn resolve_shared_monitor(
+    app: AppHandle,
+    label: String,
+    width: u32,
+    height: u32,
+    display_surface: String,
+) -> Option<usize> {
+    let snap = refresh_monitor_cache(&app);
+    let mons = &snap.monitors;
+    let mon_summary: Vec<String> = mons
+        .iter()
+        .map(|m| {
+            format!(
+                "[{}]{}:hmon={}:({},{}) {}x{}{}",
+                m.index,
+                m.name,
+                m.hmonitor,
+                m.x,
+                m.y,
+                m.width,
+                m.height,
+                if m.is_primary { "*" } else { "" }
+            )
+        })
+        .collect();
+
+    let low = label.trim().to_lowercase();
+    let mut matched: Option<(usize, &str)> = None;
+
+    // 1. Chromium/WebView2 format: "screen:<id>:<window_or_sub>"
+    if let Some(rest) = low.strip_prefix("screen:") {
+        let first_num = rest.split(':').next().unwrap_or("").trim();
+        if let Ok(id_val) = first_num.parse::<isize>() {
+            if let Some(m) = mons.iter().find(|m| m.hmonitor != 0 && m.hmonitor == id_val) {
+                matched = Some((m.index, "hmonitor"));
+            } else if id_val >= 0 && (id_val as usize) < mons.len() {
+                let m = &mons[id_val as usize];
+                if width == 0 || (m.width == width && m.height == height) {
+                    matched = Some((m.index, "screen_idx"));
+                }
+            }
+        }
+    }
+
+    // 2. Human-readable label format: "Screen 2", "Display 2", "Monitor 2" (1-based)
+    if matched.is_none() {
+        for prefix in ["screen ", "display ", "monitor "] {
+            if let Some(rest) = low.strip_prefix(prefix) {
+                let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(n) = digits.parse::<usize>() {
+                    if n >= 1 && n <= mons.len() {
+                        let m = &mons[n - 1];
+                        if width == 0 || (m.width == width && m.height == height) {
+                            matched = Some((m.index, "label_1based"));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Unique resolution fallback (only when unambiguous!)
+    if matched.is_none() && width > 0 && height > 0 && (display_surface.is_empty() || display_surface == "monitor") {
+        let matches: Vec<&MonitorInfo> = mons
+            .iter()
+            .filter(|m| m.width == width && m.height == height)
+            .collect();
+        if matches.len() == 1 {
+            matched = Some((matches[0].index, "unique_res"));
+        }
+    }
+
+    log_debug(&format!(
+        "SCREEN_SHARE label={:?} size={}x{} surface={:?} matched={:?} mons=[{}]",
+        label,
+        width,
+        height,
+        display_surface,
+        matched,
+        mon_summary.join(", ")
+    ));
+    matched.map(|(idx, _)| idx)
 }
 
 #[derive(Deserialize)]
@@ -759,24 +958,19 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
             MOUSEEVENTF_WHEEL, MOUSEINPUT,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
-            SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+            GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CYSCREEN,
         };
 
-        // Pick target monitor (supports multi-monitor including negative coordinates like Y = -1080)
-        let monitors = app.available_monitors().unwrap_or_default();
+        // Use cached monitor list + virtual desktop metrics so mousemove runs in microseconds without OS enumeration
+        let snap = get_cached_monitors(&app);
         let target_mon = evt
             .monitor_index
-            .and_then(|idx| monitors.get(idx))
-            .cloned()
-            .or_else(|| app.primary_monitor().ok().flatten());
+            .and_then(|idx| snap.monitors.get(idx))
+            .or_else(|| snap.monitors.iter().find(|m| m.is_primary))
+            .or_else(|| snap.monitors.first());
 
         let (ox, oy, w, h) = target_mon
-            .map(|m| {
-                let p = m.position();
-                let sz = m.size();
-                (p.x as f64, p.y as f64, sz.width as f64, sz.height as f64)
-            })
+            .map(|m| (m.x as f64, m.y as f64, m.width as f64, m.height as f64))
             .unwrap_or_else(|| {
                 (
                     0.0,
@@ -790,10 +984,10 @@ fn remote_control_event(app: AppHandle, evt: RemoteControlEvent) {
         let py = (oy + evt.ny.unwrap_or(0.0) * h).round() as i32;
 
         // Convert physical pixel to virtual desktop normalized [0..65535] for SendInput
-        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
-        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f64;
-        let vw = (GetSystemMetrics(SM_CXVIRTUALSCREEN) as f64).max(1.0);
-        let vh = (GetSystemMetrics(SM_CYVIRTUALSCREEN) as f64).max(1.0);
+        let vx = snap.vx as f64;
+        let vy = snap.vy as f64;
+        let vw = (snap.vw as f64).max(1.0);
+        let vh = (snap.vh as f64).max(1.0);
         let abs_x = (((px as f64 - vx) * 65535.0) / (vw - 1.0).max(1.0)).round() as i32;
         let abs_y = (((py as f64 - vy) * 65535.0) / (vh - 1.0).max(1.0)).round() as i32;
 
@@ -1181,6 +1375,7 @@ fn main() {
             remote_control_event,
             remote_control_stop,
             get_monitors,
+            resolve_shared_monitor,
             open_quick_review,
             close_quick_review,
             set_quick_review_opacity,

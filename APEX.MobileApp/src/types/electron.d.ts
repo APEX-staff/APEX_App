@@ -35,7 +35,14 @@ export interface ElectronAPI {
     width: number;
     height: number;
     is_primary: boolean;
+    hmonitor?: number;
   }>>;
+  resolveSharedMonitor?: (info: {
+    label: string;
+    width: number;
+    height: number;
+    displaySurface: string;
+  }) => Promise<number | null>;
   copyToNas?: (payload: { folderPath: string; fileName: string; data: Uint8Array }) => Promise<string>;
   downloadUrlToNas?: (payload: {
     url: string;

@@ -95,6 +95,14 @@
     getMonitors: function () {
       return invoke('get_monitors').catch(function () { return []; });
     },
+    resolveSharedMonitor: function (info) {
+      return invoke('resolve_shared_monitor', {
+        label: String((info && info.label) || ''),
+        width: Number((info && info.width) || 0),
+        height: Number((info && info.height) || 0),
+        displaySurface: String((info && info.displaySurface) || '')
+      }).catch(function () { return null; });
+    },
     copyToNas: function (payload) {
       var dataArr = payload && payload.data ? Array.from(payload.data) : [];
       return invoke('copy_to_nas', {
