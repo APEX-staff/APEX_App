@@ -120,6 +120,7 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
     if (dropped.length === 0 || !canInteract || task.isDeleted || task.shareReadOnly || task.status === 0) return;
     try {
       const teams = await setupService.fetchTeams().catch(() => []);
+      pushToast('Uploading', `Uploading ${dropped.length} file(s) to "${task.name}"...`, 'info');
       const res = await uploadTaskFilesWithWorkflow({
         task,
         files: dropped,
@@ -131,7 +132,11 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
         nasEnabled: appSettings.nas,
         updateTaskStatus,
       });
-      pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
+      if (res.errors.length > 0) {
+        pushToast('Upload / NAS Warning', res.errors.join(' | '), 'error');
+      } else {
+        pushToast('Uploaded', `Uploaded ${res.count} file(s) to "${task.name}" (${res.group}).`, 'success');
+      }
     } catch (err) {
       console.error('Drop file upload failed:', err);
       pushToast('Upload Failed', 'Could not upload dropped file(s).', 'error');

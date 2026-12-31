@@ -27,6 +27,12 @@ export interface ElectronAPI {
   }) => void;
   stopRemoteControl?: () => void;
   copyToNas?: (payload: { folderPath: string; fileName: string; data: Uint8Array }) => Promise<string>;
+  downloadUrlToNas?: (payload: {
+    url: string;
+    folderPath: string;
+    fileName: string;
+    skipIfExists?: boolean;
+  }) => Promise<string>;
   openQuickReview?: () => void;
   closeQuickReview?: () => void;
   setQuickReviewOpacity?: (opacity: number) => void;

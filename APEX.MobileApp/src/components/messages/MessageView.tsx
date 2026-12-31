@@ -581,41 +581,127 @@ export const MessageView: React.FC<{
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const text = inputText.trim();
-    if (!text && draftFiles.length === 0) return;
+    const filesToSend = [...draftFiles];
+    const replySnapshot = replyTo;
+    if (!text && filesToSend.length === 0) return;
 
     if (editingMsg && text) {
-      await messageService.editMessageLine(editingMsg.id, text);
+      const editId = editingMsg.id;
+      const oldBody = editingMsg.body;
       setMessages((prev) =>
-        prev.map((m) => (m.id === editingMsg.id ? { ...m, body: text, editedAt: new Date().toISOString() } : m))
+        prev.map((m) => (m.id === editId ? { ...m, body: text, editedAt: new Date().toISOString() } : m))
       );
       setEditingMsg(null);
       setInputText('');
+      try {
+        await messageService.editMessageLine(editId, text);
+      } catch (err: any) {
+        setMessages((prev) => prev.map((m) => (m.id === editId ? { ...m, body: oldBody, localStatus: 'error', localError: err?.message || 'Edit failed' } : m)));
+        pushToast('Error', err?.message || 'Could not edit message.', 'error');
+      }
       return;
     }
 
-    const roomId = await ensureRoomId();
-    if (!roomId) return;
+    // Clear composer IMMEDIATELY so user sees their sent items appear instantly with live progress
+    setInputText('');
+    setDraftFiles([]);
+    setReplyTo(null);
 
-    if (text) {
-      const isLink = /^https?:\/\//i.test(text);
-      await messageService.sendMessage(roomId, currentUser.id, text, isLink ? 'link' : 'text', replyTo?.id);
+    const nowIso = new Date().toISOString();
+    const tempTextId = text ? `tmp-txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` : '';
+    const tempFileEntries = filesToSend.map((file, i) => {
+      const isImg = file.type.startsWith('image/');
+      const isVid = file.type.startsWith('video/') || /\.(mp4|mov|webm|avi)$/i.test(file.name);
+      const isAud = file.type.startsWith('audio/');
+      const fileKind: 'image' | 'video' | 'audio' | 'file' = isImg ? 'image' : isVid ? 'video' : isAud ? 'audio' : 'file';
+      const tempId = `tmp-file-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`;
+      const previewUrl = isImg || isAud || isVid ? URL.createObjectURL(file) : undefined;
+      return { file, fileKind, tempId, previewUrl };
+    });
+
+    const optimisticMsgs: ChatMessage[] = [];
+    if (tempTextId) {
+      optimisticMsgs.push({
+        id: tempTextId,
+        roomId: activeRoomId || 'pending',
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderAvatar: currentUser.avatar,
+        kind: /^https?:\/\//i.test(text) ? 'link' : 'text',
+        body: text,
+        isPinned: false,
+        replyToId: replySnapshot?.id,
+        createdAt: nowIso,
+        localStatus: 'uploading',
+        localProgress: 30,
+      });
+    }
+    tempFileEntries.forEach(({ file, fileKind, tempId, previewUrl }) => {
+      optimisticMsgs.push({
+        id: tempId,
+        roomId: activeRoomId || 'pending',
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderAvatar: currentUser.avatar,
+        kind: fileKind,
+        body: file.name,
+        isPinned: false,
+        replyToId: replySnapshot?.id,
+        createdAt: nowIso,
+        localStatus: 'uploading',
+        localProgress: 0,
+        localPreviewUrl: previewUrl,
+        localFileName: file.name,
+        localMime: file.type,
+      });
+    });
+
+    setMessages((prev) => [...prev, ...optimisticMsgs]);
+    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
+
+    const roomId = await ensureRoomId().catch(() => null);
+    if (!roomId) {
+      const failIds = new Set(optimisticMsgs.map((m) => m.id));
+      setMessages((prev) =>
+        prev.map((m) => (failIds.has(m.id) ? { ...m, localStatus: 'error', localError: 'Could not open chat room' } : m))
+      );
+      pushToast('Send Error', 'Could not open chat room.', 'error');
+      return;
     }
 
-    for (const file of draftFiles) {
+    let anySuccess = false;
+    if (tempTextId) {
       try {
-        const isImg = file.type.startsWith('image/');
-        const isVid = file.type.startsWith('video/') || /\.(mp4|mov|webm|avi)$/i.test(file.name);
-        const isAud = file.type.startsWith('audio/');
-        const fileKind: 'image' | 'video' | 'audio' | 'file' = isImg ? 'image' : isVid ? 'video' : isAud ? 'audio' : 'file';
+        const isLink = /^https?:\/\//i.test(text);
+        await messageService.sendMessage(roomId, currentUser.id, text, isLink ? 'link' : 'text', replySnapshot?.id);
+        anySuccess = true;
+      } catch (err: any) {
+        const msg = err?.message || 'Failed to send message';
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempTextId ? { ...m, localStatus: 'error', localError: msg } : m))
+        );
+        pushToast('Send Error', msg, 'error');
+      }
+    }
+
+    for (const { file, fileKind, tempId, previewUrl } of tempFileEntries) {
+      try {
         const previewMap = { image: 'Photo', video: 'Video', audio: file.name, file: file.name };
         const storagePath = `rooms/${roomId}/${Date.now()}_${file.name}`;
-        const publicUrl = await storageService.uploadFile(BUCKETS.MESSAGE, storagePath, file);
+        const publicUrl = await storageService.uploadFile(BUCKETS.MESSAGE, storagePath, file, (pct) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === tempId ? { ...m, localProgress: pct } : m))
+          );
+        });
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempId ? { ...m, localProgress: 100 } : m))
+        );
         const lineId = await messageService.sendMessage(
           roomId,
           currentUser.id,
           file.name,
           fileKind,
-          replyTo?.id,
+          replySnapshot?.id,
           previewMap[fileKind]
         );
         await messageService.insertMessageFile({
@@ -628,20 +714,34 @@ export const MessageView: React.FC<{
           public_url: publicUrl,
           file_kind: fileKind,
         });
-      } catch (err) {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        anySuccess = true;
+      } catch (err: any) {
+        const msg = err?.message || 'Upload failed';
         console.error('Upload chat file failed:', err);
-        pushToast('Upload Error', `Failed to upload ${file.name}`, 'error');
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempId ? { ...m, localStatus: 'error', localError: msg } : m))
+        );
+        pushToast('Upload Error', `${file.name}: ${msg}`, 'error');
       }
     }
 
-    const lastPreview = text || (draftFiles.length > 0 ? `Sent ${draftFiles.length} file(s)` : '');
-    setInputText('');
-    setDraftFiles([]);
-    setReplyTo(null);
-    await refreshActiveRoomData(roomId);
-    reloadRooms().catch(() => {});
-    if (lastPreview) {
-      notifyAbsentRoomMembers(roomId, lastPreview).catch(() => {});
+    if (anySuccess) {
+      // Preserve any failed optimistic bubbles when refreshing server lines
+      let preservedErrors: ChatMessage[] = [];
+      setMessages((prev) => {
+        preservedErrors = prev.filter((m) => m.id.startsWith('tmp-') && m.localStatus === 'error');
+        return prev;
+      });
+      await refreshActiveRoomData(roomId);
+      if (preservedErrors.length > 0) {
+        setMessages((prev) => [...prev, ...preservedErrors]);
+      }
+      reloadRooms().catch(() => {});
+      const lastPreview = text || (filesToSend.length > 0 ? `Sent ${filesToSend.length} file(s)` : '');
+      if (lastPreview) {
+        notifyAbsentRoomMembers(roomId, lastPreview).catch(() => {});
+      }
     }
   };
 
@@ -1329,7 +1429,21 @@ export const MessageView: React.FC<{
                           Reply to {quoted.senderName}: {quoted.body}
                         </button>
                       )}
-                      {attached.length > 0 ? (
+                      {m.localPreviewUrl ? (
+                        m.kind === 'image' ? (
+                          <img
+                            src={m.localPreviewUrl}
+                            alt={m.localFileName || m.body}
+                            className="max-w-[240px] max-h-[180px] object-contain rounded-[4px] mb-1 opacity-85"
+                          />
+                        ) : m.kind === 'audio' ? (
+                          <audio controls src={m.localPreviewUrl} className="max-w-[220px] mb-1" />
+                        ) : (
+                          <div className="px-2.5 py-1.5 rounded-[4px] border border-gray-300 dark:border-[#555] bg-white/80 dark:bg-[#1F1F1F] text-[#1F1F1F] dark:text-[#F3F3F3] inline-flex items-center space-x-2 text-left mb-1">
+                            <span className="text-xs max-w-[220px] truncate">{m.localFileName || m.body}</span>
+                          </div>
+                        )
+                      ) : attached.length > 0 ? (
                         <>
                           {attached.map((f) => {
                             const vKind = classifyViewerKind(f.fileName || f.publicUrl);
@@ -1392,6 +1506,24 @@ export const MessageView: React.FC<{
                         )
                       ) : (
                         <div>{m.body}</div>
+                      )}
+                      {m.localStatus === 'uploading' && (
+                        <div className="mt-1.5 space-y-0.5 min-w-[140px]">
+                          <div className="h-1 w-full rounded bg-gray-400/30 overflow-hidden">
+                            <div
+                              className="h-full bg-blue-500 transition-all duration-150"
+                              style={{ width: `${Math.max(8, m.localProgress ?? 0)}%` }}
+                            />
+                          </div>
+                          <div className="text-[10px] opacity-75">
+                            Uploading{typeof m.localProgress === 'number' ? ` ${m.localProgress}%` : '...'}
+                          </div>
+                        </div>
+                      )}
+                      {m.localStatus === 'error' && (
+                        <div className="mt-1 text-[10px] font-medium text-red-400 dark:text-red-600">
+                          Failed: {m.localError || 'Upload error'}
+                        </div>
                       )}
                     </div>
 

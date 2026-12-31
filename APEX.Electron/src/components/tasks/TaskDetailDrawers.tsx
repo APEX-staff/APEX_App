@@ -343,60 +343,152 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
     if (e) e.preventDefault();
     if (!roomId || isSending) return;
     const text = input.trim();
-    if (!text && composeFiles.length === 0) return;
+    const filesToSend = [...composeFiles];
+    const replySnapshot = replyTo;
+    if (!text && filesToSend.length === 0) return;
 
-    setIsSending(true);
-    try {
-      if (editingMsg) {
-        if (text) {
-          await messageService.editMessageLine(editingMsg.id, text);
-          setMessages((prev) =>
-            prev.map((m) => (m.id === editingMsg.id ? { ...m, body: text, editedAt: new Date().toISOString() } : m))
-          );
-        }
+    if (editingMsg) {
+      if (text) {
+        const editId = editingMsg.id;
+        const oldBody = editingMsg.body;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === editId ? { ...m, body: text, editedAt: new Date().toISOString() } : m))
+        );
         setEditingMsg(null);
         setInput('');
-        return;
+        try {
+          await messageService.editMessageLine(editId, text);
+        } catch (err: any) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === editId ? { ...m, body: oldBody, localStatus: 'error', localError: err?.message || 'Edit failed' } : m))
+          );
+          pushToast('Error', err?.message || 'Could not edit message.', 'error');
+        }
+      }
+      return;
+    }
+
+    // Clear composer & show optimistic bubbles IMMEDIATELY with live upload progress
+    setInput('');
+    setComposeFiles([]);
+    setReplyTo(null);
+    setIsSending(true);
+
+    const nowIso = new Date().toISOString();
+    const tempTextId = text ? `tmp-txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` : '';
+    const tempFileEntries = filesToSend.map((file, i) => {
+      const isImg = file.type.startsWith('image/');
+      const tempId = `tmp-file-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`;
+      const previewUrl = isImg ? URL.createObjectURL(file) : undefined;
+      return { file, isImg, tempId, previewUrl };
+    });
+
+    const optimisticMsgs: ChatMessage[] = [];
+    if (tempTextId) {
+      optimisticMsgs.push({
+        id: tempTextId,
+        roomId,
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderAvatar: currentUser.avatar,
+        kind: 'text',
+        body: text,
+        isPinned: false,
+        replyToId: replySnapshot?.id || null,
+        createdAt: nowIso,
+        localStatus: 'uploading',
+        localProgress: 30,
+      });
+    }
+    tempFileEntries.forEach(({ file, isImg, tempId, previewUrl }) => {
+      optimisticMsgs.push({
+        id: tempId,
+        roomId,
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderAvatar: currentUser.avatar,
+        kind: isImg ? 'image' : 'file',
+        body: file.name,
+        isPinned: false,
+        replyToId: replySnapshot?.id || null,
+        createdAt: nowIso,
+        localStatus: 'uploading',
+        localProgress: 0,
+        localPreviewUrl: previewUrl,
+        localFileName: file.name,
+        localMime: file.type,
+      });
+    });
+
+    setMessages((prev) => [...prev, ...optimisticMsgs]);
+    setTimeout(scrollToBottom, 30);
+
+    let anySuccess = false;
+    try {
+      if (tempTextId) {
+        try {
+          const lineId = await messageService.sendMessage(roomId, currentUser.id, text, 'text', replySnapshot?.id || null);
+          notifyTaskChatRecipients(text, lineId);
+          anySuccess = true;
+        } catch (err: any) {
+          const msg = err?.message || 'Failed to send message';
+          setMessages((prev) =>
+            prev.map((m) => (m.id === tempTextId ? { ...m, localStatus: 'error', localError: msg } : m))
+          );
+          pushToast('Send Error', msg, 'error');
+        }
       }
 
-      if (text) {
-        const lineId = await messageService.sendMessage(roomId, currentUser.id, text, 'text', replyTo?.id || null);
-        notifyTaskChatRecipients(text, lineId);
+      for (const { file, isImg, tempId, previewUrl } of tempFileEntries) {
+        try {
+          const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : '.bin';
+          const storagePath = `${roomId}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}${ext}`;
+          const publicUrl = await storageService.uploadFile(BUCKETS.MESSAGE, storagePath, file, (pct) => {
+            setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...m, localProgress: pct } : m)));
+          });
+          setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...m, localProgress: 100 } : m)));
+          const lineId = await messageService.sendMessage(
+            roomId,
+            currentUser.id,
+            publicUrl,
+            isImg ? 'image' : 'file',
+            replySnapshot?.id || null,
+            isImg ? `[Photo] ${file.name}` : `[File] ${file.name}`
+          );
+          await messageService.insertMessageFile({
+            room_id: roomId,
+            line_id: lineId,
+            file_name: file.name,
+            mime: file.type || 'application/octet-stream',
+            bytes: file.size,
+            storage_path: storagePath,
+            public_url: publicUrl,
+            file_kind: isImg ? 'image' : 'file',
+          });
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          notifyTaskChatRecipients(isImg ? `[Photo] ${file.name}` : `[File] ${file.name}`, lineId);
+          anySuccess = true;
+        } catch (err: any) {
+          const msg = err?.message || 'Upload failed';
+          setMessages((prev) =>
+            prev.map((m) => (m.id === tempId ? { ...m, localStatus: 'error', localError: msg } : m))
+          );
+          pushToast('Upload Error', `${file.name}: ${msg}`, 'error');
+        }
       }
 
-      for (const file of composeFiles) {
-        const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : '.bin';
-        const storagePath = `${roomId}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}${ext}`;
-        const publicUrl = await storageService.uploadFile(BUCKETS.MESSAGE, storagePath, file);
-        const isImg = file.type.startsWith('image/');
-        const lineId = await messageService.sendMessage(
-          roomId,
-          currentUser.id,
-          publicUrl,
-          isImg ? 'image' : 'file',
-          replyTo?.id || null,
-          isImg ? `[Photo] ${file.name}` : `[File] ${file.name}`
-        );
-        await messageService.insertMessageFile({
-          room_id: roomId,
-          line_id: lineId,
-          file_name: file.name,
-          mime: file.type || 'application/octet-stream',
-          bytes: file.size,
-          storage_path: storagePath,
-          public_url: publicUrl,
-          file_kind: isImg ? 'image' : 'file',
+      if (anySuccess) {
+        let preservedErrors: ChatMessage[] = [];
+        setMessages((prev) => {
+          preservedErrors = prev.filter((m) => m.id.startsWith('tmp-') && m.localStatus === 'error');
+          return prev;
         });
-        notifyTaskChatRecipients(isImg ? `[Photo] ${file.name}` : `[File] ${file.name}`, lineId);
+        await reloadMessages(roomId);
+        if (preservedErrors.length > 0) {
+          setMessages((prev) => [...prev, ...preservedErrors]);
+        }
+        setTimeout(scrollToBottom, 50);
       }
-
-      setInput('');
-      setComposeFiles([]);
-      setReplyTo(null);
-      await reloadMessages(roomId);
-      setTimeout(scrollToBottom, 50);
-    } catch (err) {
-      console.error('Failed to send task chat:', err);
     } finally {
       setIsSending(false);
     }
@@ -627,7 +719,13 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
                               : '-')}
                         </button>
                       )}
-                      {attached.length > 0 ? (
+                      {m.localPreviewUrl ? (
+                        <img
+                          src={m.localPreviewUrl}
+                          alt={m.localFileName || m.body}
+                          className="max-w-[240px] max-h-[180px] rounded-[4px] object-contain opacity-85"
+                        />
+                      ) : attached.length > 0 ? (
                         <>
                           {attached.map((f) => {
                             const vKind = classifyViewerKind(f.fileName, f.mime);
@@ -718,6 +816,24 @@ export const TaskChatDrawer: React.FC<TaskChatDrawerProps> = ({ task, onClose })
                           {m.body}
                         </div>
                       ) : null}
+                      {m.localStatus === 'uploading' && (
+                        <div className="mt-1 space-y-0.5 min-w-[140px]">
+                          <div className="h-1 w-full rounded bg-gray-400/30 overflow-hidden">
+                            <div
+                              className="h-full bg-blue-500 transition-all duration-150"
+                              style={{ width: `${Math.max(8, m.localProgress ?? 0)}%` }}
+                            />
+                          </div>
+                          <div className="text-[10px] text-[#9A9A9A]">
+                            Uploading{typeof m.localProgress === 'number' ? ` ${m.localProgress}%` : '...'}
+                          </div>
+                        </div>
+                      )}
+                      {m.localStatus === 'error' && (
+                        <div className="mt-1 text-[10px] font-medium text-red-500">
+                          Failed: {m.localError || 'Upload error'}
+                        </div>
+                      )}
                     </div>
 
                     {/* Hover Actions: side-by-side for short messages, bottom-corner pill for longer messages */}
@@ -1092,6 +1208,9 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
   const [teams, setTeams] = useState<SetupTeam[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [pendingUploads, setPendingUploads] = useState<
+    Array<{ id: string; fileName: string; group: string; stage: string; pct: number; error?: string }>
+  >([]);
   const [isDragging, setIsDragging] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
@@ -1209,6 +1328,15 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
     const dropped = Array.from(e.dataTransfer?.files || []);
     if (dropped.length === 0) return;
     setUploading(true);
+    const optimisticIds = dropped.map((f, idx) => ({
+      id: `tmp-taskfile-${Date.now()}-${idx}`,
+      fileName: f.name,
+      group: 'Uploading',
+      stage: 'uploading',
+      pct: 0,
+    }));
+    // Show pending files IMMEDIATELY before waiting for Supabase / NAS sync
+    setPendingUploads((prev) => [...optimisticIds, ...prev]);
     try {
       const res = await uploadTaskFilesWithWorkflow({
         task,
@@ -1221,13 +1349,34 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
         nasEnabled: appSettings.nas,
         existingFiles: files,
         updateTaskStatus,
+        onFileProgress: (_f, idx, stage, pct, error) => {
+          const targetId = optimisticIds[idx]?.id;
+          if (!targetId) return;
+          setPendingUploads((prev) =>
+            prev.map((item) => (item.id === targetId ? { ...item, stage, pct, error } : item))
+          );
+        },
       });
       const updated = await taskService.fetchTaskFiles(task.id);
       setFiles(updated);
-      pushToast('Uploaded', `Uploaded ${res.count} file(s) to ${res.group}.`, 'success');
-    } catch (err) {
+      // Remove completed rows; keep any errored ones visible with explicit error message
+      setPendingUploads((prev) =>
+        prev.filter((item) => !optimisticIds.some((o) => o.id === item.id) || item.stage === 'error')
+      );
+      if (res.errors.length > 0) {
+        pushToast('Upload / NAS Warning', res.errors.join(' | '), 'error');
+      } else {
+        pushToast('Uploaded', `Uploaded ${res.count} file(s) to ${res.group}.`, 'success');
+      }
+    } catch (err: any) {
       console.error('Failed to upload dropped task files:', err);
-      pushToast('Upload Failed', 'Could not upload file(s).', 'error');
+      const msg = err?.message || 'Could not upload file(s).';
+      setPendingUploads((prev) =>
+        prev.map((item) =>
+          optimisticIds.some((o) => o.id === item.id) ? { ...item, stage: 'error', error: msg } : item
+        )
+      );
+      pushToast('Upload Failed', msg, 'error');
     } finally {
       setUploading(false);
     }
@@ -1312,11 +1461,50 @@ export const TaskFilesDrawer: React.FC<TaskFilesDrawerProps> = ({ task, onClose 
 
       {/* Grouped File List (Dialog.xaml:670-765) */}
       <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+        {pendingUploads.length > 0 && (
+          <div className="mb-2 space-y-1">
+            {pendingUploads.map((p) => (
+              <div
+                key={p.id}
+                className="px-2 py-1.5 rounded-[4px] border border-[var(--apex-base-border)] bg-[var(--apex-base-bg)]/50 space-y-1 text-[11px]"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate font-medium">{p.fileName}</span>
+                  {p.stage === 'error' && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingUploads((prev) => prev.filter((x) => x.id !== p.id))}
+                      className="text-[#9A9A9A] hover:text-red-500 shrink-0"
+                      title="Dismiss"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+                {p.stage !== 'error' && (
+                  <div className="h-1 w-full rounded bg-gray-300 dark:bg-[#444] overflow-hidden">
+                    <div
+                      className="h-full bg-blue-500 transition-all duration-150"
+                      style={{ width: `${p.stage === 'syncing_db' || p.stage === 'syncing_nas' ? 100 : Math.max(8, p.pct)}%` }}
+                    />
+                  </div>
+                )}
+                <div className={`text-[10px] ${p.stage === 'error' ? 'text-red-500 font-medium' : 'text-[#9A9A9A]'}`}>
+                  {p.stage === 'uploading' && `Uploading ${p.pct}%...`}
+                  {p.stage === 'syncing_db' && 'Saving to database...'}
+                  {p.stage === 'syncing_nas' && 'Copying to NAS...'}
+                  {p.stage === 'done' && 'Done'}
+                  {p.stage === 'error' && `Failed: ${p.error || 'Error'}`}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center py-10">
             <ApexDotsLoader dotSize={8} />
           </div>
-        ) : files.length === 0 ? (
+        ) : files.length === 0 && pendingUploads.length === 0 ? (
           <div className="text-center text-xs text-[#9A9A9A] py-8">No files attached.</div>
         ) : (
           Object.entries(groupedFiles).map(([grp, list]) => (

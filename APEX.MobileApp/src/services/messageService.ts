@@ -13,6 +13,12 @@ export interface ChatMessage {
   replyToId?: string | null;
   editedAt?: string | null;
   createdAt: string;
+  localStatus?: 'uploading' | 'error';
+  localProgress?: number;
+  localError?: string;
+  localPreviewUrl?: string;
+  localFileName?: string;
+  localMime?: string;
 }
 
 export interface ChatRoom {

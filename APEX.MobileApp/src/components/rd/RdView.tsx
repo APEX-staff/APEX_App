@@ -560,8 +560,18 @@ export const RdView: React.FC = () => {
         existingCount: requests.length,
       });
 
-      for (const f of newFiles) {
-        await rdService.uploadFile(created.id, f, currentUser.id, 'initial');
+      const uploadErrors: string[] = [];
+      for (let i = 0; i < newFiles.length; i++) {
+        const f = newFiles[i];
+        try {
+          pushToast('Uploading', `(${i + 1}/${newFiles.length}) ${f.name}...`, 'info');
+          await rdService.uploadFile(created.id, f, currentUser.id, 'initial');
+        } catch (upErr: any) {
+          uploadErrors.push(`${f.name}: ${upErr?.message || 'Upload failed'}`);
+        }
+      }
+      if (uploadErrors.length > 0) {
+        pushToast('Upload Error', uploadErrors.join(' | '), 'error');
       }
 
       const managerIds = members.filter((m) => m.role === 'manager').map((m) => m.userId);

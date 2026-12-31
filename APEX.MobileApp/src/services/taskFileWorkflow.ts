@@ -146,6 +146,8 @@ export function resolveUploadGroupAndNextStatus(
   return { group: 'New', isDrawing: false, nextStatus: null };
 }
 
+export type TaskUploadStage = 'uploading' | 'syncing_db' | 'syncing_nas' | 'done' | 'error';
+
 export async function uploadTaskFilesWithWorkflow(params: {
   task: TaskItem;
   files: File[];
@@ -157,7 +159,8 @@ export async function uploadTaskFilesWithWorkflow(params: {
   nasEnabled?: boolean;
   existingFiles?: TaskFileRow[];
   updateTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
-}): Promise<{ group: string; count: number }> {
+  onFileProgress?: (file: File, index: number, stage: TaskUploadStage, pct: number, error?: string) => void;
+}): Promise<{ group: string; count: number; errors: string[] }> {
   const {
     task,
     files,
@@ -168,6 +171,7 @@ export async function uploadTaskFilesWithWorkflow(params: {
     fallbackNasRoot,
     nasEnabled,
     updateTaskStatus,
+    onFileProgress,
   } = params;
 
   const existing = params.existingFiles ?? (await taskService.fetchTaskFiles(task.id));
@@ -185,20 +189,105 @@ export async function uploadTaskFilesWithWorkflow(params: {
       })
     : '';
 
-  for (const f of files) {
-    const storageKey = `${task.id}/${Date.now()}_${f.name}`;
-    const publicUrl = await storageService.uploadFile(BUCKETS.TASK_FILE, storageKey, f);
-    await taskService.insertTaskFile(task.id, f.name, publicUrl || storageKey, group);
+  const errors: string[] = [];
+  let succeeded = 0;
 
-    if (nasFolder && window.electronAPI?.copyToNas) {
-      const buf = new Uint8Array(await f.arrayBuffer());
-      await window.electronAPI.copyToNas({ folderPath: nasFolder, fileName: f.name, data: buf }).catch(() => {});
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    try {
+      onFileProgress?.(f, i, 'uploading', 0);
+      const storageKey = `${task.id}/${Date.now()}_${f.name}`;
+      const publicUrl = await storageService.uploadFile(BUCKETS.TASK_FILE, storageKey, f, (pct) => {
+        onFileProgress?.(f, i, 'uploading', pct);
+      });
+      onFileProgress?.(f, i, 'syncing_db', 100);
+      await taskService.insertTaskFile(task.id, f.name, publicUrl || storageKey, group);
+
+      if (nasFolder && window.electronAPI?.downloadUrlToNas) {
+        onFileProgress?.(f, i, 'syncing_nas', 100);
+        const nasErr = await window.electronAPI.downloadUrlToNas({
+          url: publicUrl,
+          folderPath: nasFolder,
+          fileName: f.name,
+          skipIfExists: false,
+        });
+        if (nasErr) {
+          const msg = `${f.name} (NAS): ${nasErr}`;
+          errors.push(msg);
+          onFileProgress?.(f, i, 'error', 100, nasErr);
+        } else {
+          onFileProgress?.(f, i, 'done', 100);
+        }
+      } else if (nasFolder && window.electronAPI?.copyToNas) {
+        onFileProgress?.(f, i, 'syncing_nas', 100);
+        const buf = new Uint8Array(await f.arrayBuffer());
+        const nasErr = await window.electronAPI.copyToNas({ folderPath: nasFolder, fileName: f.name, data: buf });
+        if (nasErr) {
+          const msg = `${f.name} (NAS): ${nasErr}`;
+          errors.push(msg);
+          onFileProgress?.(f, i, 'error', 100, nasErr);
+        } else {
+          onFileProgress?.(f, i, 'done', 100);
+        }
+      } else {
+        onFileProgress?.(f, i, 'done', 100);
+      }
+      succeeded++;
+    } catch (err: any) {
+      const msg = err?.message || String(err || 'Upload failed');
+      errors.push(`${f.name}: ${msg}`);
+      onFileProgress?.(f, i, 'error', 0, msg);
     }
   }
 
-  if (nextStatus !== null) {
+  if (nextStatus !== null && succeeded > 0) {
     await updateTaskStatus(task.id, nextStatus);
   }
 
-  return { group, count: files.length };
+  return { group, count: succeeded, errors };
+}
+
+/**
+ * Background relay helper: when a Web/Mobile user uploads a task file,
+ * if either the sender (assignedById) or receiver (assignedToId) has APEX.exe / Quick Review open,
+ * stream the file directly from Supabase Storage to the local NAS folder (skipping if already present).
+ */
+export async function syncTaskFileToNasIfRelevant(params: {
+  row: { task_id?: string; file_name?: string; storage_key?: string; file_group?: string };
+  currentUser: User;
+  task: TaskItem;
+  projects: Project[];
+  users: User[];
+  teams: SetupTeam[];
+  fallbackNasRoot?: string;
+  nasEnabled?: boolean;
+}): Promise<string> {
+  const { row, currentUser, task, projects, users, teams, fallbackNasRoot, nasEnabled } = params;
+  if (nasEnabled === false) return '';
+  if (!window.electronAPI?.downloadUrlToNas) return '';
+  if (!row.storage_key || !row.file_name) return '';
+  const isParticipant = task.assignedToId === currentUser.id || task.assignedById === currentUser.id;
+  if (!isParticipant) return '';
+
+  const isDrawing = /^check/i.test((row.file_group || '').trim());
+  const nasFolder = buildTaskNasFolder({
+    task,
+    isDrawing,
+    projects,
+    users,
+    teams,
+    fallbackNasRoot,
+    currentUser,
+  });
+  if (!nasFolder) return '';
+
+  const url = /^https?:\/\//i.test(row.storage_key)
+    ? row.storage_key
+    : storageService.getPublicUrl(BUCKETS.TASK_FILE, row.storage_key);
+  return window.electronAPI.downloadUrlToNas({
+    url,
+    folderPath: nasFolder,
+    fileName: row.file_name,
+    skipIfExists: true,
+  });
 }

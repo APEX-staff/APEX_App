@@ -11,6 +11,8 @@ import {
   getSupabase,
 } from '@/services';
 import { sendDesktopAlert } from '@/services/desktopAlert';
+import { syncTaskFileToNasIfRelevant } from '@/services/taskFileWorkflow';
+import type { SetupTeam } from '@/services/setupService';
 import type { NotifyNavPayload } from '@/types/electron';
 import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/utils/permissionUtils';
 import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
@@ -2315,7 +2317,7 @@ openNotification: async (item) => {
         const tid = payload?.new?.task_id || payload?.old?.task_id;
         if (tid) patchSingleTaskHold(tid);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, (payload: any) => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_File' }, async (payload: any) => {
         const tid = payload?.new?.task_id || payload?.old?.task_id;
         if (!tid) return;
         const delta = payload.eventType === 'INSERT' ? 1 : payload.eventType === 'DELETE' ? -1 : 0;
@@ -2325,6 +2327,36 @@ openNotification: async (item) => {
             t.id === tid ? { ...t, fileCount: Math.max(0, (t.fileCount || 0) + delta) } : t
           ),
         }));
+        // Relay Web/Mobile uploads to local NAS when sender OR receiver has APEX.exe / Quick Review open
+        if (payload.eventType === 'INSERT' && payload.new && typeof window !== 'undefined' && window.electronAPI?.downloadUrlToNas) {
+          const st = get();
+          if (st.appSettings.nas === false) return;
+          const taskObj = st.tasks.find((t) => t.id === tid) || (await st.ensureTaskLoadedById(tid));
+          if (!taskObj) return;
+          const isMine = taskObj.assignedToId === st.currentUser.id || taskObj.assignedById === st.currentUser.id;
+          if (!isMine) return;
+          const cached = (globalThis as any).__APEX_TEAMS_NAS_CACHE__ as { at: number; teams: SetupTeam[] } | undefined;
+          let teamsList: SetupTeam[] = [];
+          if (cached && Date.now() - cached.at < 300_000) {
+            teamsList = cached.teams;
+          } else {
+            teamsList = await setupService.fetchTeams().catch(() => []);
+            (globalThis as any).__APEX_TEAMS_NAS_CACHE__ = { at: Date.now(), teams: teamsList };
+          }
+          const nasErr = await syncTaskFileToNasIfRelevant({
+            row: payload.new,
+            currentUser: st.currentUser,
+            task: taskObj,
+            projects: st.projects,
+            users: st.users,
+            teams: teamsList,
+            fallbackNasRoot: st.appSettings.nas_path,
+            nasEnabled: st.appSettings.nas,
+          }).catch((e) => String(e || 'NAS sync failed'));
+          if (nasErr) {
+            get().pushToast('NAS Sync Error', `${payload.new.file_name || 'File'}: ${nasErr}`, 'error');
+          }
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'APEX_Task_Reaction' }, (payload: any) => {
         const row = payload?.new || payload?.old;

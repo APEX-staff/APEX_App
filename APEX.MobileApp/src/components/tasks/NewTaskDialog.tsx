@@ -7,6 +7,7 @@ import { getTaskStatusColor, getTaskStatusName, USER_STATUS_COLORS } from '@/uti
 import { isEngineerTeam, isPtReoTeam, isModelingTeam } from '@/utils/permissionUtils';
 import { setupService } from '@/services/setupService';
 import { taskService } from '@/services/taskService';
+import { uploadTaskFilesWithWorkflow } from '@/services/taskFileWorkflow';
 import { timesheetService, TimeSheetTypeOption, isLeaveTimeSheetType } from '@/services/timesheetService';
 import { notifyService } from '@/services/notifyService';
 import { storageService, BUCKETS } from '@/services/storageService';
@@ -108,6 +109,9 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
   const [taskTypesList, setTaskTypesList] = useState<string[]>(['YYMMDD', 'MODEL', 'DRAWING', 'CHECK', 'MTO']);
   const [projectMemberIds, setProjectMemberIds] = useState<string[] | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [fileUploadStates, setFileUploadStates] = useState<
+    Record<number, { stage: 'pending' | 'uploading' | 'syncing_db' | 'syncing_nas' | 'done' | 'error'; pct: number; error?: string }>
+  >({});
   const [ccUserIds, setCcUserIds] = useState<string[]>([]);
   const [isCcOpen, setIsCcOpen] = useState(false);
   const [ccSearch, setCcSearch] = useState('');
@@ -258,6 +262,7 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
       setHoursInput('');
     }
     setPendingFiles([]);
+    setFileUploadStates({});
     setCcSearch('');
     setIsCcOpen(false);
     if (editTask) {
@@ -958,13 +963,36 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
               .catch(() => {});
           }
         }
-        for (const f of pendingFiles) {
-          try {
-            const storageKey = `tasks/${createdId}/${Date.now()}_${f.name}`;
-            await storageService.uploadFile(BUCKETS.TASK_FILE, storageKey, f);
-            await taskService.insertTaskFile(createdId, f.name, storageKey, 'New');
-          } catch (err) {
-            console.error('Upload task attachment failed:', err);
+        if (pendingFiles.length > 0) {
+          setIsFormFilesOpen(true);
+          const createdTaskObj: TaskItem = {
+            ...newTask,
+            id: createdId,
+            createdAt: new Date().toISOString(),
+          };
+          const teamsForNas = await setupService.fetchTeams().catch(() => []);
+          const res = await uploadTaskFilesWithWorkflow({
+            task: createdTaskObj,
+            files: pendingFiles,
+            currentUser,
+            projects,
+            users,
+            teams: teamsForNas,
+            fallbackNasRoot: useAppStore.getState().appSettings.nas_path,
+            nasEnabled: useAppStore.getState().appSettings.nas,
+            existingFiles: [],
+            updateTaskStatus: useAppStore.getState().updateTaskStatus,
+            onFileProgress: (_f, idx, stage, pct, error) => {
+              setFileUploadStates((prev) => ({
+                ...prev,
+                [idx]: { stage, pct, error },
+              }));
+            },
+          });
+          if (res.errors.length > 0) {
+            pushToast('Upload / NAS Warning', res.errors.join(' | '), 'error');
+            setIsSaving(false);
+            return;
           }
         }
       }
@@ -1644,18 +1672,47 @@ export const NewTaskDialog: React.FC<NewTaskDialogProps> = ({
                             Drag &amp; drop files onto dialog or click Add
                           </div>
                         ) : (
-                          pendingFiles.map((f, idx) => (
-                            <div key={`${f.name}-${idx}`} className="flex items-center justify-between text-xs px-1.5 py-1 rounded-[4px] hover:bg-[#D0D0D0]/40 dark:hover:bg-[#4E4E4E]/40">
-                              <span className="truncate flex-1 pr-2">{f.name}</span>
-                              <button
-                                type="button"
-                                onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                className="text-[#9A9A9A] hover:text-red-500 shrink-0"
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-                          ))
+                          pendingFiles.map((f, idx) => {
+                            const st = fileUploadStates[idx];
+                            return (
+                              <div key={`${f.name}-${idx}`} className="px-1.5 py-1 rounded-[4px] hover:bg-[#D0D0D0]/40 dark:hover:bg-[#4E4E4E]/40 space-y-1">
+                                <div className="flex items-center justify-between text-xs gap-1">
+                                  <span className="truncate flex-1">{f.name}</span>
+                                  {!isSaving && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPendingFiles((prev) => prev.filter((_, i) => i !== idx));
+                                        setFileUploadStates({});
+                                      }}
+                                      className="text-[#9A9A9A] hover:text-red-500 shrink-0"
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  )}
+                                </div>
+                                {st && (
+                                  <div className="space-y-0.5">
+                                    {st.stage !== 'error' && (
+                                      <div className="h-1 w-full rounded bg-gray-300 dark:bg-[#444] overflow-hidden">
+                                        <div
+                                          className={`h-full transition-all duration-150 ${st.stage === 'done' ? 'bg-emerald-500' : 'bg-blue-500'}`}
+                                          style={{ width: `${st.stage === 'done' || st.stage === 'syncing_db' || st.stage === 'syncing_nas' ? 100 : Math.max(8, st.pct)}%` }}
+                                        />
+                                      </div>
+                                    )}
+                                    <div className={`text-[10px] ${st.stage === 'error' ? 'text-red-500 font-medium' : st.stage === 'done' ? 'text-emerald-600' : 'text-[#9A9A9A]'}`}>
+                                      {st.stage === 'uploading' && `Uploading ${st.pct}%...`}
+                                      {st.stage === 'syncing_db' && 'Saving to database...'}
+                                      {st.stage === 'syncing_nas' && 'Copying to NAS...'}
+                                      {st.stage === 'done' && 'Synced'}
+                                      {st.stage === 'error' && `Failed: ${st.error || 'Error'}`}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
                         )}
                       </div>
                       <div className="flex justify-end space-x-2 pt-2 border-t border-[#E5E5E5] dark:border-[#4E4E4E]">
