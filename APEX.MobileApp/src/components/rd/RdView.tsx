@@ -232,15 +232,24 @@ export const RdView: React.FC = () => {
     loadAll(true);
   }, [loadAll]);
 
-  // Open the matching R&D order drawer when navigated from an R&D notification
+  const rdDeepLinkRefetchRef = useRef<string | null>(null);
+
+  // Open the matching R&D order drawer when navigated from an R&D notification (refetch once if newly created)
   useEffect(() => {
-    if (!pendingRdRoomId || requests.length === 0) return;
+    if (!pendingRdRoomId) {
+      rdDeepLinkRefetchRef.current = null;
+      return;
+    }
     const match = requests.find((r) => r.chatRoomId === pendingRdRoomId);
     if (match) {
       setSelectedId(match.id);
       setPendingRdRoomId(null);
+      rdDeepLinkRefetchRef.current = null;
+    } else if (rdDeepLinkRefetchRef.current !== pendingRdRoomId) {
+      rdDeepLinkRefetchRef.current = pendingRdRoomId;
+      loadAll(false);
     }
-  }, [pendingRdRoomId, requests, setPendingRdRoomId]);
+  }, [pendingRdRoomId, requests, setPendingRdRoomId, loadAll]);
 
   useEffect(() => {
     const supabase = getSupabase();

@@ -62,6 +62,9 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
     can,
     isAdminApp,
     activeChatTaskId,
+    setActiveChatTaskId,
+    activeTaskAction,
+    setActiveTaskAction,
     toggleTaskLike,
     updateTaskStatus,
     toggleTaskHold,
@@ -81,11 +84,30 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
   const [expandedHeaders, setExpandedHeaders] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (activeChatTaskId) {
-      const found = tasks.find((t) => t.id === activeChatTaskId) || allTasks.find((t) => t.id === activeChatTaskId);
-      if (found) setChatTask(found);
+    if (!activeChatTaskId) return;
+    const found = tasks.find((t) => t.id === activeChatTaskId) || allTasks.find((t) => t.id === activeChatTaskId);
+    if (!found) return;
+    const action = activeTaskAction || 'chat';
+    if (action === 'files') {
+      setFilesTask(found);
+      setActiveChatTaskId(null);
+      setActiveTaskAction(null);
+    } else if (action === 'edit') {
+      onEditTask?.(found);
+      setActiveChatTaskId(null);
+      setActiveTaskAction(null);
+    } else if (action === 'duplicate') {
+      onDuplicateTask?.(found);
+      setActiveChatTaskId(null);
+      setActiveTaskAction(null);
+    } else {
+      setChatTask(found);
+      setActiveTaskAction(null);
     }
-  }, [activeChatTaskId, tasks, allTasks]);
+    setTimeout(() => {
+      document.querySelector(`[data-task-id="${found.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  }, [activeChatTaskId, activeTaskAction, tasks, allTasks, onEditTask, onDuplicateTask, setActiveChatTaskId, setActiveTaskAction]);
 
   const canInteract = can('interact');
   const canAssign = can('can_assign') || isEngineerTeam(currentUser.team);
@@ -170,6 +192,7 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
                     return (
                       <div
                         key={task.id}
+                        data-task-id={task.id}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={(e) => handleCardFileDrop(e, task)}
                         className="w-[340px] min-h-[96px] bg-white dark:bg-[#2A2A2A] rounded-[4px] border border-[#E5E5E5] dark:border-[#4E4E4E] p-3 pr-4 hover:border-[#A8A8A8] dark:hover:border-[#6E6E6E] transition-colors"
@@ -277,7 +300,15 @@ export const TaskGrid: React.FC<TaskGridProps> = ({
         })}
       </div>
 
-      {chatTask && <TaskChatDrawer task={chatTask} onClose={() => setChatTask(null)} />}
+      {chatTask && (
+        <TaskChatDrawer
+          task={chatTask}
+          onClose={() => {
+            setChatTask(null);
+            setActiveChatTaskId(null);
+          }}
+        />
+      )}
       {filesTask && <TaskFilesDrawer task={filesTask} onClose={() => setFilesTask(null)} />}
       {completeTask && (
         <CompleteTaskDialog

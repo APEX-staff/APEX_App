@@ -11,6 +11,7 @@ import {
   getSupabase,
 } from '@/services';
 import { sendDesktopAlert } from '@/services/desktopAlert';
+import type { NotifyNavPayload } from '@/types/electron';
 import { RoleGrant, PermissionFlag, hasPermission, isAdminAppRole } from '@/utils/permissionUtils';
 import { TASK_STATUS, getTaskStatusName, normalizeTaskStatus } from '@/utils/statusConstants';
 import { calcNetWorkHours, calcTaskPerformance, getIsoWeekInfo, getIsoWeekRange, overtimeHours } from '@/utils/dateUtils';
@@ -97,10 +98,20 @@ interface AppState {
   cycleViewMode: () => void;
   activeChatTaskId: string | null;
   setActiveChatTaskId: (taskId: string | null) => void;
+  activeTaskAction: 'chat' | 'files' | 'edit' | 'duplicate' | null;
+  setActiveTaskAction: (action: 'chat' | 'files' | 'edit' | 'duplicate' | null) => void;
   activeMessageRoomId: string | null;
   setActiveMessageRoomId: (roomId: string | null) => void;
   activeRdRoomId: string | null;
   setActiveRdRoomId: (roomId: string | null) => void;
+  activeMeetingId: string | null;
+  setActiveMeetingId: (meetingId: string | null) => void;
+  activeMeetingRoomId: string | null;
+  setActiveMeetingRoomId: (roomId: string | null) => void;
+  activeLeaveFocus: { userId?: string; date?: string } | null;
+  setActiveLeaveFocus: (focus: { userId?: string; date?: string } | null) => void;
+  activeTimeSheetDate: string | null;
+  setActiveTimeSheetDate: (date: string | null) => void;
 
   // Filter bar states matching WPF TaskFilterBar
   searchTerm: string;
@@ -164,6 +175,8 @@ interface AppState {
   ) => Promise<void>;
   refreshNotifications: () => Promise<void>;
   openNotification: (item: NotificationItem) => Promise<void>;
+  openDeepLink: (payload: NotifyNavPayload) => Promise<void>;
+  ensureTaskLoadedById: (taskId: string) => Promise<TaskItem | null>;
 
   // Projects
   projects: Project[];
@@ -743,10 +756,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   setLeaveIsGridView: (isGrid) => set({ leaveIsGridView: isGrid }),
   activeChatTaskId: null,
   setActiveChatTaskId: (taskId) => set({ activeChatTaskId: taskId }),
+  activeTaskAction: null,
+  setActiveTaskAction: (action) => set({ activeTaskAction: action }),
   activeMessageRoomId: null,
   setActiveMessageRoomId: (roomId) => set({ activeMessageRoomId: roomId }),
   activeRdRoomId: null,
   setActiveRdRoomId: (roomId) => set({ activeRdRoomId: roomId }),
+  activeMeetingId: null,
+  setActiveMeetingId: (meetingId) => set({ activeMeetingId: meetingId }),
+  activeMeetingRoomId: null,
+  setActiveMeetingRoomId: (roomId) => set({ activeMeetingRoomId: roomId }),
+  activeLeaveFocus: null,
+  setActiveLeaveFocus: (focus) => set({ activeLeaveFocus: focus }),
+  activeTimeSheetDate: null,
+  setActiveTimeSheetDate: (date) => set({ activeTimeSheetDate: date }),
 
   searchTerm: '',
   setSearchTerm: (term) => set({ searchTerm: term }),
@@ -1326,6 +1349,78 @@ refreshMyBadgesAndUpcoming: async () => {
     }
   },
 
+ensureTaskLoadedById: async (taskId) => {
+  if (!taskId) return null;
+  const existing = get().tasks.find((t) => t.id === taskId);
+  if (existing) return existing;
+  try {
+    const row = await taskService.fetchTaskById(taskId);
+    if (!row) return null;
+    if (!get().can('see_deleted') && row.isDeleted) return null;
+    const meta = await taskService.fetchTaskMetaAndHolds([taskId], get().currentUser.id).catch(() => null);
+    const holdHrs = meta?.holdsMap[taskId] ?? 0;
+    const [hydrated] = hydrateTasks([row], get().projects, get().users, meta?.holdsMap || {});
+    const enriched: TaskItem = {
+      ...hydrated,
+      holdHoursTotal: holdHrs,
+      performance:
+        hydrated.status === TASK_STATUS.COMPLETE
+          ? calcTaskPerformance(hydrated.plannedStart, hydrated.plannedEnd, hydrated.startedAt, hydrated.completedAt, holdHrs)
+          : 0,
+      fileCount: meta?.fileCounts[taskId] ?? 0,
+      chatCount: meta?.chatCounts[taskId] ?? 0,
+      hasLike: meta?.likedTaskIds.has(taskId) ?? false,
+    };
+    set((s) => {
+      const exists = s.tasks.some((t) => t.id === taskId);
+      return {
+        tasks: exists
+          ? s.tasks.map((t) => (t.id === taskId ? { ...t, ...enriched } : t))
+          : [enriched, ...s.tasks],
+      };
+    });
+    return enriched;
+  } catch (err) {
+    console.error('Failed to fetch task by id for deep-link:', err);
+    return null;
+  }
+},
+
+openDeepLink: async (payload) => {
+  if (!payload || typeof payload !== 'object') return;
+  if (payload.notification) {
+    await get().openNotification(payload.notification as NotificationItem);
+    return;
+  }
+  if (payload.meetingId) {
+    set({ activeTab: 'Meeting', activeMeetingId: payload.meetingId, activeMeetingRoomId: payload.roomId || null });
+    return;
+  }
+  if (payload.taskId) {
+    await get().ensureTaskLoadedById(payload.taskId);
+    set({
+      activeTab: 'Task',
+      activeTaskAction: payload.openMode === 'files' || payload.openMode === 'edit' || payload.openMode === 'duplicate' ? payload.openMode : 'chat',
+      activeChatTaskId: payload.taskId,
+    });
+    return;
+  }
+  if (payload.roomId) {
+    set({ activeTab: (payload.tab as NavTab) || 'Message', activeMessageRoomId: payload.roomId });
+    return;
+  }
+  if (payload.leaveUserId) {
+    set({ activeTab: 'Leave', activeLeaveFocus: { userId: payload.leaveUserId, date: payload.date } });
+    return;
+  }
+  if (payload.tab) {
+    get().setActiveTab(payload.tab as NavTab);
+    if (payload.tab === 'TimeSheet' && payload.date) {
+      set({ activeTimeSheetDate: payload.date });
+    }
+  }
+},
+
 openNotification: async (item) => {
   await get().markNotificationAsRead(item.id);
   get().dismissBanner(item.id);
@@ -1333,18 +1428,36 @@ openNotification: async (item) => {
   const k = (item.kind || '').toLowerCase();
   const titleLower = (item.title || '').toLowerCase();
   const bodyLower = (item.body || '').toLowerCase();
+  const openMode: 'chat' | 'files' = k.includes('file') || titleLower.includes('file') ? 'files' : 'chat';
+
   if (k === 'leave') {
     await get().markNotificationsReadByContext({ kind: 'leave' }, true);
-    set({ activeTab: 'Leave' });
+    set({
+      activeTab: 'Leave',
+      activeLeaveFocus: { userId: item.createById || undefined, date: item.createdAt || undefined },
+    });
   } else if (k === 'timesheet' || titleLower.includes('timesheet') || bodyLower.includes('timesheet')) {
     await get().markNotificationsReadByContext({ kind: 'timesheet' }, true);
-    set({ activeTab: 'TimeSheet' });
+    set({ activeTab: 'TimeSheet', activeTimeSheetDate: item.createdAt || new Date().toISOString() });
   } else if (k === 'rd' || titleLower.startsWith('[r&d]') || titleLower.startsWith('r&d ')) {
     await get().markNotificationsReadByContext(item.roomId ? { roomId: item.roomId } : { kind: 'rd' }, true);
     set({ activeTab: 'RD', activeRdRoomId: item.roomId || null });
   } else if (k === 'meeting' || titleLower.startsWith('[meeting]') || titleLower.startsWith('meeting ')) {
     await get().markNotificationsReadByContext(item.roomId ? { roomId: item.roomId } : { kind: 'meeting' }, true);
-    set({ activeTab: 'Meeting' });
+    let meetingId: string | null = null;
+    if (item.roomId) {
+      try {
+        const { data: mtgMatch } = await getSupabase()
+          .from('APEX_Meeting')
+          .select('id')
+          .eq('chat_room_id', item.roomId)
+          .maybeSingle();
+        if (mtgMatch?.id) meetingId = mtgMatch.id;
+      } catch {
+        // fallback to roomId match in MeetingView
+      }
+    }
+    set({ activeTab: 'Meeting', activeMeetingId: meetingId, activeMeetingRoomId: item.roomId || null });
   } else if (item.roomId) {
     // Mark ALL unread notifications of this exact room read immediately (like WhatsApp/Slack/Teams)
     await get().markNotificationsReadByContext({ roomId: item.roomId }, true);
@@ -1366,7 +1479,7 @@ openNotification: async (item) => {
         .eq('chat_room_id', item.roomId)
         .maybeSingle();
       if (mtgMatch) {
-        set({ activeTab: 'Meeting' });
+        set({ activeTab: 'Meeting', activeMeetingId: mtgMatch.id, activeMeetingRoomId: item.roomId });
         return;
       }
     } catch {
@@ -1375,10 +1488,16 @@ openNotification: async (item) => {
     set({ activeTab: 'Message', activeMessageRoomId: item.roomId });
   } else if (item.borrowId) {
     await get().markNotificationsReadByContext({ borrowId: item.borrowId }, true);
-    set({ activeTab: 'Task', activeChatTaskId: item.taskId || null });
+    if (item.taskId) {
+      await get().ensureTaskLoadedById(item.taskId);
+      set({ activeTab: 'Task', activeTaskAction: 'chat', activeChatTaskId: item.taskId });
+    } else {
+      set({ borrowReviewNotify: item });
+    }
   } else if (item.taskId) {
     await get().markNotificationsReadByContext({ taskId: item.taskId }, true);
-    set({ activeTab: 'Task', activeChatTaskId: item.taskId });
+    await get().ensureTaskLoadedById(item.taskId);
+    set({ activeTab: 'Task', activeTaskAction: openMode, activeChatTaskId: item.taskId });
   }
 },
 
@@ -2076,10 +2195,15 @@ openNotification: async (item) => {
         if (payload.eventType === 'INSERT' && payload.new?.id) {
           await upsertSingleTaskFromId(payload.new.id);
           if (payload.new.assigned_to_id === get().currentUser.id && !document.hasFocus()) {
+            const newTaskId = payload.new.id;
             sendDesktopAlert({
               title: 'New Task Assigned',
               body: payload.new.name || 'You have a new task',
               badgeCount: get().unreadNotifyCount + 1,
+              data: { tab: 'Task', taskId: newTaskId, openMode: 'chat' },
+              onClick: () => {
+                get().openDeepLink({ tab: 'Task', taskId: newTaskId, openMode: 'chat' });
+              },
             });
           }
         }
@@ -2371,6 +2495,10 @@ openNotification: async (item) => {
               title: newNotif.title,
               body: newNotif.body,
               badgeCount: get().unreadNotifyCount,
+              data: { notification: newNotif },
+              onClick: () => {
+                get().openNotification(newNotif);
+              },
             });
           }
         }

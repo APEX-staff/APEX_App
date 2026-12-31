@@ -158,9 +158,12 @@ export const MessageView: React.FC<{
     if (activeMessageRoomId && !embeddedRoomId) {
       setSelectedMode('room');
       setActiveRoomId(activeMessageRoomId);
+      if (!rooms.some((r) => r.id === activeMessageRoomId)) {
+        reloadRooms().catch(() => {});
+      }
       setActiveMessageRoomId(null);
     }
-  }, [activeMessageRoomId, setActiveMessageRoomId, embeddedRoomId]);
+  }, [activeMessageRoomId, setActiveMessageRoomId, embeddedRoomId, rooms]);
 
   useEffect(() => {
     if (!activeUserId && otherUsers.length > 0) {

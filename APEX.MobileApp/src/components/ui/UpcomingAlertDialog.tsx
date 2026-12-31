@@ -159,15 +159,17 @@ export const UpcomingAlertDialog: React.FC<{ compact?: boolean }> = ({ compact =
     handleDismiss();
     if (isMeeting) {
       if (compact && window.electronAPI?.focusMainWindow) {
-        window.electronAPI.focusMainWindow('Meeting');
+        window.electronAPI.focusMainWindow({ tab: 'Meeting', meetingId: current.id });
       } else {
         setActiveTab('Meeting');
+        useAppStore.getState().setActiveMeetingId(current.id);
       }
     } else {
       if (compact && window.electronAPI?.focusMainWindow) {
-        window.electronAPI.focusMainWindow('Task');
+        window.electronAPI.focusMainWindow({ tab: 'Task', taskId: current.id, openMode: 'chat' });
       } else {
         setActiveTab('Task');
+        useAppStore.getState().setActiveTaskAction('chat');
         setActiveChatTaskId(current.id);
       }
     }

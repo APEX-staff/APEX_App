@@ -122,7 +122,7 @@ export function invalidateLeaveViewCache() {
 }
 
 export const LeaveView: React.FC = () => {
-  const { users, currentUser, appSettings, roles, userRoles, leaveIsGridView: isGridView, setLeaveIsGridView: setIsGridView, can, isAdminApp, pushToast, refreshPendingLeaveCount } = useAppStore();
+  const { users, currentUser, appSettings, roles, userRoles, leaveIsGridView: isGridView, setLeaveIsGridView: setIsGridView, can, isAdminApp, pushToast, refreshPendingLeaveCount, activeLeaveFocus, setActiveLeaveFocus } = useAppStore();
 
   const canInteract = can('interact');
   const canShowApproved = can('show_approved');
@@ -198,6 +198,21 @@ export const LeaveView: React.FC = () => {
       setLeaveTab('my');
     }
   }, [adminApp, leaveTab]);
+
+  // Focus right Leave tab & year when opened from a Leave notification
+  useEffect(() => {
+    if (!activeLeaveFocus) return;
+    if (activeLeaveFocus.userId && activeLeaveFocus.userId !== currentUser?.id) {
+      setLeaveTab('review');
+    } else {
+      setLeaveTab('my');
+    }
+    if (activeLeaveFocus.date) {
+      const d = new Date(activeLeaveFocus.date);
+      if (!isNaN(d.getTime())) setSelectedYear(String(d.getFullYear()));
+    }
+    setActiveLeaveFocus(null);
+  }, [activeLeaveFocus, currentUser?.id, setActiveLeaveFocus]);
 
   useEffect(() => {
     if (!currentUser?.id) return;

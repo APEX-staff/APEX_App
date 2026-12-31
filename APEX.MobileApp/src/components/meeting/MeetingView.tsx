@@ -136,6 +136,10 @@ export const MeetingView: React.FC = () => {
     pushToast,
     setActiveMessageRoomId,
     setActiveTab,
+    activeMeetingId,
+    setActiveMeetingId,
+    activeMeetingRoomId,
+    setActiveMeetingRoomId,
   } = useAppStore();
 
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
@@ -373,6 +377,30 @@ export const MeetingView: React.FC = () => {
     setAttendeeSearch('');
     setIsModalOpen(true);
   };
+
+  const meetingDeepLinkRefetchRef = useRef<string | null>(null);
+  // Open matching meeting modal & jump to its week when navigated from a Meeting notify or UpcomingAlert
+  useEffect(() => {
+    const targetKey = activeMeetingId || activeMeetingRoomId;
+    if (!targetKey) {
+      meetingDeepLinkRefetchRef.current = null;
+      return;
+    }
+    const match = activeMeetingId
+      ? meetings.find((m) => m.id === activeMeetingId)
+      : meetings.find((m) => m.chatRoomId === activeMeetingRoomId);
+    if (match) {
+      const s = new Date(match.startAt);
+      if (!isNaN(s.getTime())) setWeekStart(getMonday(s));
+      openEditModal(match);
+      setActiveMeetingId(null);
+      setActiveMeetingRoomId(null);
+      meetingDeepLinkRefetchRef.current = null;
+    } else if (meetingDeepLinkRefetchRef.current !== targetKey) {
+      meetingDeepLinkRefetchRef.current = targetKey;
+      loadAll(false);
+    }
+  }, [activeMeetingId, activeMeetingRoomId, meetings, setActiveMeetingId, setActiveMeetingRoomId, loadAll]);
 
   const draftStartIso = useMemo(() => {
     const d = new Date(`${mDate}T${mStart}:00`);

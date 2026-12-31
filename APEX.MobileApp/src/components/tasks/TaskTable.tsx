@@ -64,6 +64,8 @@ export const TaskTable: React.FC<TaskTableProps> = ({
     isAdminApp,
     activeChatTaskId,
     setActiveChatTaskId,
+    activeTaskAction,
+    setActiveTaskAction,
     toggleTaskLike,
     updateTaskStatus,
     toggleTaskHold,
@@ -84,11 +86,30 @@ export const TaskTable: React.FC<TaskTableProps> = ({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   useEffect(() => {
-    if (activeChatTaskId) {
-      const found = tasks.find((t) => t.id === activeChatTaskId) || allTasks.find((t) => t.id === activeChatTaskId);
-      if (found) setChatTask(found);
+    if (!activeChatTaskId) return;
+    const found = tasks.find((t) => t.id === activeChatTaskId) || allTasks.find((t) => t.id === activeChatTaskId);
+    if (!found) return;
+    const action = activeTaskAction || 'chat';
+    if (action === 'files') {
+      setFilesTask(found);
+      setActiveChatTaskId(null);
+      setActiveTaskAction(null);
+    } else if (action === 'edit') {
+      onEditTask?.(found);
+      setActiveChatTaskId(null);
+      setActiveTaskAction(null);
+    } else if (action === 'duplicate') {
+      onDuplicateTask?.(found);
+      setActiveChatTaskId(null);
+      setActiveTaskAction(null);
+    } else {
+      setChatTask(found);
+      setActiveTaskAction(null);
     }
-  }, [activeChatTaskId, tasks, allTasks]);
+    setTimeout(() => {
+      document.querySelector(`[data-task-id="${found.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  }, [activeChatTaskId, activeTaskAction, tasks, allTasks, onEditTask, onDuplicateTask, setActiveChatTaskId, setActiveTaskAction]);
 
   const canInteract = can('interact');
   const canAssign = can('can_assign') || isEngineerTeam(currentUser.team);
@@ -207,6 +228,7 @@ export const TaskTable: React.FC<TaskTableProps> = ({
                 return (
                   <tr
                     key={task.id}
+                    data-task-id={task.id}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => handleRowFileDrop(e, task)}
                     className="border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50/80 dark:hover:bg-gray-800/40 transition-colors h-[42px]"

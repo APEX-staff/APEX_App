@@ -112,10 +112,24 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!window.electronAPI?.onNavigateTab) return;
-    return window.electronAPI.onNavigateTab((tab) => {
-      useAppStore.getState().setActiveTab(tab as any);
-    });
+    const cleanups: Array<() => void> = [];
+    if (window.electronAPI?.onNavigateTab) {
+      cleanups.push(
+        window.electronAPI.onNavigateTab((tab) => {
+          useAppStore.getState().setActiveTab(tab as any);
+        })
+      );
+    }
+    if (window.electronAPI?.onNavigatePayload) {
+      cleanups.push(
+        window.electronAPI.onNavigatePayload((payload) => {
+          useAppStore.getState().openDeepLink(payload);
+        })
+      );
+    }
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
   }, []);
 
   const canonicalTab = useMemo(() => {

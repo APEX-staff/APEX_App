@@ -987,9 +987,21 @@ export const QuickReviewView: React.FC = () => {
                                   onOpenChat={setChatTask}
                                   onOpenFiles={setFilesTask}
                                   onOpenComplete={setCompleteTask}
-                                  onEdit={() => window.electronAPI?.focusMainWindow?.('Task')}
+                                  onEdit={() =>
+                                    window.electronAPI?.focusMainWindow?.({
+                                      tab: 'Task',
+                                      taskId: task.id,
+                                      openMode: 'edit',
+                                    })
+                                  }
                                   onShare={setShareTask}
-                                  onDuplicate={() => window.electronAPI?.focusMainWindow?.('Task')}
+                                  onDuplicate={() =>
+                                    window.electronAPI?.focusMainWindow?.({
+                                      tab: 'Task',
+                                      taskId: task.id,
+                                      openMode: 'duplicate',
+                                    })
+                                  }
                                   onDelete={(t) => deleteTask(t.id)}
                                 />
                               </div>
@@ -1158,8 +1170,11 @@ export const QuickReviewView: React.FC = () => {
                   key={n.id}
                   onClick={() => {
                     if (!n.isRead) markNotificationAsRead(n.id);
-                    openNotification(n);
-                    window.electronAPI?.focusMainWindow?.();
+                    if (window.electronAPI?.focusMainWindow) {
+                      window.electronAPI.focusMainWindow({ notification: n });
+                    } else {
+                      openNotification(n);
+                    }
                   }}
                   className={`rounded-[4px] border p-2 cursor-pointer transition-colors ${
                     n.isRead

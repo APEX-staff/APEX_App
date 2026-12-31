@@ -42,7 +42,7 @@ export function invalidateTimeSheetViewCache() {
 }
 
 export const TimeSheetView: React.FC = () => {
-  const { projects, users, tasks, currentUser, appSettings, roles, userRoles, selectedRoleOverride, can, isAdminApp, pushToast } = useAppStore();
+  const { projects, users, tasks, currentUser, appSettings, roles, userRoles, selectedRoleOverride, can, isAdminApp, pushToast, activeTimeSheetDate, setActiveTimeSheetDate } = useAppStore();
 
   const initialWeek = useMemo(() => getIsoWeekInfo(new Date()), []);
   const [selectedYear, setSelectedYear] = useState<number>(initialWeek.year);
@@ -59,6 +59,20 @@ export const TimeSheetView: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [exportByMonth, setExportByMonth] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  // Jump to the right ISO year/week when opened from a TimeSheet notification
+  useEffect(() => {
+    if (!activeTimeSheetDate) return;
+    const d = new Date(activeTimeSheetDate);
+    if (!isNaN(d.getTime())) {
+      const info = getIsoWeekInfo(d);
+      setSelectedYear(info.year);
+      setSelectedWeek(info.week);
+      setYearInput(String(info.year));
+      setWeekInput(String(info.week));
+    }
+    setActiveTimeSheetDate(null);
+  }, [activeTimeSheetDate, setActiveTimeSheetDate]);
 
   const canExportExcel = useMemo(
     () => can('timesheet_export') || canExportTimeSheetExcel(currentUser.name, isAdminApp()),

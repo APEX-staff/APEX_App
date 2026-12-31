@@ -1,3 +1,16 @@
+export interface NotifyNavPayload {
+  tab?: string;
+  notification?: any;
+  taskId?: string;
+  openMode?: 'chat' | 'files' | 'edit' | 'duplicate' | 'details';
+  roomId?: string;
+  borrowId?: string;
+  meetingId?: string;
+  leaveUserId?: string;
+  highlightText?: string;
+  date?: string;
+}
+
 export interface ElectronAPI {
   showNotification: (title: string, body: string, data?: any) => void;
   flashWindow: (flag: boolean) => void;
@@ -18,8 +31,9 @@ export interface ElectronAPI {
   closeQuickReview?: () => void;
   setQuickReviewOpacity?: (opacity: number) => void;
   setQuickReviewPin?: (pinned: boolean) => void;
-  focusMainWindow?: (tab?: string) => void;
+  focusMainWindow?: (target?: string | NotifyNavPayload) => void;
   onNavigateTab?: (cb: (tab: string) => void) => () => void;
+  onNavigatePayload?: (cb: (payload: NotifyNavPayload) => void) => () => void;
   isElectron: boolean;
 }
 
